@@ -24,12 +24,24 @@ Cherri Hosting enables developers to deploy static websites and web apps to IPFS
 - 📊 **Dashboard** — real-time deployment status, storage usage, project management
 - 🔒 **Pi Auth** — sign in with your Pi Network identity
 
-## Tiers
+## Plans
 
-| Tier | Storage | Price |
+Prices are US-dollar anchors. Checkout charges Pi at the live exchange rate
+from a server quote (plus a small conversion buffer). There is no fixed Pi
+sticker price. The same figures are on the homepage, `/pricing`, and in
+`server/src/utils/pricingCatalog.ts`.
+
+| Plan | Storage | Price |
 |------|---------|-------|
-| Free | 500 MB | Free |
-| Premium | 10 GB | 10 Pi / month |
+| Starter | 500 MB | Free |
+| Builder | 2 GB | $35/month, paid in Pi |
+| Pro | 10 GB | $143/month, paid in Pi |
+| Business | 50 GB | $350/month, paid in Pi |
+
+Annual billing, when selected at checkout, charges 10× the monthly Pi quote
+and covers 12 months. Cancel from Account or Billing after sign-in. Refund
+reviews are requested there or on `/refunds`. Pi already transferred is not
+returned automatically.
 
 ## Getting Started
 

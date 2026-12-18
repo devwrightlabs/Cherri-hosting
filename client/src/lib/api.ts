@@ -180,6 +180,12 @@ export const billingApi = {
   // Authed: mint a fresh priced quote for one plan, fetched at tap time.
   quote: (plan: string, env: PiEnv) =>
     apiClient.post<{ quote: BillingQuote }>('/billing/quote', { plan, env }),
+  // Authed: open a refund-review ticket. Does not move Pi or change the plan.
+  requestRefund: (reason: string) =>
+    apiClient.post<{ ticket: { id: string; subject: string; status: string } }>(
+      '/billing/refund-requests',
+      { reason },
+    ),
 };
 
 // Payments (incomplete payment recovery)

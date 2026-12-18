@@ -21,7 +21,7 @@ import { logger } from '../utils/logger';
 import {
   includedNetworkGb,
   METERING_OVERAGE_CENTS_PER_GB,
-} from '../utils/pricingCatalog';
+} from '../utils/meteringConfig';
 import { isCapabilityEnabled } from './goLiveService';
 import { ACTIVITY_SOURCE } from './dbDormancyService';
 import { isRailwayConfigured, getEstimatedUsage } from './railway';

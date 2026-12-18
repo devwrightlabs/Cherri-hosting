@@ -1,13 +1,10 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import Card from '../ui/Card';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
 import { pirc2Api, statusApi, PiSubscription } from '../../lib/api';
-import { PREMIUM_PRICE_PI } from '../../lib/constants';
 import { subscriptionStatusLabel } from '../../lib/statusLabels';
-
-const BILLING_INTERVAL_DAYS = 30;
-const DEFAULT_CYCLES = 12;
 
 /** Map subscription status to a badge variant + plain-language label. */
 function statusBadge(status: string): {
@@ -61,47 +58,6 @@ export default function Pirc2Subscription({ onChange }: Pirc2SubscriptionProps) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleSubscribe = async () => {
-    setError('');
-    if (!window.Pi) {
-      setError('Pi SDK not available. Please open this app in Pi Browser.');
-      return;
-    }
-    if (typeof window.Pi.createSubscription !== 'function') {
-      setError(
-        'Your Pi Browser version does not support PiRC2 recurring subscriptions yet.',
-      );
-      return;
-    }
-    setBusy(true);
-    try {
-      const approval = await window.Pi.createSubscription({
-        amount: PREMIUM_PRICE_PI,
-        interval: { days: BILLING_INTERVAL_DAYS },
-        cycles: DEFAULT_CYCLES,
-        memo: 'Cherri Hosting Premium — recurring',
-        metadata: { plan: 'premium' },
-      });
-      const { data } = await pirc2Api.subscribe({
-        approvalTxId: approval.txid,
-        subscriberAddress: approval.address,
-        amountPerCycle: PREMIUM_PRICE_PI,
-        intervalDays: BILLING_INTERVAL_DAYS,
-        cyclesAuthorized: DEFAULT_CYCLES,
-      });
-      setSubscription(data.subscription);
-      onChange?.();
-    } catch (err) {
-      const msg =
-        (err as { response?: { data?: { error?: string } } })?.response?.data?.error ??
-        (err as Error)?.message ??
-        'Failed to start subscription.';
-      setError(msg);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleCancel = async () => {
     setError('');
     setBusy(true);
@@ -150,40 +106,18 @@ export default function Pirc2Subscription({ onChange }: Pirc2SubscriptionProps) 
         </div>
       )}
 
-      {/* PiRC2 not configured on the server — honest "coming soon". */}
-      {!available && !isLive && (
-        <div className="space-y-2 text-sm">
-          <p className="text-surface-400 text-xs leading-relaxed">
-            Auto-renewing Premium via PiRC2 — Pi Network&apos;s on-chain
-            subscription standard. You approve a spending allowance once and
-            Premium renews automatically each cycle, with no repeated payment
-            prompts.
-          </p>
-          <div className="mt-2 p-2 bg-surface-800/60 border border-surface-700 rounded-lg text-xs text-surface-400">
-            Recurring subscriptions are coming soon. PiRC2 is currently in
-            testnet ahead of Pi mainnet support. The one-time upgrade above is
-            available now.
-          </div>
-        </div>
-      )}
-
-      {/* No active subscription, but PiRC2 is configured — allow subscribing. */}
-      {available && !isLive && (
+      {!isLive && (
         <div className="space-y-3 text-sm">
-          <p className="text-surface-400 text-xs leading-relaxed">
-            Approve a one-time spending allowance and Premium renews
-            automatically every {BILLING_INTERVAL_DAYS} days — up to{' '}
-            {DEFAULT_CYCLES} cycles. Cancel anytime; access is revoked
-            immediately and no further cycles are drawn.
+          <p className="text-ink-mut text-xs leading-relaxed">
+            New plans are priced in US dollars and charged in Pi from a live quote.
+            Recurring PiRC2 sign-up is not a current price.
+            {available === false ? ' PiRC2 is not available on this server.' : ''}
           </p>
-          <Button
-            size="sm"
-            className="w-full justify-center"
-            onClick={handleSubscribe}
-            isLoading={busy}
-          >
-            Subscribe ({PREMIUM_PRICE_PI} Pi / {BILLING_INTERVAL_DAYS} days)
-          </Button>
+          <Link to="/pricing">
+            <Button size="sm" variant="secondary" className="w-full justify-center">
+              View current pricing
+            </Button>
+          </Link>
         </div>
       )}
 

@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
+import { useAuth } from '../providers/AuthProvider';
+import PublicSupport from './PublicSupport';
+import Spinner from '../components/ui/Spinner';
 import AppShell from '../components/AppShell';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
@@ -22,6 +25,20 @@ function statusLabel(status: SupportTicket['status']): string {
     default:
       return status;
   }
+}
+
+/** Public help before sign-in; the ticket list after sign-in. */
+export function SupportPage() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return (
+      <div className="min-h-[100dvh] bg-surface-950 flex items-center justify-center">
+        <Spinner size="lg" />
+      </div>
+    );
+  }
+  if (!isAuthenticated) return <PublicSupport />;
+  return <SupportList />;
 }
 
 /** List of the signed-in user's support tickets, with a "new ticket" form. */
@@ -67,7 +84,7 @@ export function SupportList() {
     <AppShell>
       <PageHeader
         title="Support"
-        subtitle="Reach us here \u2014 there is no email support for Cherri Hosting."
+        subtitle="Reach us here — there is no email support. Refund reviews are submitted from Account, Billing, or the refund policy."
         className="animate-fade-in"
       />
 

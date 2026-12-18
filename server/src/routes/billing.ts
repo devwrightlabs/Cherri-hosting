@@ -12,6 +12,11 @@ import {
 import { computePiOwed } from '../utils/piPricing';
 import { getPiUsdPrice } from '../services/piPriceService';
 import { createQuote, UnknownPlanError } from '../services/quoteService';
+import { parseRefundReason, requestRefund } from '../services/refundRequestService';
+import {
+  SupportTicketLimitError,
+  SupportTicketValidationError,
+} from '../services/supportTicketService';
 
 export const billingRouter = Router();
 
@@ -63,6 +68,43 @@ billingRouter.get('/pricing', async (_req: AuthenticatedRequest, res: Response):
 });
 
 billingRouter.use(piAuthMiddleware);
+
+/**
+ * POST /api/billing/refund-requests — open an in-app refund review.
+ *
+ * Does not move Pi and does not change the plan. Cancellation is
+ * POST /api/subscriptions/cancel. The signed-in user can follow the ticket
+ * from Support.
+ */
+billingRouter.post('/refund-requests', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  let reason: string;
+  try {
+    reason = parseRefundReason((req.body as { reason?: unknown } | undefined)?.reason);
+  } catch (err) {
+    if (err instanceof SupportTicketValidationError) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    throw err;
+  }
+  try {
+    const { ticket } = await requestRefund(req.user!.id, reason);
+    res.status(201).json({
+      ticket: { id: ticket.id, subject: ticket.subject, status: ticket.status },
+    });
+  } catch (err) {
+    if (err instanceof SupportTicketValidationError) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    if (err instanceof SupportTicketLimitError) {
+      res.status(429).json({ error: err.message });
+      return;
+    }
+    logger.error('Failed to open refund request', { error: err });
+    res.status(500).json({ error: 'Failed to open refund request' });
+  }
+});
 
 /**
  * GET /api/billing/catalog — the dollar pricing catalog (display only).

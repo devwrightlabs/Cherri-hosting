@@ -495,7 +495,7 @@ subscriptionsRouter.post('/cancel', async (req: AuthenticatedRequest, res: Respo
       where: { id: req.user!.id },
       data: { tier: 'FREE', storageLimit: BigInt(FREE_STORAGE_LIMIT_BYTES) },
     });
-    res.json({ success: true });
+    res.json({ success: true, tier: 'FREE' });
   } catch (err) {
     logger.error('Failed to cancel subscription', { error: err });
     res.status(500).json({ error: 'Failed to cancel subscription' });

@@ -21,89 +21,35 @@ import PageHeader from '../components/ui/PageHeader';
 import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../providers/AuthProvider';
 import EnvironmentToggle from '../components/EnvironmentToggle';
+import {
+  PI_BILLING_NOTE,
+  PLAN_CATALOG,
+  PUBLIC_PLAN_ORDER,
+  formatMonthlyUsd,
+} from '@cherri/pricing';
 
 interface TierDef {
   key: string;
   name: string;
-  eyebrow: string;
-  usd: number; // USD price
-  piAmount: number; // Pi conversion
+  usd: number;
   headline: string;
-  features: string[];
+  features: readonly string[];
   cta: string;
   highlighted?: boolean;
 }
 
-const TIERS: TierDef[] = [
-  {
-    key: 'FREE',
-    name: 'Starter',
-    eyebrow: 'Go live free',
-    usd: 0,
-    piAmount: 0,
-    headline: 'Deploy static sites to IPFS. Permanent, decentralized, no cost.',
-    features: [
-      '1 project',
-      'IPFS hosting only',
-      '500 MB storage',
-      'Free .pie subdomain',
-      'Community support',
-    ],
-    cta: 'Get started free',
-  },
-  {
-    key: 'TIER1',
-    name: 'Builder',
-    eyebrow: 'Power up',
-    usd: 35,
-    piAmount: 150,
-    headline: 'Add custom backend, database, and your own Pi domain.',
-    features: [
-      '3 projects',
-      'Node.js/Python/Go backend',
-      'SQLite + PostgreSQL',
-      '2 GB storage',
-      '1 custom Pi domain',
-      'Priority support',
-    ],
-    cta: 'Start building',
-  },
-  {
-    key: 'TIER2',
-    name: 'Pro',
-    eyebrow: 'Ship faster',
-    usd: 143,
-    piAmount: 600,
-    headline: 'Unlimited projects, 5 domains, advanced analytics.',
-    features: [
-      'Unlimited projects',
-      'Advanced backends',
-      'PostgreSQL focus',
-      '10 GB storage',
-      '5 Pi domains',
-      'Analytics dashboard',
-    ],
-    cta: 'Go pro',
-    highlighted: true,
-  },
-  {
-    key: 'TIER3',
-    name: 'Business',
-    eyebrow: 'Enterprise ready',
-    usd: 350,
-    piAmount: 1500,
-    headline: 'Team collaboration, API access, featured marketplace spot.',
-    features: [
-      'Unlimited everything',
-      'Team + RBAC',
-      'API & CLI access',
-      '50 GB storage',
-      'Unlimited domains',
-      'Featured marketplace',
-    ],
-    cta: 'Scale up',
-  },
-];
+const TIERS: TierDef[] = PUBLIC_PLAN_ORDER.map((planKey) => {
+  const plan = PLAN_CATALOG[planKey];
+  return {
+    key: plan.entitlementTier,
+    name: plan.label,
+    usd: plan.usd,
+    headline: plan.headline,
+    features: plan.highlights,
+    cta: plan.usd === 0 ? 'Get started free' : 'See pricing',
+    highlighted: plan.popular,
+  };
+});
 
 export default function PricingNew() {
   const { isAuthenticated } = useAuth();
@@ -181,7 +127,7 @@ export default function PricingNew() {
       <motion.div variants={itemVariants}>
         <PageHeader
           title="Simple, transparent pricing"
-          subtitle="Pay in Pi. No credit cards, no hidden fees. Cancel anytime."
+          subtitle={PI_BILLING_NOTE}
         />
       </motion.div>
 
@@ -219,34 +165,24 @@ export default function PricingNew() {
               >
                 {/* Header */}
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.12em] text-ink-mut">
-                    {tier.eyebrow}
-                  </p>
                   <h2 className="text-2xl font-bold text-ink font-display mt-1">
                     {tier.name}
                   </h2>
 
-                  {/* Price */}
+                  {/* Price — dollar anchor from the shared catalog. Pi is quoted live at checkout. */}
                   <div className="mt-3 space-y-1">
-                    {tier.usd === 0 ? (
-                      <span className="text-4xl font-bold text-primary font-display">Free</span>
-                    ) : (
-                      <>
-                        <div className="flex items-baseline gap-2">
-                          <span className="text-sm text-ink-mut">≈</span>
-                          <span className="text-4xl font-bold text-primary font-display">
-                            {Math.round(tier.piAmount * multiplier)}
-                          </span>
-                          <span className="text-lg text-ink font-mono">π</span>
-                          {billingPeriod === 'annual' && (
-                            <span className="text-sm text-ink-mut ml-1">/yr</span>
-                          )}
-                        </div>
-                        <p className="text-xs text-ink-mut">
-                          pegged to ${tier.usd * multiplier}/
-                          {billingPeriod === 'monthly' ? 'mo' : 'yr'} · paid in Pi
-                        </p>
-                      </>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-4xl font-bold text-primary font-display">
+                        {formatMonthlyUsd(tier.usd * multiplier)}
+                      </span>
+                      {tier.usd > 0 && (
+                        <span className="text-sm text-ink-mut">
+                          /{billingPeriod === 'monthly' ? 'mo' : 'yr'}
+                        </span>
+                      )}
+                    </div>
+                    {tier.usd > 0 && (
+                      <p className="text-xs text-ink-mut">paid in Pi at the live rate</p>
                     )}
                   </div>
 
@@ -299,16 +235,12 @@ export default function PricingNew() {
             a: 'USD provides stable pricing parity. You always pay at the live Pi/USD rate, so the same tier costs fewer Pi as Pi appreciates.',
           },
           {
-            q: 'Can I upgrade or downgrade anytime?',
-            a: 'Yes. Changes take effect immediately. Downgrades are prorated; upgrades charge the difference.',
+            q: 'Can I cancel?',
+            a: 'Yes. Cancel from Account or Billing. The paid plan ends immediately and the account returns to Starter. Cancelling does not automatically return Pi. Use the refund form to ask for a review.',
           },
           {
-            q: 'What databases does Paid tier include?',
-            a: 'SQLite (embedded) for quick prototypes, or PostgreSQL for production. Scale as you grow.',
-          },
-          {
-            q: 'Do you offer team/enterprise plans?',
-            a: 'Business tier includes team collaboration. For advanced needs, contact us.',
+            q: 'Where is the Pi amount?',
+            a: PI_BILLING_NOTE,
           },
         ].map(({ q, a }) => (
           <Card key={q} className="p-3">

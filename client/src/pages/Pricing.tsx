@@ -13,38 +13,34 @@ import { getEnv } from '../lib/piEnv';
 import { useAuth } from '../providers/AuthProvider';
 import { Subscription } from '../types';
 import { ANNUAL_MULTIPLIER, TIER_LABELS, TIER_STORAGE_LABELS } from '../lib/constants';
+import SiteFooter from '../components/SiteFooter';
+import {
+  PI_BILLING_NOTE,
+  PLAN_CATALOG,
+  PUBLIC_PLAN_ORDER,
+  formatMonthlyUsd,
+} from '@cherri/pricing';
 
 interface SubscriptionData {
   subscription: Subscription | null;
   user: { tier: string; storageUsed: number; storageLimit: number } | null;
 }
 
-interface TierFeature {
-  label: string;
-  /** Not yet shipped — rendered muted with a "Soon" chip so cards stay honest. */
-  soon?: boolean;
-}
-
 interface TierDef {
   key: string;
   /** Identity name shown as the card title (Starter / Builder / Pro / Business). */
   name: string;
-  /** Outcome eyebrow above the name (Go live / Make it yours / …). */
-  eyebrow: string;
   /**
    * Catalog plan key driving the live Pi quote (BUILDER / PRO / TIER4). Absent
-   * on Free, which is never charged.
+   * on Starter, which is never charged.
    */
   catalogKey?: string;
-  /** Monthly dollar anchor in whole US dollars. 0 for Free. */
+  /** Monthly dollar anchor in whole US dollars. 0 for Starter. */
   usd: number;
   /** One-line pitch under the price. */
   headline: string;
-  features: TierFeature[];
-  /** The Pi payment fee line — the upgrade driver, always shown. */
-  feeLine: string;
-  /** Render the fee line in --live green (Business only) instead of ink. */
-  feeGreen?: boolean;
+  /** Shipped limits only — same list as the shared pricing catalog. */
+  features: readonly string[];
   cta: string;
   popular?: boolean;
 }
@@ -63,86 +59,24 @@ const TIER_RANK: Record<string, number> = {
 };
 
 /**
- * The four tiers from the master prompt, mapped onto the existing server tier
- * keys (Starter→FREE, Builder→TIER1, Pro→TIER2, Business→TIER3) so entitlement
- * enforcement is unchanged. Each PAID tier carries a dollar anchor (`usd`) shown
- * instantly, plus a `catalogKey` used to fetch the LIVE Pi amount it's pegged to
- * — Pi is the headline, the dollar value is the peg beneath it.
+ * Plans rendered from the shared catalog so this page cannot drift from the
+ * homepage or from the quote the server charges. Pi shown here is the live
+ * quote; the dollar figure is the peg underneath it.
  */
-const TIERS: TierDef[] = [
-  {
-    key: 'FREE',
-    name: 'Starter',
-    eyebrow: 'Go live',
-    usd: 0,
-    headline: 'A real site on the permanent web — free, in seconds.',
-    features: [
-      { label: '1 project' },
-      { label: 'Unlimited deployments' },
-      { label: '500 MB storage' },
-      { label: 'IPFS gateway URLs' },
-      { label: 'Community support' },
-    ],
-    feeLine: 'Accept Pi payments — 5% fee',
-    cta: 'Get started free',
-  },
-  {
-    key: 'TIER1',
-    name: 'Builder',
-    eyebrow: 'Make it yours',
-    catalogKey: 'BUILDER',
-    usd: 35,
-    headline: 'Your own Pi domain, and your site stays online — guaranteed.',
-    features: [
-      { label: '3 projects' },
-      { label: 'Unlimited deployments' },
-      { label: '2 GB storage' },
-      { label: '1 Pi domain', soon: true },
-      { label: 'Priority IPFS pinning' },
-      { label: 'Priority support' },
-    ],
-    feeLine: 'Accept Pi payments — 3% fee, more in your pocket',
-    cta: 'Upgrade with Pi',
-  },
-  {
-    key: 'TIER2',
-    name: 'Pro',
-    eyebrow: 'Make it permanent',
-    catalogKey: 'PRO',
-    usd: 143,
-    headline: "Permanent storage, real analytics, faster — your work can't disappear.",
-    features: [
-      { label: 'Unlimited projects' },
-      { label: '10 GB storage' },
-      { label: '5 Pi domains', soon: true },
-      { label: 'Filecoin permanence', soon: true },
-      { label: 'Full analytics dashboard', soon: true },
-      { label: 'Priority support' },
-    ],
-    feeLine: 'Accept Pi payments — 1.5% fee + paywall tools',
-    cta: 'Upgrade with Pi',
-    popular: true,
-  },
-  {
-    key: 'TIER3',
-    name: 'Business',
-    eyebrow: 'Make money & scale',
-    catalogKey: 'TIER4',
-    usd: 350,
-    headline: 'Team, API, lowest Pi fees, and a featured spot in the marketplace.',
-    features: [
-      { label: 'Unlimited projects' },
-      { label: '50 GB storage' },
-      { label: 'Unlimited Pi domains', soon: true },
-      { label: 'Team members + RBAC roles', soon: true },
-      { label: 'API access + CLI', soon: true },
-      { label: 'Featured marketplace listing', soon: true },
-    ],
-    feeLine: 'Accept Pi payments — best rate, 0.5%',
-    feeGreen: true,
-    cta: 'Upgrade with Pi',
-  },
-];
+const TIERS: TierDef[] = PUBLIC_PLAN_ORDER.map((planKey) => {
+  const plan = PLAN_CATALOG[planKey];
+  const paid = plan.usd > 0;
+  return {
+    key: plan.entitlementTier,
+    name: plan.label,
+    catalogKey: paid ? plan.key : undefined,
+    usd: plan.usd,
+    headline: plan.headline,
+    features: plan.highlights,
+    cta: paid ? 'Upgrade with Pi' : 'Get started free',
+    popular: plan.popular,
+  };
+});
 
 const FAQ = [
   {
@@ -168,6 +102,10 @@ const FAQ = [
   {
     q: 'Can I upload entire project folders?',
     a: 'Yes. The deploy panel accepts full folder drag-and-drop or a ZIP archive. The directory structure is preserved on IPFS.',
+  },
+  {
+    q: 'How do I cancel or request a refund?',
+    a: 'After you sign in, cancel from Account or Billing. Cancellation ends the paid plan immediately and returns you to Starter. It does not automatically return Pi. To ask for a refund review, submit the form on Account, Billing, or the refund policy page.',
   },
 ];
 
@@ -368,8 +306,7 @@ export default function Pricing() {
         )}
         {/* One-line peg note — the whole pricing model in a sentence. */}
         <p className="text-center text-xs text-ink-mut max-w-sm mx-auto leading-relaxed">
-          Prices are pegged to a US-dollar value and paid in Pi at the live rate — as Pi
-          rises, the same plan costs fewer&nbsp;π.
+          {PI_BILLING_NOTE}
         </p>
       </div>
 
@@ -477,6 +414,7 @@ export default function Pricing() {
       <main className="max-w-screen-sm mx-auto px-5 pt-7 pb-14 space-y-7 animate-fade-in">
         {body}
       </main>
+      <SiteFooter />
     </div>
   );
 }
@@ -508,10 +446,6 @@ function TierCardContent({
   payingTier,
   onUpgrade,
 }: TierCardContentProps) {
-  // Business renders its fee line in --live green; the rest stay ink so gold
-  // is reserved for the highlighted Pro card only.
-  const feeClass = tier.feeGreen ? 'text-live' : 'text-ink';
-
   const isAnnual = billingPeriod === 'annual';
   const isPaid = tier.usd > 0;
   const multiplier = isAnnual ? ANNUAL_MULTIPLIER : 1;
@@ -527,10 +461,7 @@ function TierCardContent({
   return (
     <>
       <div>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-mut">
-          {tier.eyebrow}
-        </p>
-        <h2 className="text-lg font-bold text-ink font-display mt-0.5">{tier.name}</h2>
+        <h2 className="text-lg font-bold text-ink font-display">{tier.name}</h2>
 
         {/* Price block — Pi is the headline, the dollar value is the peg beneath. */}
         <div className="mt-2">
@@ -553,7 +484,7 @@ function TierCardContent({
 
           {isPaid && (
             <p className="text-ink-mut text-xs mt-1">
-              pegged to ${usdForPeriod.toLocaleString()} · paid in Pi
+              pegged to {formatMonthlyUsd(usdForPeriod)} · paid in Pi
             </p>
           )}
           {isPaid && isAnnual && piReady && (
@@ -568,34 +499,17 @@ function TierCardContent({
       </div>
 
       <ul className="space-y-2.5 flex-1">
-        {tier.features.map((f) => (
-          <li key={f.label} className="flex items-center gap-2 text-sm">
-            <span className={`shrink-0 ${f.soon ? 'text-ink-mut' : 'text-live'}`}>
+        {tier.features.map((label) => (
+          <li key={label} className="flex items-center gap-2 text-sm">
+            <span className="shrink-0 text-live">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M20 6 9 17l-5-5" />
               </svg>
             </span>
-            <span className={f.soon ? 'text-ink-mut' : 'text-ink'}>{f.label}</span>
-            {f.soon && (
-              <span className="ml-auto shrink-0 rounded-full border border-hairline px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-ink-mut">
-                Soon
-              </span>
-            )}
+            <span className="text-ink">{label}</span>
           </li>
         ))}
       </ul>
-
-      {/* Fee line — the upgrade driver, always shown */}
-      <div className="flex items-center gap-2 rounded-xl border border-hairline bg-surface-800/60 px-3.5 py-2.5">
-        <span className={`shrink-0 ${feeClass}`}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <line x1="19" y1="5" x2="5" y2="19" />
-            <circle cx="6.5" cy="6.5" r="2.5" />
-            <circle cx="17.5" cy="17.5" r="2.5" />
-          </svg>
-        </span>
-        <span className={`text-xs ${feeClass}`}>{tier.feeLine}</span>
-      </div>
 
       {isAuthenticated ? (
         isCurrentTier ? (

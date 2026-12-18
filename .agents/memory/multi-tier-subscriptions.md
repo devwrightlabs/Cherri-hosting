@@ -10,8 +10,8 @@ Tier entitlement derives from the **server-verified** Pi payment — the `amount
 
 **How to apply:** map the *server* amount with `resolveTierFromAmount()`; reject if it maps to no plan. Treat client `amount` as a hint only. Never add a new payment-driven grant without the `user_uid` ownership check. Completion is idempotent on `piTxId` (return the existing subscription, don't 500).
 
-## Tier price contract (Pi/month)
-Prices are sold from `TIERn_PRICE_PI` constants (mirrored client+server — change both in lockstep, never just card copy). The *displayed paid price IS the payment amount*, so any displayed price must equal a value `resolveTierFromAmount` accepts or it rejects. Annual = monthly × `ANNUAL_MULTIPLIER` (10 = two months free); the annual amount shown is exactly what `createPayment` charges, and the server returns `months` (1 or 12) for `periodEnd`.
+## Tier price contract
+New purchases are priced from `server/src/utils/pricingCatalog.ts` (Starter free, Builder $35, Pro $143, Business $350). Those dollar anchors are what the homepage, `/pricing`, README, and docs display. Checkout charges Pi from a live quote of that dollar amount — do not display a fixed Pi sticker (not 10 π, not 44 π) as the current price. `TIERn_PRICE_PI` remains only so a payment with no `quoteId` can still be grandfathered. Annual = monthly × `ANNUAL_MULTIPLIER` (10 = two months free) applied to the quoted Pi amount.
 
 ## resolveTierFromAmount design (do not regress)
 It is **exact-match** (epsilon 1e-6) over price tables, NOT a `>=` cascade. **Why:** a `>=` cascade mis-maps a valid higher amount (e.g. an annual 260π) onto a higher tier, and lets any over/under amount slip into a tier. Two separate tables: CURRENT (current monthly + annual) is always accepted; LEGACY (pre-rollout amounts) is accepted **only** when the caller passes `{ allowLegacy: true }`.

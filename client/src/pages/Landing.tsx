@@ -2,7 +2,13 @@ import { Link } from 'react-router-dom';
 import { usePiAuth } from '../hooks/usePiAuth';
 import LogoMark from '../components/ui/LogoMark';
 import Button from '../components/ui/Button';
-import { TIER2_PRICE_PI } from '../lib/constants';
+import SiteFooter from '../components/SiteFooter';
+import {
+  PI_BILLING_NOTE,
+  PLAN_CATALOG,
+  PUBLIC_PLAN_ORDER,
+  formatMonthlyUsd,
+} from '@cherri/pricing';
 
 const valueRows = [
   {
@@ -45,22 +51,16 @@ const features = [
   { title: 'Instant previews', description: 'Every deployment gets a shareable IPFS gateway URL immediately.' },
 ];
 
-const tiers = [
-  {
-    name: 'Free',
-    price: '0 π',
-    period: 'forever',
-    features: ['500 MB storage', 'Unlimited deployments', 'IPFS gateway URLs', 'Pi authentication'],
-    highlight: false,
-  },
-  {
-    name: 'Pro',
-    price: `${TIER2_PRICE_PI} π`,
-    period: '/ month',
-    features: ['10 GB storage', '5 Pi domains', 'Multi-domain mapping', 'Priority support'],
-    highlight: true,
-  },
-];
+const tiers = PUBLIC_PLAN_ORDER.map((key) => {
+  const plan = PLAN_CATALOG[key];
+  return {
+    name: plan.label,
+    price: formatMonthlyUsd(plan.usd),
+    period: plan.usd > 0 ? '/ month' : '',
+    features: [...plan.highlights],
+    highlight: !!plan.popular,
+  };
+});
 
 export default function Landing() {
   const { isAuthenticated, isLoading, error, signIn } = usePiAuth();
@@ -179,7 +179,8 @@ export default function Landing() {
           <h2 className="text-xl font-bold text-ink font-display text-center mb-1">
             Simple pricing
           </h2>
-          <p className="text-ink-mut text-sm text-center mb-6">Pay with Pi. Cancel anytime.</p>
+          <p className="text-ink-mut text-sm text-center mb-3">Pay with Pi. Cancel anytime from Account or Billing.</p>
+          <p className="text-ink-mut text-xs text-center mb-6 max-w-sm mx-auto leading-relaxed">{PI_BILLING_NOTE}</p>
 
           <div className="space-y-4">
             {tiers.map((tier) =>
@@ -204,9 +205,7 @@ export default function Landing() {
       </main>
 
       {/* Footer */}
-      <footer className="safe-bottom border-t border-hairline py-6 text-center text-ink-mut text-xs">
-        © {new Date().getFullYear()} Cherri Hosting · Built on IPFS &amp; Pi Network
-      </footer>
+      <SiteFooter />
     </div>
   );
 }
