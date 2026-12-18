@@ -30,6 +30,7 @@ import {
 } from '../utils/staticHardening';
 import { getRouteParam } from '../utils/routeParams';
 import { liveUrlForCid, withLiveUrl } from '../utils/gateway';
+import { syncProjectContentTarget } from '../services/domain/routingService';
 import { maxUploadBytesForTier, TIER2_MAX_UPLOAD_BYTES } from '../utils/constants';
 import {
   DeployFile,
@@ -706,6 +707,14 @@ async function executePin(opts: {
 
     if (stageId) deleteStage(stageId);
     logger.info('Deployment activated', { deploymentId, cid: pinResult.cid });
+
+    // Point saved hostnames at the new CID. A DNS update failure is recorded
+    // on the route and never fails the pin, and it never marks DNS verified.
+    try {
+      await syncProjectContentTarget(projectId, pinResult.cid);
+    } catch (syncErr) {
+      logger.error('Failed to refresh domain routing target', { projectId, error: syncErr });
+    }
 
     // Post-pin honesty check: fetch the live URL and confirm it actually renders
     // (not a folder listing, not the public gateway's HTML block). A failure here

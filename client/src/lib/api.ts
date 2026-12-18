@@ -126,6 +126,71 @@ export const deploymentsApi = {
     }),
 };
 
+export type DomainKind = 'PINET' | 'PI' | 'CUSTOM';
+
+export type DnslinkStatus =
+  | 'UNCHECKED'
+  | 'VERIFIED'
+  | 'MISMATCH'
+  | 'NOT_PUBLISHED'
+  | 'INDETERMINATE'
+  | 'NOT_PUBLIC'
+  | 'NO_CID';
+
+export interface DomainBinding {
+  id: string;
+  hostname: string;
+  kind: DomainKind;
+  expectedCid: string | null;
+  dnslink: string | null;
+  recordName: string;
+  verificationStatus: DnslinkStatus;
+  verificationDetail: string | null;
+  verifiedAt: string | null;
+  dnsPublished: boolean;
+}
+
+export interface ProjectRouting {
+  projectId: string;
+  subdomain: { slug: string; hostname: string; url: string } | null;
+  suggestedSlug: string | null;
+  gatewayUrl: string | null;
+  cid: string | null;
+  dnslink: string | null;
+  dnsPublishAvailable: boolean;
+  dnsPublishDetail: string;
+  bindings: DomainBinding[];
+}
+
+export interface PublishOutcome {
+  published: boolean;
+  hostname: string;
+  dnslink: string | null;
+  recordName: string;
+  recordId?: string;
+  reason?: string;
+  missing?: string[];
+}
+
+export const domainsApi = {
+  routing: (projectId: string) =>
+    apiClient.get<ProjectRouting>(`/domains/projects/${projectId}/routing`),
+  claimSubdomain: (projectId: string, slug?: string) =>
+    apiClient.post<{ subdomain: { slug: string; hostname: string; url: string }; created: boolean; note: string }>(
+      '/domains/subdomain/claim',
+      { projectId, slug },
+    ),
+  releaseSubdomain: (projectId: string) =>
+    apiClient.delete(`/domains/subdomain/${projectId}`),
+  saveBinding: (projectId: string, hostname: string) =>
+    apiClient.post<{ binding: DomainBinding; note: string }>('/domains/bindings', { projectId, hostname }),
+  removeBinding: (id: string) => apiClient.delete(`/domains/bindings/${id}`),
+  verifyBinding: (id: string) =>
+    apiClient.post<{ binding: DomainBinding }>(`/domains/bindings/${id}/verify`, {}, { timeout: 30000 }),
+  publishBinding: (id: string) =>
+    apiClient.post<PublishOutcome>(`/domains/bindings/${id}/publish`, {}, { timeout: 30000 }),
+};
+
 // Subscriptions
 export const subscriptionsApi = {
   current: () => apiClient.get('/subscriptions/current'),
