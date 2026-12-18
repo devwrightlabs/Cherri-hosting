@@ -1,22 +1,11 @@
 import { Deployment } from '../../types';
 import Badge from '../ui/Badge';
 import Card from '../ui/Card';
-import { deploymentStatusLabel } from '../../lib/statusLabels';
+import { deploymentStatusBadge, deploymentStatusLabel, ownerFacingReview } from '../../lib/statusLabels';
 
 interface DeploymentCardProps {
   deployment: Deployment;
 }
-
-const statusVariant: Record<
-  string,
-  'success' | 'warning' | 'error' | 'info' | 'default'
-> = {
-  ACTIVE: 'success',
-  PENDING: 'warning',
-  UPLOADING: 'info',
-  PINNING: 'info',
-  FAILED: 'error',
-};
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B';
@@ -27,7 +16,8 @@ function formatBytes(bytes: number): string {
 }
 
 export default function DeploymentCard({ deployment }: DeploymentCardProps) {
-  const variant = statusVariant[deployment.status] ?? 'default';
+  const variant = deploymentStatusBadge(deployment.status);
+  const reviewCopy = ownerFacingReview(deployment);
 
   return (
     <Card className="animate-fade-in">
@@ -44,6 +34,16 @@ export default function DeploymentCard({ deployment }: DeploymentCardProps) {
           {formatBytes(deployment.size)}
         </span>
       </div>
+
+      {reviewCopy && (
+        <p
+          className={`text-sm leading-relaxed mb-3 ${
+            deployment.status === 'REJECTED' ? 'text-red-300' : 'text-amber-200'
+          }`}
+        >
+          {reviewCopy}
+        </p>
+      )}
 
       {deployment.cid && (
         <p className="text-xs text-ink-mut truncate mb-3">

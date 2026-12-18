@@ -20,6 +20,7 @@ interface UserProfile {
   storageUsed: number;
   storageLimit: number;
   createdAt: string;
+  isOperator?: boolean;
   _count?: { projects: number };
 }
 
@@ -148,6 +149,20 @@ export default function Account() {
           </span>
         </div>
       </Card>
+
+      {(profile?.isOperator || user?.isOperator) && (
+        <Card className="animate-fade-in border-gold/30" style={{ animationDelay: '175ms' }}>
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-bold text-ink font-display tracking-tight">Operator review</h2>
+              <p className="text-xs text-ink-mut mt-1">Sites the content scanner held before they can go live.</p>
+            </div>
+            <Link to="/operator/review">
+              <Button size="sm">Open queue</Button>
+            </Link>
+          </div>
+        </Card>
+      )}
 
       {/* Support — the only way to reach us (Pi-only app: no email). */}
       <Card className="animate-fade-in" style={{ animationDelay: '200ms' }}>

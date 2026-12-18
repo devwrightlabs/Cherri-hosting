@@ -4,7 +4,7 @@
  * Scans a build output (array of DeployFile) BEFORE the Pinata pin and returns
  * a verdict:
  *   CLEAN      → proceed to pin
- *   SUSPICIOUS → hold for operator review (reuse the operatorGoLive lane)
+ *   SUSPICIOUS → hold for the operator review queue (never pin until approved)
  *   BLOCKED    → refuse; never pin
  *
  * Checks implemented here (no external calls, no keys required):

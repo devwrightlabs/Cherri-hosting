@@ -7,10 +7,9 @@ import {
   buildAttestationData,
   validateAttestationPayload,
 } from '../services/attestation';
-import {
-  scanContent,
-  ScanVerdict,
-} from '../services/safety/contentScanner';
+import { scanContent } from '../services/safety/contentScanner';
+import { actionForScanVerdict, presentOwnerDeployment } from '../services/safety/contentReviewPolicy';
+import { flagSuspiciousDeployment } from '../services/safety/contentReviewService';
 import { piAuthMiddleware, AuthenticatedRequest } from '../middleware/piAuth';
 import { prisma } from '../utils/prismaClient';
 import { pinDirectory, pinFile, describePinError } from '../services/ipfs';
@@ -546,79 +545,23 @@ async function downloadRepoZip(
   };
 }
 
-// ─── Shared pin pipeline ───────────────────────────────────────────────────────
-
 /**
- * Run the async IPFS pin for an already-created Deployment record, advancing its
- * status and persisting the real failure reason if Pinata rejects it. Used by
- * both the legacy one-shot deploy and the staged "deploy to IPFS" step.
+ * Publish bytes that have already cleared the content scanner (CLEAN, or an
+ * operator approval of a held SUSPICIOUS deploy). Throws on failure and does
+ * not itself mark the deployment FAILED — callers decide whether that is a
+ * hard failure or a review that stays open.
  */
-async function executePin(opts: {
+export async function publishClearedDeployment(opts: {
   deploymentId: string;
   projectId: string;
   userId: string;
   projectName: string;
   pinFiles: DeployFile[] | null;
   singleFile: SingleFile | null;
-  /** When provided, the stage is removed once the pin succeeds. */
   stageId?: string;
-}): Promise<void> {
-  const { deploymentId, projectId, userId, projectName, pinFiles, singleFile, stageId } =
-    opts;
-
-  try {
-    // ── T2.1: Attestation gate ─────────────────────────────────────────────────
-    // Fetch the deployment row to check attestation. This must happen before
-    // ANY pin attempt — the pin must never proceed on an unattested deploy.
-    const deploymentForAttestation = await prisma.deployment.findUnique({
-      where: { id: deploymentId },
-      select: { id: true, attestationAcceptedAt: true, attestedTermsVersion: true },
-    });
-    if (!deploymentForAttestation) throw new Error('Deployment record not found.');
-    requireAttestation(deploymentForAttestation);
-
-    await prisma.deployment.update({
-      where: { id: deploymentId },
-      data: { status: 'UPLOADING' },
-    });
-
-    // ── T2.2: Pre-publish content scan ────────────────────────────────────────
-    // Run the content scanner on the files BEFORE any hardening or pin.
-    // CLEAN → proceed; SUSPICIOUS → hold for operator review; BLOCKED → refuse.
-    if (pinFiles && pinFiles.length > 0) {
-      const scanResult = await scanContent(pinFiles);
-      if (scanResult.verdict === ScanVerdict.BLOCKED) {
-        const reasons = scanResult.findings.map((f) => f.description).join('; ');
-        throw new Error(
-          `Your deployment was blocked because it contains content that violates the Cherri Acceptable Use Policy. ` +
-            `${reasons ? `Detected: ${reasons}. ` : ''}` +
-            `Please review your site and remove any malicious, phishing, or wallet-drainer content before redeploying.`,
-        );
-      }
-      if (scanResult.verdict === ScanVerdict.SUSPICIOUS) {
-        // Hold for operator review — reuse the existing operator go-live lane.
-        const reasons = scanResult.findings.map((f) => f.description).join('; ');
-        logger.warn('Deployment held for operator review (content scanner: SUSPICIOUS)', {
-          deploymentId,
-          findings: scanResult.findings,
-        });
-        await prisma.deployment.update({
-          where: { id: deploymentId },
-          data: {
-            status: 'FAILED',
-            failureReason:
-              `Your site has been flagged for operator review before going live. ` +
-              `${reasons ? `Concern: ${reasons}. ` : ''}` +
-              `You'll be notified once the review is complete. This is usually resolved within a few hours.`,
-          },
-        });
-        if (stageId) releaseStage(stageId);
-        return;
-      }
-      // ScanVerdict.CLEAN → fall through and proceed to pin
-    }
-
-    let pinResult;
+}): Promise<{ cid: string }> {
+  const { deploymentId, projectId, userId, projectName, pinFiles, singleFile, stageId } = opts;
+  let pinResult;
     /** Entry file for directory pins — live links point here so the gateway
      *  renders the site instead of a folder listing. Null for single files. */
     let entryPath: string | null = null;
@@ -728,6 +671,94 @@ async function executePin(opts: {
     } catch (checkErr) {
       logger.error('Live-link verification errored', { deploymentId, error: checkErr });
     }
+  return { cid: pinResult.cid };
+}
+
+// ─── Shared pin pipeline ───────────────────────────────────────────────────────
+
+/**
+ * Run the async IPFS pin for an already-created Deployment record, advancing its
+ * status and persisting the real failure reason if Pinata rejects it. Used by
+ * both the legacy one-shot deploy and the staged "deploy to IPFS" step.
+ */
+async function executePin(opts: {
+  deploymentId: string;
+  projectId: string;
+  userId: string;
+  projectName: string;
+  pinFiles: DeployFile[] | null;
+  singleFile: SingleFile | null;
+  /** When provided, the stage is removed once the pin succeeds. */
+  stageId?: string;
+}): Promise<void> {
+  const { deploymentId, projectId, userId, projectName, pinFiles, singleFile, stageId } =
+    opts;
+
+  try {
+    // ── T2.1: Attestation gate ─────────────────────────────────────────────────
+    // Fetch the deployment row to check attestation. This must happen before
+    // ANY pin attempt — the pin must never proceed on an unattested deploy.
+    const deploymentForAttestation = await prisma.deployment.findUnique({
+      where: { id: deploymentId },
+      select: { id: true, attestationAcceptedAt: true, attestedTermsVersion: true },
+    });
+    if (!deploymentForAttestation) throw new Error('Deployment record not found.');
+    requireAttestation(deploymentForAttestation);
+
+    await prisma.deployment.update({
+      where: { id: deploymentId },
+      data: { status: 'UPLOADING' },
+    });
+
+    // ── T2.2 / T2.3: Pre-publish content scan ────────────────────────────────
+    // CLEAN → publish; SUSPICIOUS → hold for an operator; BLOCKED → refuse.
+    // The scanner never runs on a lone non-text single file (unchanged).
+    if (pinFiles && pinFiles.length > 0) {
+      const scanResult = await scanContent(pinFiles);
+      const gate = actionForScanVerdict(scanResult.verdict);
+      if (gate === 'block') {
+        const reasons = scanResult.findings.map((f) => f.description).join('; ');
+        throw new Error(
+          `Your deployment was blocked because it contains content that violates the Cherri Acceptable Use Policy. ` +
+            `${reasons ? `Detected: ${reasons}. ` : ''}` +
+            `Please review your site and remove any malicious, phishing, or wallet-drainer content before redeploying.`,
+        );
+      }
+      if (gate === 'hold') {
+        logger.warn('Deployment held for operator review (content scanner: SUSPICIOUS)', {
+          deploymentId,
+          findings: scanResult.findings,
+        });
+        await flagSuspiciousDeployment({
+          deploymentId,
+          projectId,
+          projectName,
+          ownerUserId: userId,
+          // Prisma reloads the owner from the deployment row. These placeholders
+          // are only used by the in-memory store in tests.
+          ownerUsername: '',
+          ownerPiUserId: '',
+          verdict: scanResult.verdict,
+          findings: scanResult.findings,
+          pinFiles,
+          singleFile,
+        });
+        // The review hold owns these bytes. Drop the stage so this upload
+        // cannot be pinned again without another review.
+        if (stageId) deleteStage(stageId);
+        return;
+      }
+    }
+
+    await publishClearedDeployment({
+      deploymentId,
+      projectId,
+      userId,
+      projectName,
+      pinFiles,
+      singleFile,
+      stageId,
+    });
   } catch (err) {
     const failureReason = describePinError(err);
     logger.error('Deployment failed', { deploymentId, error: failureReason });
@@ -1563,7 +1594,7 @@ deploymentsRouter.post(
           liveCheckAt: new Date(),
         },
       });
-      res.json({ deployment: withLiveUrl(updated) });
+      res.json({ deployment: presentOwnerDeployment(withLiveUrl(updated)) });
     } catch (err) {
       logger.error('Live-link re-check failed', { deploymentId, error: err });
       res.status(500).json({ error: 'Failed to verify the live link.' });
@@ -1822,7 +1853,7 @@ deploymentsRouter.get('/:id', async (req: AuthenticatedRequest, res: Response): 
       return;
     }
     // Live URL is derived at read time (dedicated gateway when configured).
-    res.json({ deployment: withLiveUrl(deployment) });
+    res.json({ deployment: presentOwnerDeployment(withLiveUrl(deployment)) });
   } catch (err) {
     logger.error('Failed to get deployment', { error: err });
     res.status(500).json({ error: 'Failed to get deployment' });
@@ -1847,7 +1878,7 @@ deploymentsRouter.get(
         where: { projectId: getRouteParam(req.params.projectId) },
         orderBy: { createdAt: 'desc' },
       });
-      res.json({ deployments: deployments.map(withLiveUrl) });
+      res.json({ deployments: deployments.map((d) => presentOwnerDeployment(withLiveUrl(d))) });
     } catch (err) {
       logger.error('Failed to list deployments', { error: err });
       res.status(500).json({ error: 'Failed to list deployments' });

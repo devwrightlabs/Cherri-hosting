@@ -5,8 +5,9 @@ import ProgressBar from '../ui/ProgressBar';
 import { useToast } from '../ui/Toast';
 import { verifyLive } from '../../api/deployApi';
 import { Deployment, DeploymentStatus, LiveCheckStatus } from '../../types';
+import { ownerFacingReview } from '../../lib/statusLabels';
 
-type Phase = 'uploading' | 'pinning' | 'sealing' | 'live' | 'failed';
+type Phase = 'uploading' | 'pinning' | 'sealing' | 'live' | 'failed' | 'review' | 'rejected';
 
 interface DeployRevealProps {
   status: DeploymentStatus;
@@ -26,7 +27,7 @@ const STEPS = [
   { key: 'sealing', label: 'Sealing' },
 ] as const;
 
-const STEP_INDEX: Record<Exclude<Phase, 'live' | 'failed'>, number> = {
+const STEP_INDEX: Record<Exclude<Phase, 'live' | 'failed' | 'review' | 'rejected'>, number> = {
   uploading: 0,
   pinning: 1,
   sealing: 2,
@@ -89,6 +90,14 @@ export default function DeployReveal({
   };
 
   useEffect(() => {
+    if (status === 'PENDING_REVIEW') {
+      setPhase('review');
+      return;
+    }
+    if (status === 'REJECTED') {
+      setPhase('rejected');
+      return;
+    }
     if (status === 'FAILED') {
       setPhase('failed');
       return;
@@ -107,6 +116,49 @@ export default function DeployReveal({
     }
     setPhase('uploading');
   }, [status, deployment, startedAt]);
+
+  if (phase === 'review') {
+    return (
+      <div className="rounded-2xl bg-surface-900 border border-amber-500/30 p-5 text-center">
+        <span className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-amber-500/15 text-amber-300 mb-3">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v5l3 2" />
+          </svg>
+        </span>
+        <h3 className="text-base font-semibold text-ink font-display">Pending operator review</h3>
+        <p className="text-ink-mut text-sm mt-1 break-words leading-relaxed">
+          {ownerFacingReview(deployment ?? { status: 'PENDING_REVIEW' })}
+        </p>
+        <div className="flex justify-center mt-4">
+          <Button size="sm" variant="secondary" onClick={onReset}>
+            Back
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (phase === 'rejected') {
+    return (
+      <div className="rounded-2xl bg-surface-900 border border-red-500/30 p-5 text-center">
+        <span className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-red-500/15 text-red-400 mb-3">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </span>
+        <h3 className="text-base font-semibold text-ink font-display">Not published</h3>
+        <p className="text-ink-mut text-sm mt-1 break-words leading-relaxed">
+          {ownerFacingReview(deployment ?? { status: 'REJECTED' })}
+        </p>
+        <div className="flex justify-center mt-4">
+          <Button size="sm" variant="secondary" onClick={onReset}>
+            Deploy a different version
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   // ── Failed ────────────────────────────────────────────────────────────────
   if (phase === 'failed') {
@@ -317,7 +369,7 @@ export default function DeployReveal({
   }
 
   // ── In-progress (uploading / pinning / sealing) ──────────────────────────────
-  const activeIndex = STEP_INDEX[phase as Exclude<Phase, 'live' | 'failed'>];
+  const activeIndex = STEP_INDEX[phase as Exclude<Phase, 'live' | 'failed' | 'review' | 'rejected'>];
   const label =
     phase === 'pinning'
       ? 'Pinning to IPFS…'

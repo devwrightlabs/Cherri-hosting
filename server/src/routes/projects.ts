@@ -15,6 +15,7 @@ import {
 } from '../services/exportService';
 import { deleteProjectFully, DeletionError } from '../services/deletionService';
 import { withLiveUrl } from '../utils/gateway';
+import { presentOwnerDeployment } from '../services/safety/contentReviewPolicy';
 
 export const projectsRouter = Router();
 projectsRouter.use(piAuthMiddleware);
@@ -44,6 +45,8 @@ projectsRouter.get('/', async (req: AuthenticatedRequest, res: Response): Promis
             entryPath: true,
             liveCheckStatus: true,
             status: true,
+            contentReviewStatus: true,
+            rejectionReason: true,
             createdAt: true,
             size: true,
           },
@@ -54,7 +57,10 @@ projectsRouter.get('/', async (req: AuthenticatedRequest, res: Response): Promis
     // Live URLs are derived at read time (dedicated gateway when configured),
     // so legacy rows get the working link too.
     res.json({
-      projects: projects.map((p) => ({ ...p, deployments: p.deployments.map(withLiveUrl) })),
+      projects: projects.map((p) => ({
+        ...p,
+        deployments: p.deployments.map((d) => presentOwnerDeployment(withLiveUrl(d))),
+      })),
     });
   } catch (err) {
     logger.error('Failed to list projects', { error: err });
@@ -101,6 +107,8 @@ projectsRouter.get('/:id', async (req: AuthenticatedRequest, res: Response): Pro
             liveCheckDetail: true,
             liveCheckAt: true,
             status: true,
+            contentReviewStatus: true,
+            rejectionReason: true,
             size: true,
             createdAt: true,
           },
@@ -121,7 +129,12 @@ projectsRouter.get('/:id', async (req: AuthenticatedRequest, res: Response): Pro
       return;
     }
     // Live URLs derived at read time — see gateway.ts.
-    res.json({ project: { ...project, deployments: project.deployments.map(withLiveUrl) } });
+    res.json({
+      project: {
+        ...project,
+        deployments: project.deployments.map((d) => presentOwnerDeployment(withLiveUrl(d))),
+      },
+    });
   } catch (err) {
     logger.error('Failed to get project', { error: err });
     res.status(500).json({ error: 'Failed to get project' });

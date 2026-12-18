@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { piAuthMiddleware, AuthenticatedRequest } from '../middleware/piAuth';
 import { prisma } from '../utils/prismaClient';
 import { logger } from '../utils/logger';
+import { isOperator } from '../middleware/requireOperator';
 
 export const authRouter = Router();
 
@@ -45,7 +46,7 @@ authRouter.post('/signin', async (req: AuthenticatedRequest, res: Response): Pro
         },
       });
 
-      res.json({ user });
+      res.json({ user: user ? { ...user, isOperator: isOperator(user.piUserId) } : user });
     } catch (err) {
       // Without this guard a DB failure here becomes an unhandled rejection and
       // the request hangs with no response. Always answer the client.
@@ -82,7 +83,7 @@ authRouter.get('/me', piAuthMiddleware, async (req: AuthenticatedRequest, res: R
       return;
     }
 
-    res.json({ user });
+    res.json({ user: { ...user, isOperator: isOperator(user.piUserId) } });
   } catch (err) {
     logger.error('Failed to fetch user profile', { error: err });
     res.status(500).json({ error: 'Failed to fetch user profile' });

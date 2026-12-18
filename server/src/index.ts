@@ -21,6 +21,7 @@ import { notificationsRouter } from './routes/notifications';
 import { supportRouter } from './routes/support';
 import { operatorCostControlRouter } from './routes/operatorCostControl';
 import { operatorGoLiveRouter } from './routes/operatorGoLive';
+import { operatorReviewRouter } from './routes/operatorReview';
 import domainsRouter from './routes/domains';
 import { logger } from './utils/logger';
 import { integrationStatus, isRailwayConfigured } from './utils/integrations';
@@ -270,6 +271,7 @@ app.use('/api/notifications', notificationsRouter);
 app.use('/api/support', supportRouter);
 app.use('/api/operator/cost-control', operatorCostControlRouter);
 app.use('/api/operator/go-live', operatorGoLiveRouter);
+app.use('/api/operator/review', operatorReviewRouter);
 app.use('/api/watchdog', watchdogRouter);
 app.use('/api/domains', domainsRouter);
 

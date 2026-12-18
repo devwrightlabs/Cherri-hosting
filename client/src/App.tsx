@@ -11,6 +11,7 @@ import Account from './pages/Account';
 import Billing from './pages/Billing';
 import ProjectDetail from './pages/ProjectDetail';
 import { SupportList, SupportDetail } from './pages/Support';
+import OperatorReview from './pages/OperatorReview';
 import ProtectedRoute from './components/ProtectedRoute';
 
 const router = createBrowserRouter([
@@ -61,6 +62,14 @@ const router = createBrowserRouter([
     element: (
       <ProtectedRoute>
         <Deploy />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/operator/review',
+    element: (
+      <ProtectedRoute>
+        <OperatorReview />
       </ProtectedRoute>
     ),
   },
