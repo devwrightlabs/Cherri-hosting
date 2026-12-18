@@ -6,13 +6,14 @@
  * status surface agree on exactly what protection is in force — and so we are
  * HONEST about what we cannot enforce.
  *
- * HARD TRUTH (no faking): this server runs on a host without Docker / cgroups /
- * root, so we CANNOT give a build a real container, a private kernel namespace,
- * or a hard RSS/CPU cgroup. We therefore HARDEN the in-process builder as far as
- * the OS allows and expose an honest descriptor (`getBuildIsolation`) that says
- * `containerized: false`. A future ephemeral remote build container is a gated
- * seam (`describeRemoteBuilder`) that stays BLOCKED until paid provisioning +
- * a build-container template exist — it never silently "becomes" a sandbox.
+ * HARD TRUTH (no faking): this server may run on a host without Docker /
+ * cgroups / root, so we CANNOT give each build its own container, private
+ * kernel namespace, or hard RSS/CPU cgroup. Untrusted builds therefore belong
+ * on a separate worker process that is not given this app's secrets.
+ * `describeRemoteBuilder` reports whether that worker is configured. It never
+ * makes a network call and never claims `containerized: true` — a separate
+ * worker is secret isolation, not a fresh container per build. The in-process
+ * runner remains available only when explicitly opted in outside production.
  *
  * Dependency-safety aggressiveness is a single config knob
  * (BUILD_DEPENDENCY_POLICY) so switching strict<->balanced<->permissive is one
@@ -20,6 +21,8 @@
  * blocked, a vetted allowlist of packages that legitimately need them is
  * rebuilt, and everything else is surfaced to the user — never run silently.
  */
+
+import { selectBuildRunner } from './buildRunnerConfig';
 
 export type DependencyPolicyMode = 'strict' | 'balanced' | 'permissive';
 
@@ -456,48 +459,102 @@ export function resourceWrapper(
   return { cmd: '/bin/sh', args: ['-c', script, 'sh', cmd, ...args] };
 }
 
+export type BuildRunnerKind = 'local-hardened' | 'remote-worker' | 'unavailable';
+
 export interface BuildIsolationStatus {
-  runner: 'local-hardened';
-  /** HONEST: we cannot containerize on this host. Never reported true here. */
+  runner: BuildRunnerKind;
+  /**
+   * HONEST: we do not give each build its own container. Never reported true.
+   * Secret isolation (a separate worker) is a different guarantee — see
+   * `secretIsolated`.
+   */
   containerized: boolean;
+  /** True only when the build runs in a process that is not given app secrets. */
+  secretIsolated: boolean;
   protections: string[];
-  /** What we cannot enforce on this host (disclosed, never faked away). */
+  /** What we cannot enforce (disclosed, never faked away). */
   limitations: string[];
 }
 
-/** Honest description of how/where untrusted builds actually run today. */
-export function getBuildIsolation(): BuildIsolationStatus {
+const EXECUTION_PROTECTIONS = [
+  'sanitized environment — no Cherri secrets reach the build',
+  'throwaway HOME + scrubbed npm/git user config',
+  'isolated temp working dir, removed after every build',
+  'install lifecycle scripts blocked per dependency-safety policy',
+  'wall-clock timeouts with whole-process-group SIGKILL',
+  'best-effort ulimit (CPU seconds, single-file size) where supported',
+  'output file-count + total-byte caps',
+  'one build at a time (global queue)',
+];
+
+/**
+ * Honest description of where the app will run an untrusted build right now.
+ * Reads runner configuration only — it does not contact the worker.
+ */
+export function getBuildIsolation(env: NodeJS.ProcessEnv = process.env): BuildIsolationStatus {
+  const selected = selectBuildRunner(env);
+  if (selected.mode === 'remote') {
+    return {
+      runner: 'remote-worker',
+      containerized: false,
+      secretIsolated: true,
+      protections: [
+        'build runs on a separate worker that is not given main-app secrets',
+        'worker process refuses to start if app secrets are present',
+        'worker API requires a dedicated bearer token and a signed request',
+        ...EXECUTION_PROTECTIONS,
+      ],
+      limitations: [
+        'each build is not a fresh container — builds on one worker share that worker host',
+        'per-build RSS memory and CPU are not hard-capped (no cgroups) — bounded by wall-clock + queue',
+      ],
+    };
+  }
+  if (selected.mode === 'local') {
+    return {
+      runner: 'local-hardened',
+      containerized: false,
+      secretIsolated: false,
+      protections: EXECUTION_PROTECTIONS,
+      limitations: [
+        'explicit local runner shares the app host (no container/namespace isolation)',
+        'per-build RSS memory and CPU are not hard-capped (no cgroups) — bounded by wall-clock + queue',
+      ],
+    };
+  }
   return {
-    runner: 'local-hardened',
+    runner: 'unavailable',
     containerized: false,
+    secretIsolated: false,
     protections: [
-      'sanitized environment — no Cherri secrets reach the build',
-      'throwaway HOME + scrubbed npm/git user config',
-      'isolated temp working dir, removed after every build',
-      'install lifecycle scripts blocked per dependency-safety policy',
-      'wall-clock timeouts with whole-process-group SIGKILL',
-      'best-effort ulimit (CPU seconds, single-file size) where supported',
-      'output file-count + total-byte caps',
-      'one build at a time (global queue)',
+      'untrusted builds are refused until an isolated worker is configured, or BUILD_RUNNER=local is set outside production',
     ],
-    limitations: [
-      'no container/namespace isolation on this host (no Docker/cgroups/root)',
-      'per-build RSS memory and CPU are not hard-capped (no cgroups) — bounded by wall-clock + queue',
-    ],
+    limitations: ['no build runner is active'],
   };
 }
 
 /**
- * Gated seam for a future EPHEMERAL remote build container (true isolation).
- * Stays BLOCKED until paid provisioning AND a build-container template exist; it
- * never silently becomes available, and nothing here makes a remote call.
+ * Whether an isolated build worker is configured. This never makes a remote
+ * call and never turns on the in-process runner by itself.
  */
-export function describeRemoteBuilder(): { available: false; reason: string } {
-  return {
-    available: false,
-    reason:
-      'True container-isolated builds require an ephemeral remote build runner, which is gated behind paid provisioning and a build-container template. Until then, builds use the hardened local runner.',
-  };
+export function describeRemoteBuilder(env: NodeJS.ProcessEnv = process.env): {
+  available: boolean;
+  reason: string;
+} {
+  const selected = selectBuildRunner(env);
+  if (selected.mode === 'remote') {
+    let origin = 'the configured worker';
+    try {
+      origin = new URL(selected.baseUrl).origin;
+    } catch {
+      origin = 'the configured worker';
+    }
+    return {
+      available: true,
+      reason: `Isolated build worker is configured at ${origin}. Builds run there and are not executed in-process.`,
+    };
+  }
+  return { available: false, reason: selected.reason };
 }
 
 /** Compact, user-/operator-safe summary of the active build security posture. */
@@ -505,18 +562,40 @@ export interface BuildSecurityDisclosure {
   dependencyPolicy: DependencyPolicyMode;
   installScriptsBlocked: boolean;
   containerized: boolean;
-  runner: 'local-hardened';
+  runner: BuildRunnerKind;
+  secretIsolated: boolean;
   resourceLimits: BuildResourceLimits;
 }
 
 export function getBuildSecurityDisclosure(
+  policy: BuildSecurityPolicy = getBuildSecurityPolicy(),
+  env: NodeJS.ProcessEnv = process.env,
+): BuildSecurityDisclosure {
+  const iso = getBuildIsolation(env);
+  return {
+    dependencyPolicy: policy.mode,
+    installScriptsBlocked: policy.blockInstallScripts,
+    containerized: iso.containerized,
+    runner: iso.runner,
+    secretIsolated: iso.secretIsolated,
+    resourceLimits: policy.resources,
+  };
+}
+
+/**
+ * Posture reported by the worker process itself. This does NOT consult
+ * BUILD_WORKER_URL — the worker is the isolated runner, even when the app
+ * host would refuse to build in-process.
+ */
+export function getWorkerBuildSecurityDisclosure(
   policy: BuildSecurityPolicy = getBuildSecurityPolicy(),
 ): BuildSecurityDisclosure {
   return {
     dependencyPolicy: policy.mode,
     installScriptsBlocked: policy.blockInstallScripts,
     containerized: false,
-    runner: 'local-hardened',
+    runner: 'remote-worker',
+    secretIsolated: true,
     resourceLimits: policy.resources,
   };
 }

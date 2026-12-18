@@ -1,0 +1,27 @@
+# Isolated build worker.
+#
+# This image runs untrusted project installs and builds. It must not be given
+# the main app's environment (database, Pi, Pinata, signing secrets). The
+# compose service passes only the worker token and build-policy knobs.
+# Build context is server/ (see docker-compose.yml). .env files are excluded
+# by server/.dockerignore.
+
+FROM node:20-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json tsconfig.json tsconfig.worker.json ./
+RUN npm ci
+COPY src ./src
+# Compile only the worker graph so this image does not need the app's Prisma client.
+RUN npx tsc -p tsconfig.worker.json
+
+FROM node:20-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+# git is used by some package installs. Do not copy application secrets in.
+RUN apk add --no-cache git
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+COPY --from=build --chown=node:node /app/dist ./dist
+USER node
+EXPOSE 4100
+CMD ["node", "dist/worker/index.js"]

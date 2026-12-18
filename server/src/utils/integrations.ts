@@ -6,6 +6,7 @@
  * use these helpers to fail fast with a clear, structured error instead of
  * throwing opaque runtime errors or crashing the process.
  */
+import { selectBuildRunner } from '../services/buildRunnerConfig';
 import { isS3Provider, s3ConfigMissing } from '../services/snapshotStoreS3';
 import { isDedicatedGatewayConfigured } from './gateway';
 
@@ -105,6 +106,14 @@ export class IntegrationUnavailableError extends Error {
   }
 }
 
+/** Where untrusted builds will run. No worker URL or token is included. */
+export function buildRunnerMode(): 'remote-worker' | 'local-hardened' | 'unavailable' {
+  const selected = selectBuildRunner();
+  if (selected.mode === 'remote') return 'remote-worker';
+  if (selected.mode === 'local') return 'local-hardened';
+  return 'unavailable';
+}
+
 /** Snapshot of which integrations are currently available. */
 export function integrationStatus() {
   return {
@@ -116,5 +125,6 @@ export function integrationStatus() {
     dedicatedGateway: isDedicatedGatewayConfigured(),
     database: isDatabaseConfigured(),
     pirc2: isPirc2Configured(),
+    buildRunner: buildRunnerMode(),
   };
 }

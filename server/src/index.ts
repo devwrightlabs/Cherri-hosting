@@ -24,6 +24,7 @@ import { operatorGoLiveRouter } from './routes/operatorGoLive';
 import domainsRouter from './routes/domains';
 import { logger } from './utils/logger';
 import { integrationStatus, isRailwayConfigured } from './utils/integrations';
+import { selectBuildRunner } from './services/buildRunnerConfig';
 import { startBillingScheduler } from './services/billingScheduler';
 import { startBillingLifecycleReconciler } from './services/billingLifecycleReconciler';
 import { startDormancyReconciler } from './services/dormancyReconciler';
@@ -81,6 +82,12 @@ if (!isRailwayConfigured()) {
       '(the Railway landlord) is disabled until configured (the app will ' +
       'continue running).',
   );
+}
+const buildRunner = selectBuildRunner();
+if (buildRunner.mode === 'remote') {
+  logger.info('Isolated build worker configured', { baseUrl: buildRunner.baseUrl });
+} else {
+  console.warn(`[startup] ${buildRunner.reason}`);
 }
 
 // ---------------------------------------------------------------------------

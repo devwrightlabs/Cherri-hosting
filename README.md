@@ -75,6 +75,10 @@ cd server && npm install && npx prisma migrate deploy
 
 The frontend is served by nginx on **http://localhost:8080** and the API on **http://localhost:4000**.
 
+Site builds run on a separate `build-worker` container that does not receive database, Pi, or signing secrets. Set a dedicated `BUILD_WORKER_TOKEN` (for example `openssl rand -hex 32`) in the environment Compose reads before `docker-compose up`. See [docs/BUILD-WORKER.md](docs/BUILD-WORKER.md).
+
+For local `npm run dev` without that worker, `server/.env.example` sets `BUILD_RUNNER=local`. That opt-in is refused when `NODE_ENV=production`.
+
 > **Note:** The client Docker image bakes `VITE_API_URL` into the build.  
 > Override it at build time with `docker-compose build --build-arg VITE_API_URL=https://api.example.com client`
 > or update the `args` section in `docker-compose.yml` before building.

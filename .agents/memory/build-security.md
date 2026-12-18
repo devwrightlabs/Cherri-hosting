@@ -5,12 +5,17 @@ description: How Cherri runs strangers' code at build time, the dependency polic
 
 # Build security — running strangers' code
 
-Cherri builds (and the future backend lane runs) **untrusted user code**. The
-build host is Replit/NixOS with **no Docker / cgroups / root**, so true container
-isolation is impossible here. The builder is a **hardened local runner**, NOT a
-container — never claim otherwise. `getBuildIsolation()` reports
-`containerized:false` and is surfaced per-build via `job.security` + the
+Cherri builds (and the future backend lane runs) **untrusted user code**.
+Production dispatches builds to a **separate worker process** (`BUILD_WORKER_URL`
++ `BUILD_WORKER_TOKEN`) that refuses to start if app secrets are in its
+environment. That is secret isolation, not a fresh container per build:
+`getBuildIsolation()` keeps `containerized:false` and sets `secretIsolated:true`
+only for the remote worker. It is surfaced per-build via `job.security` + the
 `/builds/:jobId` poll route. Honesty over fake isolation.
+
+`BUILD_RUNNER=local` is an explicit non-production opt-in for the hardened
+in-process runner. Production never falls back to it, including when the worker
+is only half-configured. See `docs/BUILD-WORKER.md`.
 
 ## Dependency policy (env `BUILD_DEPENDENCY_POLICY`, default BALANCED)
 - strict / balanced → install runs with `--ignore-scripts` (CLI flag beats a
@@ -36,14 +41,16 @@ that the root hasn't redirected it. pnpm/yarn rebuilds are **disabled** (their
 lockfiles aren't verified yet) — skip + log honestly, never guess. Any future
 change to the rebuild path MUST keep lockfile-based proof or it reopens a hole.
 
-## Residual risk (cannot be removed on this host)
-The user's own `build` script still runs arbitrary code under the same
-hardened-but-not-containerized envelope (sanitized throwaway env+HOME, 0700 temp
-dirs, wall-clock timeout with process-group SIGKILL, best-effort ulimit -t/-f,
-output caps, single-build queue). RSS/CPU are NOT hard-capped (no cgroups). True
-isolation belongs in the **gated ephemeral remote build container** seam
-(`describeRemoteBuilder()`), which stays blocked behind paid Railway provisioning
-+ a build-container template. Do not expand the allowlist casually.
+## Residual risk
+The user's own `build` script still runs arbitrary code. On the worker that is
+outside the app process (sanitized throwaway env+HOME, 0700 temp dirs,
+wall-clock timeout with process-group SIGKILL, best-effort ulimit -t/-f, output
+caps, single-build queue) and the worker host is not given app secrets.
+RSS/CPU are NOT hard-capped (no cgroups), and builds on one worker share that
+host — `describeRemoteBuilder()` reports whether the worker is configured and
+does not claim a container. Do not expand the allowlist casually. The local
+runner, when explicitly enabled, still shares the app host; its child env is
+sanitized but `secretIsolated` stays false.
 
 ## Per-app DB credential isolation
 `assertPerAppDbIsolation()` (provisioningService) enforces that a user backend's

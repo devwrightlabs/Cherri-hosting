@@ -175,17 +175,58 @@ test('resourceWrapper with no limits still exec-replaces cleanly', () => {
   assert.equal(w.args[1], 'exec "$@"');
 });
 
-test('build isolation is honest: never claims a container on this host', () => {
-  const iso = getBuildIsolation();
-  assert.equal(iso.runner, 'local-hardened');
-  assert.equal(iso.containerized, false);
-  assert.ok(iso.protections.length > 0);
-  assert.ok(iso.limitations.length > 0);
-  assert.equal(describeRemoteBuilder().available, false);
+test('build isolation never claims a container, in any runner mode', () => {
+  const local = withEnv(
+    {
+      NODE_ENV: 'development',
+      BUILD_RUNNER: 'local',
+      BUILD_WORKER_URL: undefined,
+      BUILD_WORKER_TOKEN: undefined,
+    },
+    () => getBuildIsolation(),
+  );
+  assert.equal(local.runner, 'local-hardened');
+  assert.equal(local.containerized, false);
+  assert.equal(local.secretIsolated, false);
+  assert.ok(local.protections.length > 0);
+  assert.ok(local.limitations.length > 0);
 
-  const d = getBuildSecurityDisclosure();
-  assert.equal(d.containerized, false);
-  assert.equal(d.runner, 'local-hardened');
+  const remote = withEnv(
+    {
+      NODE_ENV: 'production',
+      BUILD_RUNNER: undefined,
+      BUILD_WORKER_URL: 'http://build-worker:4100',
+      BUILD_WORKER_TOKEN: 'remote-token-not-a-container',
+    },
+    () => {
+      const described = describeRemoteBuilder();
+      assert.equal(described.available, true);
+      assert.equal(described.reason.includes('remote-token-not-a-container'), false);
+      return getBuildIsolation();
+    },
+  );
+  assert.equal(remote.runner, 'remote-worker');
+  assert.equal(remote.containerized, false);
+  assert.equal(remote.secretIsolated, true);
+
+  const off = withEnv(
+    {
+      NODE_ENV: 'production',
+      BUILD_RUNNER: undefined,
+      BUILD_WORKER_URL: undefined,
+      BUILD_WORKER_TOKEN: undefined,
+    },
+    () => {
+      assert.equal(describeRemoteBuilder().available, false);
+      const disclosure = getBuildSecurityDisclosure();
+      assert.equal(disclosure.containerized, false);
+      assert.equal(disclosure.runner, 'unavailable');
+      assert.equal(disclosure.secretIsolated, false);
+      return getBuildIsolation();
+    },
+  );
+  assert.equal(off.runner, 'unavailable');
+  assert.equal(off.containerized, false);
 });
 
 test('per-app DB isolation: only a self-referencing Railway var ref is allowed', () => {
