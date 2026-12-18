@@ -9,6 +9,7 @@ import EmptyState from '../components/ui/EmptyState';
 import Skeleton from '../components/ui/Skeleton';
 import { useToast } from '../components/ui/Toast';
 import { invoicesApi, extractApiError, Invoice } from '../lib/api';
+import PlanBillingActions from '../components/billing/PlanBillingActions';
 import { invoiceStatusLabel } from '../lib/statusLabels';
 
 function formatCents(n: number) {
@@ -135,6 +136,8 @@ export default function Billing() {
           </Link>
         }
       />
+
+      <PlanBillingActions />
 
       {isLoading ? (
         <div className="space-y-4">

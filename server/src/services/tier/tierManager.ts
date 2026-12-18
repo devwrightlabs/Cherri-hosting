@@ -6,6 +6,8 @@
  * - Paid (Builder/Pro/Business): Auto-generate Node.js/Python/Go backend with embedded DB
  */
 
+import { PLAN_CATALOG } from '../../utils/pricingCatalog';
+
 export type TierLevel = 'FREE' | 'TIER1' | 'TIER2' | 'TIER3';
 export type BackendRuntime = 'nodejs' | 'python' | 'go';
 
@@ -17,80 +19,55 @@ export interface TierConfig {
   backendSupport: boolean;
   dbSupport: boolean;
   domains: number;
-  features: string[];
-  monthlyPrice: number; // USD
-  piPrice: number; // Pi amount (updated dynamically)
+  features: readonly string[];
+  /** Monthly US-dollar anchor. Pi is quoted live from this figure, never a fixed Pi price. */
+  monthlyPrice: number;
 }
 
 export const TIER_CONFIGS: Record<TierLevel, TierConfig> = {
   FREE: {
     level: 'FREE',
-    name: 'Starter',
+    name: PLAN_CATALOG.FREE.label,
     projects: 1,
     storage: 500,
     backendSupport: false,
     dbSupport: false,
     domains: 0,
-    features: ['1 project', 'IPFS hosting', '500 MB storage', 'Community support'],
-    monthlyPrice: 0,
-    piPrice: 0,
+    features: PLAN_CATALOG.FREE.highlights,
+    monthlyPrice: PLAN_CATALOG.FREE.usd,
   },
   TIER1: {
     level: 'TIER1',
-    name: 'Builder',
+    name: PLAN_CATALOG.BUILDER.label,
     projects: 3,
     storage: 2000,
     backendSupport: true,
     dbSupport: true,
     domains: 1,
-    features: [
-      '3 projects',
-      'Node.js/Python/Go backend',
-      'SQLite or PostgreSQL',
-      '2 GB storage',
-      '1 Pi domain',
-      'Priority support',
-    ],
-    monthlyPrice: 35,
-    piPrice: 150, // Will be updated from live pricing
+    features: PLAN_CATALOG.BUILDER.highlights,
+    monthlyPrice: PLAN_CATALOG.BUILDER.usd,
   },
   TIER2: {
     level: 'TIER2',
-    name: 'Pro',
+    name: PLAN_CATALOG.PRO.label,
     projects: 999,
     storage: 10000,
     backendSupport: true,
     dbSupport: true,
     domains: 5,
-    features: [
-      'Unlimited projects',
-      'Advanced backends',
-      'PostgreSQL support',
-      '10 GB storage',
-      '5 Pi domains',
-      'Analytics dashboard',
-    ],
-    monthlyPrice: 143,
-    piPrice: 600,
+    features: PLAN_CATALOG.PRO.highlights,
+    monthlyPrice: PLAN_CATALOG.PRO.usd,
   },
   TIER3: {
     level: 'TIER3',
-    name: 'Business',
+    name: PLAN_CATALOG.TIER4.label,
     projects: 999,
     storage: 50000,
     backendSupport: true,
     dbSupport: true,
     domains: 999,
-    features: [
-      'Unlimited projects',
-      'Team collaboration',
-      'API access',
-      '50 GB storage',
-      'Unlimited domains',
-      'Featured marketplace',
-    ],
-    monthlyPrice: 350,
-    piPrice: 1500,
+    features: PLAN_CATALOG.TIER4.highlights,
+    monthlyPrice: PLAN_CATALOG.TIER4.usd,
   },
 };
 

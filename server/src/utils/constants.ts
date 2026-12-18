@@ -35,7 +35,11 @@ export const TIER2_MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
 export const TIER3_MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
 export const TIER4_MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
 
-/** Current tier prices in Pi / month (pricing v2, 2026-06). */
+/**
+ * Grandfather-only fixed Pi amounts. New purchases are priced from
+ * pricingCatalog.ts (USD anchors, charged in Pi from a live quote) and do
+ * not use these numbers. Do not display them as current plan prices.
+ */
 export const PREMIUM_PRICE_PI = 10;
 export const TIER1_PRICE_PI = 26;
 export const TIER2_PRICE_PI = 44;

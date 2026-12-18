@@ -10,12 +10,18 @@ import Pricing from './pages/Pricing';
 import Account from './pages/Account';
 import Billing from './pages/Billing';
 import ProjectDetail from './pages/ProjectDetail';
-import { SupportList, SupportDetail } from './pages/Support';
+import { SupportPage, SupportDetail } from './pages/Support';
+import Terms from './pages/Terms';
+import Privacy from './pages/Privacy';
+import Refunds from './pages/Refunds';
 import ProtectedRoute from './components/ProtectedRoute';
 
-const router = createBrowserRouter([
+export const appRoutes = [
   { path: '/', element: <Landing /> },
   { path: '/pricing', element: <Pricing /> },
+  { path: '/terms', element: <Terms /> },
+  { path: '/privacy', element: <Privacy /> },
+  { path: '/refunds', element: <Refunds /> },
   {
     path: '/account',
     element: (
@@ -64,14 +70,7 @@ const router = createBrowserRouter([
       </ProtectedRoute>
     ),
   },
-  {
-    path: '/support',
-    element: (
-      <ProtectedRoute>
-        <SupportList />
-      </ProtectedRoute>
-    ),
-  },
+  { path: '/support', element: <SupportPage /> },
   {
     path: '/support/:id',
     element: (
@@ -80,7 +79,9 @@ const router = createBrowserRouter([
       </ProtectedRoute>
     ),
   },
-]);
+];
+
+const router = createBrowserRouter(appRoutes);
 
 export default function App() {
   return (

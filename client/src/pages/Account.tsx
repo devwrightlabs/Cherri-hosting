@@ -11,6 +11,7 @@ import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../providers/AuthProvider';
 import { subscriptionStatusLabel } from '../lib/statusLabels';
 import { authApi, subscriptionsApi, extractApiError } from '../lib/api';
+import PlanBillingActions from '../components/billing/PlanBillingActions';
 
 interface UserProfile {
   id: string;
@@ -148,6 +149,15 @@ export default function Account() {
           </span>
         </div>
       </Card>
+
+      <PlanBillingActions
+        onChanged={() => {
+          subscriptionsApi
+            .current()
+            .then((subRes) => setSubData(subRes.data as SubData))
+            .catch(() => undefined);
+        }}
+      />
 
       {/* Support — the only way to reach us (Pi-only app: no email). */}
       <Card className="animate-fade-in" style={{ animationDelay: '200ms' }}>

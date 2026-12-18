@@ -1,6 +1,7 @@
 import React from 'react';
 import TopBar from './TopBar';
 import BottomTabBar from './BottomTabBar';
+import SiteFooter from './SiteFooter';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -31,8 +32,10 @@ export default function AppShell({ children, topRight, title, bare = false }: Ap
         ) : (
           <div className="mx-auto w-full max-w-screen-sm px-5 pt-7 pb-14 space-y-7 animate-fade-in">
             {children}
+            <SiteFooter />
           </div>
         )}
+        {bare && <SiteFooter />}
       </main>
 
       <BottomTabBar />
