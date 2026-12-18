@@ -69,10 +69,26 @@ model Deployment {
   gateway   String   @default("")
   /// File/directory size in bytes; use BigInt to avoid overflow for large uploads
   size      BigInt   @default(0)
-  /// PENDING | UPLOADING | PINNING | ACTIVE | FAILED
+  /// PENDING | UPLOADING | PINNING | ACTIVE | FAILED | PENDING_REVIEW | REJECTED
+  /// PENDING_REVIEW is not live: the content scanner held it for an operator.
+  /// REJECTED was refused by an operator and must not be published.
   status    String   @default("PENDING")
   /// Human-readable failure detail (e.g. the real Pinata error) when status=FAILED.
   failureReason String?
+  /// NONE | PENDING | APPROVED | REJECTED. Independent of `status` so a pin
+  /// failure during an approved publish can stay PENDING (retryable) while a
+  /// successful publish moves to APPROVED only after the site is actually live.
+  contentReviewStatus String   @default("NONE")
+  /// Last scanner verdict: CLEAN | SUSPICIOUS | BLOCKED. Null if never scanned.
+  contentScanVerdict  String?
+  /// JSON array of scanner findings. Operator-only — stripped from owner payloads.
+  contentScanFindings String?
+  /// Pi user id of the operator who approved or rejected. Never taken from the client body.
+  reviewedByPiUserId  String?
+  /// When the operator recorded the approve/reject decision.
+  reviewedAt          DateTime?
+  /// Operator-written reason when contentReviewStatus=REJECTED. Shown to the owner.
+  rejectionReason     String?
   /// Entry file within the pinned directory (e.g. "index.html"); null for
   /// single-file pins and legacy rows. Live URLs point at this file so the
   /// gateway renders the site instead of a folder listing.
@@ -97,8 +113,28 @@ model Deployment {
 
   watchdogChecks   WatchdogCheck[]
   watchdogIncidents WatchdogIncident[]
+  reviewEvents     ContentReviewEvent[]
 
   @@index([projectId])
+  @@index([contentReviewStatus, updatedAt])
+}
+
+/// Append-only audit of content-scanner review decisions. FLAGGED is written by
+/// the scanner (no actor). APPROVED / REJECTED / PUBLISH_FAILED are written by
+/// an operator action. Rows are never updated.
+model ContentReviewEvent {
+  id            String     @id @default(uuid())
+  deploymentId  String
+  deployment    Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  /// FLAGGED | APPROVED | REJECTED | PUBLISH_FAILED
+  action        String
+  /// Operator Pi user id. Null when the scanner flagged the deploy.
+  actorPiUserId String?
+  /// Plain-language note: scanner summary, operator rejection reason, or pin error.
+  note          String?
+  createdAt     DateTime   @default(now())
+
+  @@index([deploymentId, createdAt])
 }
 
 /// A project's server-side backend (a service + Postgres database) provisioned
@@ -527,6 +563,7 @@ model Notification {
   /// INVOICE_DUE | INVOICE_OVERDUE | APPS_PAUSED | APPS_RESUMED
   /// | CAP_WARNING_80 | CAP_REACHED_100 (cap types require Phase 4 metering and
   /// are never emitted until real usage data exists).
+  /// | SITE_PENDING_REVIEW | SITE_REVIEW_APPROVED | SITE_REVIEW_REJECTED
   type       String
   message    String
   /// Loosely links the notification to an invoice when relevant (no FK).
