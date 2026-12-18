@@ -24,6 +24,7 @@ import { operatorGoLiveRouter } from './routes/operatorGoLive';
 import domainsRouter from './routes/domains';
 import { logger } from './utils/logger';
 import { integrationStatus, isRailwayConfigured } from './utils/integrations';
+import { describeRemoteBuilder, resolveBuildExecution } from './services/buildWorkerConfig';
 import { startBillingScheduler } from './services/billingScheduler';
 import { startBillingLifecycleReconciler } from './services/billingLifecycleReconciler';
 import { startDormancyReconciler } from './services/dormancyReconciler';
@@ -80,6 +81,18 @@ if (!isRailwayConfigured()) {
     '[startup] RAILWAY_API_TOKEN is not set. Backend/database provisioning ' +
       '(the Railway landlord) is disabled until configured (the app will ' +
       'continue running).',
+  );
+}
+const buildExecution = resolveBuildExecution();
+if (buildExecution.mode === 'refused') {
+  console.error(`[startup] ${buildExecution.reason}`);
+} else if (buildExecution.mode === 'local' && process.env.NODE_ENV === 'production') {
+  console.error(`[startup] ${buildExecution.reason}`);
+} else if (buildExecution.mode === 'remote') {
+  const remote = describeRemoteBuilder();
+  console.log(
+    `[startup] Isolated build worker configured (${remote.host ?? 'remote'}). ` +
+      'Untrusted builds will not run in this process.',
   );
 }
 

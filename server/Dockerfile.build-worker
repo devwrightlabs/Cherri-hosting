@@ -1,0 +1,42 @@
+# Isolated build worker for untrusted user site builds.
+#
+# This image must be deployed as its own service. Give it BUILD_WORKER_SECRET
+# and build-policy variables only. Do not pass DATABASE_URL, PI_API_KEY,
+# PINATA_*, JWT_SECRET, or any other Cherri API credential — the process
+# exits on boot if those are present.
+#
+# Build context is the repository root:
+#   docker build -f server/Dockerfile.build-worker .
+
+FROM node:20-bookworm-slim AS build
+WORKDIR /src/server
+COPY server/package.json server/package-lock.json ./
+RUN npm ci
+COPY server/tsconfig.json ./
+COPY server/src ./src
+RUN npm run build && npm prune --omit=dev
+
+FROM node:20-bookworm-slim AS runner
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends git ca-certificates python3 make g++ \
+  && rm -rf /var/lib/apt/lists/* \
+  && npm install -g pnpm@9.15.9 yarn@1.22.22 \
+  && useradd --create-home --uid 10001 --shell /usr/sbin/nologin builder
+
+WORKDIR /app
+COPY --from=build /src/server/dist ./dist
+COPY --from=build /src/server/node_modules ./node_modules
+COPY --from=build /src/server/package.json ./package.json
+
+# The HTTP server starts as root so each build step can drop to `builder`.
+# A same-uid child could read /proc/<worker>/environ and steal BUILD_WORKER_SECRET.
+# Do not switch USER to builder here.
+ENV NODE_ENV=production \
+    CHERRI_BUILD_WORKER=1 \
+    BUILD_WORKER_RUN_UID=10001 \
+    BUILD_WORKER_RUN_GID=10001 \
+    PORT=4100
+
+EXPOSE 4100
+USER root
+CMD ["node", "dist/buildWorker.js"]
