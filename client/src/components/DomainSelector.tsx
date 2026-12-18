@@ -71,15 +71,12 @@ export default function DomainSelector({
             ...data,
             subdomainSuggestion: autoSubdomain,
           });
+        } else {
+          setAvailabilityResult(null);
         }
       } catch {
-        // Fallback: assume available
-        setAvailabilityResult({
-          available: true,
-          domain,
-          alternatives: [`${domain}-hub`, `${domain}-pro`, `${domain}-io`],
-          subdomainSuggestion: autoSubdomain,
-        });
+        // A failed check is not "available". Leave the result empty.
+        setAvailabilityResult(null);
       } finally {
         setChecking(false);
       }

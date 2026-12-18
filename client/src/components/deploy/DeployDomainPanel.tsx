@@ -1,12 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Button from '../ui/Button';
 import { useToast } from '../ui/Toast';
-import { deploymentsApi, DomainTarget } from '../../lib/api';
+import { deploymentsApi, domainsApi, DomainTarget, extractApiError, ProjectRouting } from '../../lib/api';
 import { Deployment } from '../../types';
 
 interface DeployDomainPanelProps {
   /** The freshly published, ACTIVE deployment to point a .pi domain at. */
   deployment: Deployment;
+  /** When set, the panel can reserve this project's persistent PiNet subdomain. */
+  projectId?: string;
 }
 
 function CopyRow({ label, value }: { label: string; value: string }) {
@@ -34,11 +36,46 @@ function CopyRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-export default function DeployDomainPanel({ deployment }: DeployDomainPanelProps) {
+export default function DeployDomainPanel({ deployment, projectId }: DeployDomainPanelProps) {
   const [domain, setDomain] = useState('');
   const [target, setTarget] = useState<DomainTarget | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
   const [verifyError, setVerifyError] = useState('');
+  const [routing, setRouting] = useState<ProjectRouting | null>(null);
+  const [slug, setSlug] = useState('');
+  const [claiming, setClaiming] = useState(false);
+  const [claimError, setClaimError] = useState('');
+
+  useEffect(() => {
+    if (!projectId) return;
+    let cancelled = false;
+    domainsApi.routing(projectId)
+      .then(({ data }) => {
+        if (cancelled) return;
+        setRouting(data);
+        setSlug(data.subdomain?.slug ?? data.suggestedSlug ?? '');
+      })
+      .catch(() => {
+        if (!cancelled) setRouting(null);
+      });
+    return () => { cancelled = true; };
+  }, [projectId]);
+
+  const claim = async () => {
+    if (!projectId || !slug.trim()) return;
+    setClaiming(true);
+    setClaimError('');
+    try {
+      await domainsApi.claimSubdomain(projectId, slug.trim().toLowerCase());
+      const { data } = await domainsApi.routing(projectId);
+      setRouting(data);
+      setSlug(data.subdomain?.slug ?? slug);
+    } catch (err) {
+      setClaimError(extractApiError(err, 'Could not reserve that subdomain.'));
+    } finally {
+      setClaiming(false);
+    }
+  };
 
   const dnslink = `dnslink=/ipfs/${deployment.cid}`;
   const entered = domain.trim().length > 0;
@@ -70,6 +107,37 @@ export default function DeployDomainPanel({ deployment }: DeployDomainPanelProps
       </p>
 
       <div className="mt-3 space-y-3">
+        {projectId && (
+          <div className="space-y-2">
+            <p className="text-[10px] uppercase tracking-wider text-ink-mut">PiNet address</p>
+            {routing?.subdomain ? (
+              <CopyRow label="Reserved PiNet name" value={routing.subdomain.url} />
+            ) : (
+              <>
+                <p className="text-ink-mut text-xs leading-relaxed">
+                  Reserve a permanent <span className="font-mono">.pinet.com</span> name for this project.
+                  Reserving it does not publish DNS.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={slug}
+                    onChange={(e) => setSlug(e.target.value.toLowerCase())}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    placeholder="your-name"
+                    className="flex-1 min-h-[48px] bg-surface-900 border border-surface-600 rounded-xl px-4 text-ink text-sm font-mono placeholder:text-ink-mut placeholder:font-sans focus:outline-none focus:border-cherry-500/50"
+                  />
+                  <Button size="md" isLoading={claiming} disabled={!slug.trim()} onClick={() => void claim()}>
+                    Reserve
+                  </Button>
+                </div>
+                {claimError && <p className="text-red-400 text-xs">{claimError}</p>}
+              </>
+            )}
+          </div>
+        )}
         <CopyRow label="Site address (gateway)" value={deployment.gateway} />
 
         <div className="border-t border-hairline pt-3 space-y-2">

@@ -82,6 +82,14 @@ if (!isRailwayConfigured()) {
       'continue running).',
   );
 }
+if (!process.env.CLOUDFLARE_API_TOKEN?.trim() || !process.env.CLOUDFLARE_ZONE_ID?.trim()) {
+  console.warn(
+    '[startup] CLOUDFLARE_API_TOKEN or CLOUDFLARE_ZONE_ID is not set. ' +
+      'DNS publishing is disabled until both are configured. Subdomain ' +
+      'reservations still persist; DNS calls will fail honestly instead of ' +
+      'reporting success.',
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Process-level safety nets — prevent the server from crashing silently.
