@@ -17,6 +17,13 @@ export default defineRailway(() => {
       // rather than fall back to a guess. Both listed providers are public,
       // no API key needed; failover order matters (first is primary).
       PI_PRICE_SOURCE: "coingecko,bitget",
+      // Isolated build worker. The secret is generated out of band
+      // (`openssl rand -hex 32`) and set to the same value on Cherri-build-worker.
+      // Never put DATABASE_URL, PI_API_KEY, PINATA_*, or JWT_SECRET on that service.
+      BUILD_WORKER_SECRET: preserve(),
+      // Private DNS only. After the first apply, confirm this matches the
+      // worker's RAILWAY_PRIVATE_DOMAIN. Do not attach a public domain to it.
+      BUILD_WORKER_URL: "http://cherri-build-worker.railway.internal:4100",
     },
     // FIX (2026-09-29): Railpack builds from the repo root and the root
     // package.json has no scripts/main, so it can never detect a start
@@ -44,7 +51,33 @@ export default defineRailway(() => {
     },
   });
 
+  // Separate service so untrusted `npm install` / `npm run build` never
+  // shares a process or env with the API. Private network only.
+  const CherriBuildWorker = service("Cherri-build-worker", {
+    source: github("devwrightlabs/Cherri-hosting", { checkSuites: false }),
+    replicas: { "us-west2": 1 },
+    networking: { privateNetworkEndpoint: "cherri-build-worker" },
+    build: {
+      builder: "DOCKERFILE",
+      dockerfilePath: "server/Dockerfile.build-worker",
+    },
+    deploy: {
+      startCommand: "node dist/buildWorker.js",
+      healthcheckPath: "/health",
+      healthcheckTimeout: 60,
+    },
+    env: {
+      NODE_ENV: "production",
+      CHERRI_BUILD_WORKER: "1",
+      PORT: "4100",
+      BUILD_WORKER_RUN_UID: "10001",
+      BUILD_WORKER_RUN_GID: "10001",
+      BUILD_DEPENDENCY_POLICY: "balanced",
+      BUILD_WORKER_SECRET: preserve(),
+    },
+  });
+
   return project("Cherri hosting", {
-    resources: [CherriHosting, Postgres, postgresVolume],
+    resources: [CherriHosting, Postgres, postgresVolume, CherriBuildWorker],
   });
 });

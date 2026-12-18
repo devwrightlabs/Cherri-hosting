@@ -66,10 +66,16 @@ The frontend will be available at http://localhost:5173 and the API at http://lo
 cp server/.env.example server/.env
 # Edit server/.env — fill in PI_API_KEY, PINATA_JWT, etc.
 
-# 2. Build and start all services
+# 2. Generate the build-worker shared secret (64 hex chars) and put it in the
+#    repo-root `.env` (the file Compose reads) as BUILD_WORKER_SECRET.
+#    The same value is injected into the API and the isolated build worker only.
+#    See docs/BUILD-WORKER.md.
+#    openssl rand -hex 32
+
+# 3. Build and start all services
 docker-compose up --build -d
 
-# 3. Run database migrations from the server workspace
+# 4. Run database migrations from the server workspace
 cd server && npm install && npx prisma migrate deploy
 ```
 
