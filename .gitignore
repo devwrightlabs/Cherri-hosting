@@ -53,3 +53,8 @@ docker-compose.override.yml
 .pgdata/
 pgdata/
 .embedded-postgres/
+
+# Local Postgres dumps from server/scripts/backup-db.sh
+cherri-backups/
+*.sql.gz
+*.sql.gz.sha256
