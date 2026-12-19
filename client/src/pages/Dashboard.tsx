@@ -103,6 +103,16 @@ export default function Dashboard() {
         subtitle="Deploy your static sites to the permanent web."
       />
 
+      <Link to="/analytics" className="block">
+        <Card className="flex items-center justify-between min-h-[44px]">
+          <div>
+            <p className="text-sm font-semibold text-ink">Analytics</p>
+            <p className="text-xs text-ink-mut mt-0.5">Requests, uptime, and bandwidth</p>
+          </div>
+          <span className="text-ink-mut text-sm">Open</span>
+        </Card>
+      </Link>
+
       {/* Stat grid — two confident numbers */}
       <div className="grid grid-cols-2 gap-4 animate-fade-in" style={{ animationDelay: '50ms' }}>
         <StatTile label="Projects" value={projects.length} isLoading={isLoading} />

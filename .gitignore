@@ -47,6 +47,10 @@ prisma/migrations/dev.db
 # Test coverage
 coverage/
 
+# Local project snapshot bundles (never committed)
+server/data/
+data/project-backups/
+
 # Docker
 docker-compose.override.yml
 *.bak
