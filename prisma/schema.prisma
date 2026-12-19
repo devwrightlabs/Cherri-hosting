@@ -33,6 +33,7 @@ model User {
   invoices      Invoice[]
   notifications Notification[]
   supportTickets SupportTicket[]
+  creditTopUpIntents CreditTopUpIntent[]
 }
 
 model Project {
@@ -87,12 +88,17 @@ model Project {
   activeDeploymentId String?     @unique
   activeDeployment   Deployment? @relation("ProjectActiveDeployment", fields: [activeDeploymentId], references: [id], onDelete: SetNull)
   backendService BackendService?
+  usageLedgers ProjectUsageLedger[]
+  spendCap     ProjectSpendCap?
+  creditTopUpIntents CreditTopUpIntent[]
   envVars      ProjectEnvVar[]
   envVarReveals ProjectEnvVarReveal[]
   domainCheck  ProjectDomainCheck?
   tenantDatabase TenantDatabase?
   piProxyPayments PiProxyPayment[]
   piOrganicEvents PiOrganicEvent[]
+  /// When the owner last saved the Pi validation key through Path A.
+  piValidationKeyUpdatedAt DateTime?
 
   @@index([userId])
   @@index([lifecycleStatus])
@@ -839,6 +845,71 @@ model SupportTicketMessage {
   @@index([ticketId, createdAt])
 }
 
+/// Per-project, period-bucketed usage ledger. All quantities are integers:
+/// bytes, request counts, and estimated cost in micro-USD. Never store money
+/// or credits as floating point.
+model ProjectUsageLedger {
+  id                    String   @id @default(uuid())
+  projectId             String
+  project               Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  periodStart           DateTime
+  periodEnd             DateTime
+  bandwidthBytes        BigInt   @default(0)
+  computeRequests       BigInt   @default(0)
+  /// Current storage gauge in bytes (latest observed value, not a sum).
+  storageBytes          BigInt   @default(0)
+  estimatedCostMicroUsd BigInt   @default(0)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@unique([projectId, periodStart])
+  @@index([projectId, periodStart])
+}
+
+/// Per-project hard spend cap. creditBalancePi is stored in integer micro-Pi
+/// (1 Pi = 1_000_000 microPi) so credit math never uses floating point.
+model ProjectSpendCap {
+  projectId          String    @id
+  project            Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  hardCapEnabled     Boolean   @default(true)
+  maxBandwidthBytes  BigInt?
+  maxComputeRequests BigInt?
+  maxStorageBytes    BigInt?
+  /// Remaining prepaid credits in integer micro-Pi.
+  creditBalancePi    BigInt    @default(0)
+  /// THROTTLE | PAUSE | TOP_UP_REQUIRED
+  capReachedAction   String    @default("PAUSE")
+  capReachedAt       DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+/// Server-created Pi payment intent for a catalog credit pack. Price and
+/// credit amounts are copied from the catalog — never from the client.
+model CreditTopUpIntent {
+  id               String   @id @default(uuid())
+  projectId        String
+  project          Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId           String
+  user             User     @relation(fields: [userId], references: [id])
+  packKey          String
+  priceMicroPi     BigInt
+  creditsMicroPi   BigInt
+  /// PENDING | PAID | EXPIRED | CANCELLED
+  status           String   @default("PENDING")
+  paymentId        String?  @unique
+  txid             String?  @unique
+  idempotencyKey   String?
+  env              String   @default("testnet")
+  expiresAt        DateTime
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([userId, idempotencyKey])
+  @@index([projectId, status])
+  @@index([userId, createdAt])
+}
+
 /// Watchdog: a single HTTP probe result for an ACTIVE deployment.
 model WatchdogCheck {
   id             String     @id @default(uuid())
@@ -853,6 +924,62 @@ model WatchdogCheck {
   checkedAt      DateTime   @default(now())
 
   @@index([deploymentId, checkedAt])
+}
+
+/// Partner-provisioned site created through `/api/v1/provider/*`.
+/// Path A and Path B share the same hosting engine: a provider site is a
+/// first-class hosted target (validation-key, CSP, PiNet manifest, DomainDriver)
+/// that can later be linked to a user Project without rewriting deploy logic.
+model ProviderSite {
+  id                   String   @id @default(uuid())
+  name                 String
+  /// FREE | FULL_STACK
+  tier                 String   @default("FREE")
+  /// static | node | python
+  runtime              String   @default("static")
+  /// PROVISIONING | ACTIVE | FAILED | TORN_DOWN
+  status               String   @default("PROVISIONING")
+  liveUrl              String?
+  previewUrl           String?
+  activeDeploymentId   String?
+  domain               String?
+  /// UNATTACHED | PENDING | VERIFIED | FAILED | PENDING_CORE_TEAM
+  domainStatus         String   @default("UNATTACHED")
+  domainDetail         String?
+  piValidationKey      String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  deployments          ProviderDeployment[]
+
+  @@index([status])
+}
+
+model ProviderDeployment {
+  id         String       @id @default(uuid())
+  siteId     String
+  site       ProviderSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  /// PENDING | ACTIVE | SUPERSEDED | ROLLED_BACK | FAILED
+  status     String       @default("PENDING")
+  liveUrl    String?
+  previewUrl String?
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  @@index([siteId, createdAt])
+}
+
+/// Idempotent partner writes. The same Idempotency-Key + route returns the
+/// original status and body instead of creating a second site.
+model ProviderIdempotencyRecord {
+  id              String   @id @default(uuid())
+  idempotencyKey  String
+  method          String
+  path            String
+  responseStatus  Int
+  responseBody    String
+  createdAt       DateTime @default(now())
+
+  @@unique([idempotencyKey, method, path])
 }
 
 /// Watchdog: an open/closed availability incident for a deployment.

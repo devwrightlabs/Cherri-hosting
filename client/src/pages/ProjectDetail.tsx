@@ -7,6 +7,7 @@ import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import Skeleton from '../components/ui/Skeleton';
 import ErrorState from '../components/ui/ErrorState';
+import PiPortalSetupPanel from '../components/project/PiPortalSetupPanel';
 import PiStudioImportPanel from '../components/pi/PiStudioImportPanel';
 import PiReadinessScorecard from '../components/pi/PiReadinessScorecard';
 import PiPaymentProxyPanel from '../components/pi/PiPaymentProxyPanel';
@@ -16,6 +17,7 @@ import { Cloud, Database } from 'lucide-react';
 import { useToast } from '../components/ui/Toast';
 import { projectsApi, deploymentsApi, statusApi, extractApiError } from '../lib/api';
 import { Project, Deployment, DeploymentHistoryItem } from '../types';
+import UsageSpendCapsPanel from '../components/billing/UsageSpendCapsPanel';
 import EnvVarsPanel from '../components/project/EnvVarsPanel';
 import DomainsDnsPanel from '../components/project/DomainsDnsPanel';
 
@@ -388,6 +390,8 @@ export default function ProjectDetail() {
         </Card>
       )}
 
+      <PiPortalSetupPanel projectId={project.id} />
+
       {activeDeployment && (
         <DeploymentLogsPanel
           deploymentId={activeDeployment.id}
@@ -410,6 +414,8 @@ export default function ProjectDetail() {
           onRollback={handleRollback}
         />
       </div>
+
+      <UsageSpendCapsPanel projectId={project.id} projectName={project.name} />
 
       {/* Data & Portability */}
       <div>
