@@ -8,6 +8,7 @@ import { rateLimit } from 'express-rate-limit';
 import { requestIdMiddleware } from './middleware/requestId';
 import { centralErrorHandler } from './middleware/errorHandler';
 import { authRouter } from './routes/auth';
+import { fullstackTemplatesRouter } from './routes/fullstackTemplates';
 import { projectsRouter } from './routes/projects';
 import { deploymentsRouter } from './routes/deployments';
 import { previewRouter } from './routes/preview';
@@ -257,6 +258,7 @@ app.get('/api/status', (_req, res) => {
 
 // Routes
 app.use('/api/auth', authRouter);
+app.use('/api/templates', fullstackTemplatesRouter);
 app.use('/api/projects', projectsRouter);
 app.use('/api/deployments', deploymentsRouter);
 // Legacy POST /api/deploy route removed — superseded by the staged
