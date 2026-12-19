@@ -515,8 +515,12 @@ export default function Deploy() {
         ) : projects.length === 0 ? (
           <p className="text-ink-mut text-sm">
             You have no projects yet.{' '}
+            <Link to="/templates" className="text-cherry-300 underline">
+              Start from a template
+            </Link>
+            {' '}or{' '}
             <button onClick={() => navigate('/projects')} className="text-cherry-300 underline">
-              Create one first.
+              create one first
             </button>
           </p>
         ) : (

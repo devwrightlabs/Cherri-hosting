@@ -6,6 +6,7 @@ import Landing from './pages/Landing';
 import Dashboard from './pages/Dashboard';
 import Projects from './pages/Projects';
 import Deploy from './pages/Deploy';
+import Templates from './pages/Templates';
 import Pricing from './pages/Pricing';
 import Account from './pages/Account';
 import Billing from './pages/Billing';
@@ -75,6 +76,14 @@ const router = createBrowserRouter([
     element: (
       <ProtectedRoute>
         <Deploy />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/templates',
+    element: (
+      <ProtectedRoute>
+        <Templates />
       </ProtectedRoute>
     ),
   },

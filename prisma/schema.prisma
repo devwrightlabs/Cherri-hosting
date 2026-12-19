@@ -43,6 +43,28 @@ model Project {
   /// Optional Pinata IPFS pinning add-on. Off by default; Cloudflare Edge is
   /// the default hosting engine for deploys, previews, and rollbacks.
   ipfsAddonEnabled Boolean @default(false)
+  /// Pi Developer Portal domain-validation key. Written to validation-key.txt
+  /// on import/deploy when set. Never a secret in the cryptographic sense, but
+  /// it is app-specific and is only returned to the project owner.
+  piValidationKey      String?
+  /// AES-256-GCM ciphertext of the project's Pi Platform API key. NEVER
+  /// returned to the browser or written into IPFS files.
+  piApiKeyEncrypted    String?
+  /// SHA-256 hex of the per-project payment-proxy key. The raw key is shown
+  /// once at enable time and is never stored in plaintext.
+  piProxyKeyHash       String?
+  /// JSON payment policy: { allowedAmounts?: number[], maxAmount?: number,
+  /// requiredMemoPrefix?: string }. Approve is refused until a policy exists.
+  piPaymentPolicyJson  String?
+  piPrivacyUrl         String?
+  piTermsUrl           String?
+  /// Owner-attested develop.pi checklist flags. Cherri cannot verify Pi's
+  /// portal, so these stay false until the owner marks them.
+  piDomainVerified     Boolean  @default(false)
+  piSmokeTestPassed    Boolean  @default(false)
+  /// Last imported/fixed bundle scan used by the readiness scorecard when a
+  /// live gateway fetch is unavailable. JSON of BundleScan.
+  piLastBundleScanJson String?
   /// App-deletion lifecycle (Phase 10). ACTIVE | DELETING | DELETED. A delete
   /// first marks DELETING, tears down provider resources + IPFS pins + private
   /// backups, and only marks DELETED after every teardown step is confirmed. If
@@ -69,9 +91,48 @@ model Project {
   envVarReveals ProjectEnvVarReveal[]
   domainCheck  ProjectDomainCheck?
   tenantDatabase TenantDatabase?
+  piProxyPayments PiProxyPayment[]
+  piOrganicEvents PiOrganicEvent[]
 
   @@index([userId])
   @@index([lifecycleStatus])
+}
+
+/// Idempotent ledger for hosted-app Pi U2A payments proxied by Cherri.
+/// The project's Pi API key is never stored here and never sent to the browser.
+model PiProxyPayment {
+  id        String   @id @default(uuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  paymentId String
+  amount    Decimal  @db.Decimal(18, 8)
+  memo      String   @default("")
+  /// APPROVED | COMPLETED | FAILED
+  status    String
+  txid      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, paymentId])
+  @@index([projectId, createdAt])
+}
+
+/// Append-only organic-usage events for the .pi readiness scorecard.
+/// Counts are derived only from rows that were actually recorded — never
+/// estimated or fabricated. Empty tables produce honest zeroes.
+model PiOrganicEvent {
+  id        String   @id @default(uuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// VISIT | AUTH | TRANSACTION
+  kind      String
+  occurredAt DateTime @default(now())
+  /// Where the event was recorded (e.g. PI_BROWSER_BEACON, APP_STUDIO_AUTH,
+  /// PAYMENT_PROXY). Never guessed.
+  source    String
+
+  @@index([projectId, kind, occurredAt])
+  @@index([projectId, occurredAt])
 }
 
 /// Per-project environment variable. Values are stored only as AES-256-GCM

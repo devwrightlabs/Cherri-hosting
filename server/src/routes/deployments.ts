@@ -830,7 +830,7 @@ export async function publishClearedDeployment(opts: {
  * status and persisting the real failure reason if Pinata rejects it. Used by
  * both the legacy one-shot deploy and the staged "deploy to IPFS" step.
  */
-async function executePin(opts: {
+export async function executePin(opts: {
   deploymentId: string;
   projectId: string;
   userId: string;
