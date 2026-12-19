@@ -9,6 +9,7 @@ import { requestIdMiddleware } from './middleware/requestId';
 import { centralErrorHandler } from './middleware/errorHandler';
 import { authRouter } from './routes/auth';
 import { projectsRouter } from './routes/projects';
+import { templatesRouter } from './routes/templates';
 import { deploymentsRouter } from './routes/deployments';
 import { previewRouter } from './routes/preview';
 // deployRouter removed — legacy POST /api/deploy superseded by staged pipeline
@@ -258,6 +259,7 @@ app.get('/api/status', (_req, res) => {
 // Routes
 app.use('/api/auth', authRouter);
 app.use('/api/projects', projectsRouter);
+app.use('/api/templates', templatesRouter);
 app.use('/api/deployments', deploymentsRouter);
 // Legacy POST /api/deploy route removed — superseded by the staged
 // upload→pin pipeline at POST /api/projects/:id/stage and POST /api/projects/:id/pin.

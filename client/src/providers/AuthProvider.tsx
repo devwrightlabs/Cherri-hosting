@@ -33,7 +33,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(
     () => localStorage.getItem('pi_access_token'),
   );
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(
+    () => Boolean(localStorage.getItem('pi_access_token')),
+  );
 
   // Prevent the auto-sign-in from firing more than once per SDK ready event.
   const autoSignInAttempted = useRef(false);
