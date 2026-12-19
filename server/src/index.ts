@@ -237,6 +237,9 @@ const limiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests, please try again later.' },
+  skip: (req) =>
+    req.method === 'GET' &&
+    /\/api\/deployments\/[^/]+\/logs(?:\/(?:download|stream))?$/.test(req.path),
 });
 const hostedAppLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,

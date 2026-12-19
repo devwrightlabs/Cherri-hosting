@@ -217,6 +217,10 @@ export async function deleteProjectFully(
   // so they go first; deleting the Project cascades BackendService -> backups,
   // snapshots, and usage samples.
   await prisma.$transaction(async (tx) => {
+    await tx.project.update({
+      where: { id: projectId },
+      data: { activeDeploymentId: null },
+    });
     await tx.deployment.deleteMany({ where: { projectId } });
     await tx.projectEnvVar.deleteMany({ where: { projectId } });
     await tx.projectEnvVarReveal.deleteMany({ where: { projectId } });
