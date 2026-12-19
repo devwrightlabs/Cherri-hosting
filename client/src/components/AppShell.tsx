@@ -4,21 +4,14 @@ import BottomTabBar from './BottomTabBar';
 
 interface AppShellProps {
   children: React.ReactNode;
-  /** Right-aligned slot in the top bar (env toggle lives here in Phase 5). */
   topRight?: React.ReactNode;
-  /** Brand/title text in the top bar. */
   title?: string;
-  /**
-   * Removes the default content padding/width frame when a screen wants to
-   * own its full-bleed layout.
-   */
   bare?: boolean;
 }
 
 /**
- * The single mobile app shell: a fixed-height column with a sticky top bar, a
- * scrollable content area, and the bottom tab bar. Used page-by-page in place
- * of the old desktop Sidebar layout.
+ * Phone-native shell: sticky top bar, centered content column, bottom tabs.
+ * Gutters stay on the 8-point scale and respect iOS safe-area insets.
  */
 export default function AppShell({ children, topRight, title, bare = false }: AppShellProps) {
   return (
@@ -29,7 +22,7 @@ export default function AppShell({ children, topRight, title, bare = false }: Ap
         {bare ? (
           children
         ) : (
-          <div className="mx-auto w-full max-w-screen-sm px-5 pt-7 pb-14 space-y-7 animate-fade-in">
+          <div className="mx-auto w-full max-w-screen-sm px-4 sm:px-6 pt-6 pb-8 space-y-6">
             {children}
           </div>
         )}

@@ -7,7 +7,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "../server/node_modules/.bin/tsx --test src/lib/customHostname.test.ts"
+    "test": "../server/node_modules/.bin/tsx --test src/__tests__/*.test.ts src/lib/customHostname.test.ts"
   },
   "dependencies": {
     "axios": "^1.7.9",
