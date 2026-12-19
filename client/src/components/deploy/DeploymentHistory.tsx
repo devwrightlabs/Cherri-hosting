@@ -15,6 +15,7 @@ interface DeploymentHistoryProps {
   loading?: boolean;
   error?: string;
   rollingBackId?: string | null;
+  allowRollback?: boolean;
   onRollback: (item: DeploymentHistoryItem) => Promise<void> | void;
 }
 
@@ -24,6 +25,7 @@ export default function DeploymentHistory({
   loading = false,
   error,
   rollingBackId = null,
+  allowRollback = true,
   onRollback,
 }: DeploymentHistoryProps) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -64,7 +66,9 @@ export default function DeploymentHistory({
     <div className="space-y-3">
       {items.map((item) => {
         const canRollback =
-          !item.isActive && (item.status === 'SUPERSEDED' || item.status === 'ACTIVE');
+          allowRollback &&
+          !item.isActive &&
+          (item.status === 'SUPERSEDED' || item.status === 'ACTIVE');
         const confirming = confirmId === item.id;
         return (
           <Card key={item.id} className={item.isActive ? 'border-gold/30' : ''}>

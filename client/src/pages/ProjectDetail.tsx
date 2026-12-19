@@ -20,6 +20,7 @@ import { Project, Deployment, AnalyticsRange, AnalyticsSnapshot, DeploymentHisto
 import AnalyticsView from '../components/analytics/AnalyticsView';
 import TeamPanel from '../components/project/TeamPanel';
 import BackupsPanel from '../components/project/BackupsPanel';
+import UsageSpendCapsPanel from '../components/billing/UsageSpendCapsPanel';
 import EnvVarsPanel from '../components/project/EnvVarsPanel';
 import DomainsDnsPanel from '../components/project/DomainsDnsPanel';
 import { canAdmin, canDeploy } from '../lib/analyticsCharts';
@@ -363,6 +364,7 @@ export default function ProjectDetail() {
 
       {tab === 'overview' && (
       <>
+      {canDeploy(project.role ?? 'ADMIN') && (
       <PiStudioImportPanel
         projectId={project.id}
         onDeployed={() => {
@@ -371,8 +373,11 @@ export default function ProjectDetail() {
           }).catch(() => undefined);
         }}
       />
+      )}
       <PiReadinessScorecard projectId={project.id} />
-      <PiPaymentProxyPanel projectId={project.id} enabled={project.piProxyEnabled} />
+      {canAdmin(project.role ?? 'ADMIN') && (
+        <PiPaymentProxyPanel projectId={project.id} enabled={project.piProxyEnabled} />
+      )}
 
       {/* Live deployment */}
       {activeDeployment && (
@@ -453,7 +458,7 @@ export default function ProjectDetail() {
         </Card>
       )}
 
-      <PiPortalSetupPanel projectId={project.id} />
+      {canAdmin(project.role ?? 'ADMIN') && <PiPortalSetupPanel projectId={project.id} />}
 
       {activeDeployment && (
         <DeploymentLogsPanel
@@ -474,9 +479,16 @@ export default function ProjectDetail() {
           loading={historyLoading}
           error={historyError}
           rollingBackId={rollingBackId}
+          allowRollback={canDeploy(project.role ?? 'ADMIN')}
           onRollback={handleRollback}
         />
       </div>
+
+      <UsageSpendCapsPanel
+        projectId={project.id}
+        projectName={project.name}
+        canManage={canAdmin(project.role ?? 'ADMIN')}
+      />
 
       {/* Data & Portability */}
       <div>
