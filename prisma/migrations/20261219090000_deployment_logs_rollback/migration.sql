@@ -4,7 +4,6 @@ ALTER TABLE "Project" ADD COLUMN "activeDeploymentId" TEXT;
 
 ALTER TABLE "Deployment" ADD COLUMN "version" INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE "Deployment" ADD COLUMN "sourceNote" TEXT;
-ALTER TABLE "Deployment" ADD COLUMN "hostingTarget" TEXT NOT NULL DEFAULT 'IPFS';
 ALTER TABLE "Deployment" ADD COLUMN "startedAt" TIMESTAMP(3);
 ALTER TABLE "Deployment" ADD COLUMN "finishedAt" TIMESTAMP(3);
 ALTER TABLE "Deployment" ADD COLUMN "durationMs" INTEGER;
@@ -20,7 +19,8 @@ WITH numbered AS (
   FROM "Deployment"
 )
 UPDATE "Deployment" AS d
-SET version = numbered.v
+SET version = numbered.v,
+    "versionNumber" = numbered.v
 FROM numbered
 WHERE d.id = numbered.id;
 
@@ -30,8 +30,8 @@ SET "activeDeploymentId" = sub.id
 FROM (
   SELECT DISTINCT ON ("projectId") id, "projectId"
   FROM "Deployment"
-  WHERE status = 'ACTIVE' AND cid <> ''
-  ORDER BY "projectId", "createdAt" DESC, id DESC
+  WHERE status = 'ACTIVE'
+  ORDER BY "projectId", "isCurrent" DESC, "createdAt" DESC, id DESC
 ) AS sub
 WHERE p.id = sub."projectId";
 

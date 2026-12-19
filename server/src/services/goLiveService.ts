@@ -20,7 +20,6 @@ import {
   isBackendTemplateConfigured,
   isSnapshotStoreConfigured,
   isSnapshotEncryptionConfigured,
-  isPinataConfigured,
 } from '../utils/integrations';
 import { getCostControlConfig } from './costControlService';
 
@@ -37,7 +36,7 @@ export type CapabilityKey =
   // snapshotDeleteEnabled flag, a backend template, or paid attestation.
   | 'databaseBackups'
   // Phase 10: tearing down provider resources on app deletion. Needs only the
-  // cleanup credentials (Railway token + Pinata) — deliberately NOT gated on
+  // cleanup credentials (Railway token) — deliberately NOT gated on
   // provisioning's template/paid-attestation, so an owner can always delete
   // their app and stop billing the operator even if provisioning is off.
   | 'providerTeardown';
@@ -184,12 +183,13 @@ export async function goLiveReadiness(): Promise<GoLiveReadiness> {
     { label: 'SNAPSHOT_ENCRYPTION_KEY', ok: isSnapshotEncryptionConfigured() },
   ]);
 
-  // Provider teardown for deletion: only the cleanup credentials. Deliberately
-  // NOT gated on template/paid attestation so an owner can always delete their
-  // app and stop billing the operator, regardless of provisioning state.
+  // Provider teardown for deletion: Railway cleanup credentials. Pinata is an
+  // optional IPFS add-on, so teardown is not gated on Pinata. If a project has
+  // real CIDs and Pinata is unconfigured, deletionService stays DELETING.
+  // Deliberately NOT gated on template/paid attestation so an owner can always
+  // delete their app and stop billing the operator, regardless of provisioning.
   const providerTeardown = evalCapability(masterEnabled, hardDisabled, [
     { label: 'RAILWAY_API_TOKEN', ok: railwayOk },
-    { label: 'Pinata/IPFS credentials', ok: isPinataConfigured() },
   ]);
 
   return {

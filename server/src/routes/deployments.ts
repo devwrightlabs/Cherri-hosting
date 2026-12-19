@@ -13,9 +13,14 @@ import {
 } from '../services/safety/contentScanner';
 import { piAuthMiddleware, AuthenticatedRequest } from '../middleware/piAuth';
 import { prisma } from '../utils/prismaClient';
-import { pinDirectory, pinFile, describePinError } from '../services/ipfs';
+import { describePinError } from '../services/ipfs';
 import { logger } from '../utils/logger';
-import { isPinataConfigured } from '../utils/integrations';
+import {
+  CloudflareHostingProvider,
+  HybridHostingService,
+  PinataIpfsProvider,
+} from '../services/hosting';
+import { InMemoryVersionStore } from '../services/hosting/versionStore';
 import { isRailwayConfigured } from '../services/railway';
 import {
   provisionBackend,
@@ -79,6 +84,8 @@ import {
 import {
   createVersionedDeployment,
   promoteDeploymentToActive,
+  rollbackDeployment,
+  DeploymentVersionError,
 } from '../services/deploymentVersionService';
 
 export const deploymentsRouter = Router();
@@ -580,9 +587,12 @@ async function executePin(opts: {
   singleFile: SingleFile | null;
   /** When provided, the stage is removed once the pin succeeds. */
   stageId?: string;
+  /** Optional Pinata IPFS pinning add-on. Off unless the user toggles it. */
+  ipfsAddon?: boolean;
 }): Promise<void> {
   const { deploymentId, projectId, userId, projectName, pinFiles, singleFile, stageId } =
     opts;
+  const ipfsAddon = Boolean(opts.ipfsAddon);
 
   try {
     await startStep(deploymentId, 'validating', 'Checking attestation and site safety.');
@@ -672,7 +682,13 @@ async function executePin(opts: {
       });
     }
 
-    let pinResult;
+    let pinResult: { cid: string; size: number };
+    let previewUrl = '';
+    let cloudflareDeploymentId: string | null = null;
+    let hostingTarget = 'CLOUDFLARE';
+    let versionNumber = 1;
+    let ipfsPinned = false;
+    let ipfsAddonMessage: string | null = null;
     /** Entry file for directory pins — live links point here so the gateway
      *  renders the site instead of a folder listing. Null for single files. */
     let entryPath: string | null = null;
@@ -724,33 +740,138 @@ async function executePin(opts: {
         entryPath = 'index.html';
       }
 
-      pinResult = await pinDirectory(filesToPin, projectName);
+      const last = await prisma.deployment.findFirst({
+        where: { projectId, id: { not: deploymentId } },
+        orderBy: { versionNumber: 'desc' },
+        select: { versionNumber: true },
+      });
+      versionNumber = (last?.versionNumber ?? 0) + 1;
+
+      // Seed the in-memory counter so this process assigns the DB version.
+      const versions = new InMemoryVersionStore();
+      for (let n = 1; n < versionNumber; n += 1) {
+        versions.record({
+          projectId,
+          versionNumber: n,
+          previewUrl: '',
+          cloudflareDeploymentId: '',
+          hostingTarget: 'CLOUDFLARE',
+          cid: '',
+          isCurrent: false,
+          createdAt: new Date().toISOString(),
+        });
+      }
+      const hosted = await new HybridHostingService({
+        cloudflare: new CloudflareHostingProvider(),
+        pinata: new PinataIpfsProvider(),
+        versions,
+      }).deploy(
+        { projectId, projectName, files: filesToPin, deployId: deploymentId, slug: projectId },
+        { ipfsAddon, deployId: deploymentId },
+      );
+
+      pinResult = { cid: hosted.cid, size: hosted.size };
+      previewUrl = hosted.previewUrl;
+      cloudflareDeploymentId = hosted.cloudflareDeploymentId;
+      hostingTarget = hosted.hostingTarget;
+      ipfsPinned = hosted.ipfsPinned;
+      ipfsAddonMessage = hosted.ipfsAddonMessage;
     } else if (singleFile) {
-      pinResult = await pinFile(singleFile.buffer, singleFile.name, singleFile.mimeType);
+      const last = await prisma.deployment.findFirst({
+        where: { projectId, id: { not: deploymentId } },
+        orderBy: { versionNumber: 'desc' },
+        select: { versionNumber: true },
+      });
+      versionNumber = (last?.versionNumber ?? 0) + 1;
+      const versions = new InMemoryVersionStore();
+      for (let n = 1; n < versionNumber; n += 1) {
+        versions.record({
+          projectId,
+          versionNumber: n,
+          previewUrl: '',
+          cloudflareDeploymentId: '',
+          hostingTarget: 'CLOUDFLARE',
+          cid: '',
+          isCurrent: false,
+          createdAt: new Date().toISOString(),
+        });
+      }
+      const hosted = await new HybridHostingService({
+        cloudflare: new CloudflareHostingProvider(),
+        pinata: new PinataIpfsProvider(),
+        versions,
+      }).deploy(
+        {
+          projectId,
+          projectName,
+          deployId: deploymentId,
+          slug: projectId,
+          files: [
+            {
+              path: singleFile.name,
+              buffer: singleFile.buffer,
+              mimeType: singleFile.mimeType,
+            },
+          ],
+        },
+        { ipfsAddon, deployId: deploymentId },
+      );
+      pinResult = { cid: hosted.cid, size: hosted.size };
+      previewUrl = hosted.previewUrl;
+      cloudflareDeploymentId = hosted.cloudflareDeploymentId;
+      hostingTarget = hosted.hostingTarget;
+      ipfsPinned = hosted.ipfsPinned;
+      ipfsAddonMessage = hosted.ipfsAddonMessage;
     } else {
-      throw new Error('No files to pin.');
+      throw new Error('No files to deploy.');
     }
 
     await completeStep(deploymentId, 'uploading', 'Upload finished.');
     await prisma.deployment.update({
       where: { id: deploymentId },
-      data: { status: 'PINNING' },
+      data: { status: ipfsAddon ? 'PINNING' : 'UPLOADING' },
     });
     await startStep(deploymentId, 'publishing', 'Publishing the site.');
-    await new Promise((r) => setTimeout(r, 800));
 
-    const liveUrl = liveUrlForCid(pinResult.cid, entryPath);
+    const liveUrl = previewUrl;
+    await prisma.deployment.updateMany({
+      where: { projectId, isCurrent: true },
+      data: { isCurrent: false },
+    });
+    await prisma.deploymentVersion.updateMany({
+      where: { projectId, isCurrent: true },
+      data: { isCurrent: false },
+    });
     await prisma.deployment.update({
       where: { id: deploymentId },
       data: {
         cid: pinResult.cid,
         gateway: liveUrl,
+        previewUrl,
         entryPath,
         size: BigInt(pinResult.size),
         failureReason: null,
         liveCheckStatus: 'UNCHECKED',
         liveCheckDetail: null,
         liveCheckAt: null,
+        hostingTarget,
+        versionNumber,
+        cloudflareDeploymentId,
+        isCurrent: true,
+        ipfsPinned,
+        ipfsAddonMessage,
+      },
+    });
+    await prisma.deploymentVersion.create({
+      data: {
+        projectId,
+        deploymentId,
+        versionNumber,
+        hostingTarget,
+        previewUrl,
+        cloudflareDeploymentId,
+        cid: pinResult.cid,
+        isCurrent: true,
       },
     });
     await promoteDeploymentToActive(projectId, deploymentId);
@@ -762,7 +883,13 @@ async function executePin(opts: {
     });
 
     if (stageId) deleteStage(stageId);
-    logger.info('Deployment activated', { deploymentId, cid: pinResult.cid });
+    logger.info('Deployment activated', {
+      deploymentId,
+      cid: pinResult.cid,
+      previewUrl,
+      hostingTarget,
+      versionNumber,
+    });
 
     // Post-pin honesty check: fetch the live URL and confirm it actually renders
     // (not a folder listing, not the public gateway's HTML block). A failure here
@@ -829,12 +956,21 @@ deploymentsRouter.post(
       return;
     }
 
-    if (!isPinataConfigured()) {
-      res.status(503).json({
-        error: 'IPFS deployments are currently unavailable (Pinata is not configured).',
-        integration: 'pinata',
-      });
-      return;
+    const ipfsAddon = String(req.body.ipfsAddon ?? '') === 'true' || req.body.ipfsAddon === true;
+    let oneShotAttestation: { attestationAcceptedAt: Date; attestedTermsVersion: string } | undefined;
+    const oneShotAttestationPayload = (req.body as Record<string, unknown>)?.attestation;
+    if (oneShotAttestationPayload) {
+      try {
+        validateAttestationPayload(
+          typeof oneShotAttestationPayload === 'string'
+            ? JSON.parse(oneShotAttestationPayload)
+            : oneShotAttestationPayload,
+        );
+        oneShotAttestation = buildAttestationData();
+      } catch (attErr) {
+        res.status(400).json({ error: (attErr as Error).message });
+        return;
+      }
     }
 
     const clientFilePaths = parseFilePaths(req.body.filePaths);
@@ -886,6 +1022,9 @@ deploymentsRouter.post(
         projectId,
         size: rawUploadSize,
         sourceNote: 'Direct upload',
+        hostingTarget: ipfsAddon ? 'CLOUDFLARE_IPFS' : 'CLOUDFLARE',
+        attestationAcceptedAt: oneShotAttestation?.attestationAcceptedAt,
+        attestedTermsVersion: oneShotAttestation?.attestedTermsVersion,
       });
       await initDeploymentTimeline(deployment.id);
 
@@ -896,6 +1035,7 @@ deploymentsRouter.post(
         projectName: project.name,
         pinFiles,
         singleFile: single,
+        ipfsAddon,
       });
 
       res.status(202).json({ deployment: { id: deployment.id, status: 'PENDING' } });
@@ -1178,6 +1318,12 @@ deploymentsRouter.post(
         });
         return;
       }
+
+      // Paid full-stack tenants each get an isolated D1 database. Missing
+      // Cloudflare credentials stub the metadata locally; we never share a DB
+      // across projects and never claim a live D1 id that was not created.
+      const { provisionTenantD1 } = await import('../services/hosting/tenantD1');
+      await provisionTenantD1(projectId);
 
       // Honest integration availability: no provider token → unavailable, not faked.
       if (!isRailwayConfigured()) {
@@ -1609,12 +1755,19 @@ deploymentsRouter.post(
         res.status(404).json({ error: 'Deployment not found' });
         return;
       }
-      if (!deployment.cid || deployment.status !== 'ACTIVE') {
+      if (deployment.status !== 'ACTIVE') {
         res.status(409).json({ error: 'This deployment has no live content to verify yet.' });
         return;
       }
 
-      const liveUrl = liveUrlForCid(deployment.cid, deployment.entryPath);
+      const liveUrl =
+        deployment.previewUrl ||
+        deployment.gateway ||
+        (deployment.cid ? liveUrlForCid(deployment.cid, deployment.entryPath) : '');
+      if (!liveUrl) {
+        res.status(409).json({ error: 'This deployment has no live content to verify yet.' });
+        return;
+      }
       const check = await verifyLiveUrl(liveUrl, deployment.entryPath !== null);
       const updated = await prisma.deployment.update({
         where: { id: deployment.id },
@@ -1782,14 +1935,8 @@ deploymentsRouter.post(
     }
     const stage = claim.stage;
 
-    if (!isPinataConfigured()) {
-      releaseStage(stage.id);
-      res.status(503).json({
-        error: 'IPFS deployments are currently unavailable (Pinata is not configured).',
-        integration: 'pinata',
-      });
-      return;
-    }
+    const ipfsAddon =
+      Boolean((req.body as Record<string, unknown> | undefined)?.ipfsAddon);
 
     try {
       const project = await prisma.project.findFirst({
@@ -1837,10 +1984,16 @@ deploymentsRouter.post(
         }
       }
 
+      await prisma.project.update({
+        where: { id: stage.projectId },
+        data: { ipfsAddonEnabled: ipfsAddon },
+      });
+
       const deployment = await createVersionedDeployment({
         projectId: stage.projectId,
         size,
         sourceNote: 'Staged publish',
+        hostingTarget: ipfsAddon ? 'CLOUDFLARE_IPFS' : 'CLOUDFLARE',
         attestationAcceptedAt: attestationData?.attestationAcceptedAt,
         attestedTermsVersion: attestationData?.attestedTermsVersion,
       });
@@ -1856,6 +2009,7 @@ deploymentsRouter.post(
         pinFiles: stage.files,
         singleFile: null,
         stageId: stage.id,
+        ipfsAddon,
       });
 
       res.status(202).json({ deployment: { id: deployment.id, status: 'PENDING' } });
@@ -1888,6 +2042,40 @@ deploymentsRouter.get(
       }
       logger.error('Failed to get deployment logs', { error: err });
       res.status(500).json({ error: 'Failed to load deployment logs.' });
+    }
+  },
+);
+
+/**
+ * POST /api/deployments/:id/rollback — make a prior successful version current.
+ */
+deploymentsRouter.post(
+  '/:id/rollback',
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    try {
+      const target = await prisma.deployment.findFirst({
+        where: { id: getRouteParam(req.params.id), project: { userId: req.user!.id } },
+      });
+      if (!target) {
+        res.status(404).json({ error: 'Deployment not found' });
+        return;
+      }
+      const result = await rollbackDeployment({
+        projectId: target.projectId,
+        deploymentId: target.id,
+        userId: req.user!.id,
+      });
+      res.json({
+        deployment: result.activeDeployment,
+        message: `Rolled back to v${target.versionNumber || target.version}.`,
+      });
+    } catch (err) {
+      if (err instanceof DeploymentVersionError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      logger.error('Failed to roll back deployment', { error: err });
+      res.status(500).json({ error: 'Failed to roll back deployment' });
     }
   },
 );

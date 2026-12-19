@@ -12,11 +12,15 @@ import Billing from './pages/Billing';
 import ProjectDetail from './pages/ProjectDetail';
 import DeploymentLogs from './pages/DeploymentLogs';
 import { SupportList, SupportDetail } from './pages/Support';
+import { TermsPage, PrivacyPage, RefundsPage } from './pages/Legal';
 import ProtectedRoute from './components/ProtectedRoute';
 
 const router = createBrowserRouter([
   { path: '/', element: <Landing /> },
   { path: '/pricing', element: <Pricing /> },
+  { path: '/terms', element: <TermsPage /> },
+  { path: '/privacy', element: <PrivacyPage /> },
+  { path: '/refunds', element: <RefundsPage /> },
   {
     path: '/account',
     element: (

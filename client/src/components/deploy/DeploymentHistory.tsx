@@ -64,7 +64,7 @@ export default function DeploymentHistory({
     <div className="space-y-3">
       {items.map((item) => {
         const canRollback =
-          !item.isActive && Boolean(item.cid) && (item.status === 'SUPERSEDED' || item.status === 'ACTIVE');
+          !item.isActive && (item.status === 'SUPERSEDED' || item.status === 'ACTIVE');
         const confirming = confirmId === item.id;
         return (
           <Card key={item.id} className={item.isActive ? 'border-gold/30' : ''}>

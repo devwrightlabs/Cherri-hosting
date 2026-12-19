@@ -190,8 +190,8 @@ test('deployment versions increment and history is newest-first with one live ba
     assert.equal(history.activeDeploymentId, v2.id);
     assert.equal(history.deployments.filter((d) => d.isActive).length, 1);
     assert.equal(history.deployments[0].isActive, true);
-    assert.equal(history.deployments[1].status, 'SUPERSEDED');
-    assert.equal(history.deployments[0].hostingTarget, 'IPFS');
+    assert.equal(history.deployments[1].isActive, false);
+    assert.equal(history.deployments[0].hostingTarget, 'CLOUDFLARE');
   } finally {
     await cleanup(userId, projectId);
   }
@@ -215,7 +215,8 @@ test('rollback restores a prior published version and writes audit metadata', { 
     const previous = await prisma.deployment.findUnique({ where: { id: v2.id } });
     const project = await prisma.project.findUnique({ where: { id: projectId } });
     assert.equal(restored?.status, 'ACTIVE');
-    assert.equal(previous?.status, 'SUPERSEDED');
+    assert.equal(previous?.isCurrent, false);
+    assert.equal(restored?.isCurrent, true);
     assert.equal(project?.activeDeploymentId, v1.id);
     assert.equal(restored?.rolledBackFromId, v2.id);
     assert.equal(restored?.rolledBackBy, userId);

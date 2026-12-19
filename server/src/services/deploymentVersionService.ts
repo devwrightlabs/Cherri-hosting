@@ -8,6 +8,7 @@
 import { prisma } from '../utils/prismaClient';
 import { withLiveUrl } from '../utils/gateway';
 import { appendLog } from './deploymentLogService';
+import { CloudflareHostingProvider } from './hosting';
 
 export class DeploymentVersionError extends Error {
   readonly status: number;
@@ -19,6 +20,10 @@ export class DeploymentVersionError extends Error {
 }
 
 const PUBLISHED_STATUSES = new Set(['ACTIVE', 'SUPERSEDED']);
+
+function displayVersion(row: { version?: number | null; versionNumber?: number | null }): number {
+  return row.versionNumber || row.version || 1;
+}
 
 export interface DeploymentHistoryItem {
   id: string;
@@ -43,10 +48,10 @@ export interface DeploymentHistoryItem {
 export async function nextDeploymentVersion(projectId: string): Promise<number> {
   const last = await prisma.deployment.findFirst({
     where: { projectId },
-    orderBy: { version: 'desc' },
-    select: { version: true },
+    orderBy: { versionNumber: 'desc' },
+    select: { version: true, versionNumber: true },
   });
-  return (last?.version ?? 0) + 1;
+  return Math.max(last?.version ?? 0, last?.versionNumber ?? 0) + 1;
 }
 
 export async function createVersionedDeployment(data: {
@@ -54,9 +59,10 @@ export async function createVersionedDeployment(data: {
   size: bigint;
   status?: string;
   sourceNote?: string | null;
+  hostingTarget?: string;
   attestationAcceptedAt?: Date;
   attestedTermsVersion?: string;
-}): Promise<{ id: string; version: number; status: string }> {
+}): Promise<{ id: string; version: number; versionNumber: number; status: string }> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const version = await nextDeploymentVersion(data.projectId);
     try {
@@ -68,8 +74,9 @@ export async function createVersionedDeployment(data: {
           size: data.size,
           status: data.status ?? 'PENDING',
           version,
+          versionNumber: version,
           sourceNote: data.sourceNote ?? null,
-          hostingTarget: 'IPFS',
+          hostingTarget: data.hostingTarget ?? 'CLOUDFLARE',
           ...(data.attestationAcceptedAt
             ? {
                 attestationAcceptedAt: data.attestationAcceptedAt,
@@ -77,7 +84,7 @@ export async function createVersionedDeployment(data: {
               }
             : {}),
         },
-        select: { id: true, version: true, status: true },
+        select: { id: true, version: true, versionNumber: true, status: true },
       });
       return deployment;
     } catch (err) {
@@ -95,16 +102,20 @@ export async function promoteDeploymentToActive(
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
     await tx.deployment.updateMany({
-      where: {
-        projectId,
-        status: 'ACTIVE',
-        id: { not: deploymentId },
-      },
-      data: { status: 'SUPERSEDED' },
+      where: { projectId, isCurrent: true, id: { not: deploymentId } },
+      data: { isCurrent: false },
+    });
+    await tx.deploymentVersion.updateMany({
+      where: { projectId, isCurrent: true },
+      data: { isCurrent: false },
     });
     await tx.deployment.update({
       where: { id: deploymentId },
-      data: { status: 'ACTIVE' },
+      data: { status: 'ACTIVE', isCurrent: true },
+    });
+    await tx.deploymentVersion.updateMany({
+      where: { deploymentId },
+      data: { isCurrent: true },
     });
     await tx.project.update({
       where: { id: projectId },
@@ -135,7 +146,7 @@ export async function listDeploymentHistory(
   const project = await requireOwnedProject(projectId, userId);
   const rows = await prisma.deployment.findMany({
     where: { projectId },
-    orderBy: { version: 'desc' },
+    orderBy: { versionNumber: 'desc' },
   });
 
   return {
@@ -145,10 +156,10 @@ export async function listDeploymentHistory(
       const live = withLiveUrl(row);
       return {
         id: row.id,
-        version: row.version,
-        versionLabel: `v${row.version}`,
+        version: displayVersion(row),
+        versionLabel: `v${displayVersion(row)}`,
         status: row.status,
-        isActive: project.activeDeploymentId === row.id,
+        isActive: project.activeDeploymentId === row.id || row.isCurrent,
         cid: row.cid,
         gateway: live.gateway,
         size: row.size.toString(),
@@ -184,40 +195,54 @@ export async function rollbackDeployment(opts: {
   if (!target) {
     throw new DeploymentVersionError(404, 'Deployment not found');
   }
-  if (!target.cid || !PUBLISHED_STATUSES.has(target.status)) {
+  const published =
+    PUBLISHED_STATUSES.has(target.status) &&
+    Boolean(target.cid || target.previewUrl || target.gateway || target.cloudflareDeploymentId);
+  if (!published) {
     throw new DeploymentVersionError(
       409,
       'Only a previously published version can be restored.',
     );
   }
-  if (project.activeDeploymentId === target.id || target.status === 'ACTIVE') {
+  if (project.activeDeploymentId === target.id || target.isCurrent) {
     throw new DeploymentVersionError(409, 'That version is already live.');
   }
 
   const previousActiveId = project.activeDeploymentId;
   const now = new Date();
 
+  const cloudflare = new CloudflareHostingProvider();
+  await cloudflare.rollback({
+    projectId: target.projectId,
+    versionNumber: displayVersion(target),
+    cloudflareDeploymentId: target.cloudflareDeploymentId ?? target.id,
+    previewUrl: target.previewUrl || target.gateway,
+    slug: target.projectId,
+  });
+
   const updated = await prisma.$transaction(async (tx) => {
-    if (previousActiveId) {
-      await tx.deployment.updateMany({
-        where: { id: previousActiveId, projectId: opts.projectId },
-        data: { status: 'SUPERSEDED' },
-      });
-    } else {
-      await tx.deployment.updateMany({
-        where: { projectId: opts.projectId, status: 'ACTIVE', id: { not: target.id } },
-        data: { status: 'SUPERSEDED' },
-      });
-    }
+    await tx.deployment.updateMany({
+      where: { projectId: opts.projectId, isCurrent: true },
+      data: { isCurrent: false },
+    });
+    await tx.deploymentVersion.updateMany({
+      where: { projectId: opts.projectId, isCurrent: true },
+      data: { isCurrent: false },
+    });
 
     const restored = await tx.deployment.update({
       where: { id: target.id },
       data: {
         status: 'ACTIVE',
+        isCurrent: true,
         rolledBackFromId: previousActiveId,
         rolledBackBy: opts.userId,
         rolledBackAt: now,
       },
+    });
+    await tx.deploymentVersion.updateMany({
+      where: { deploymentId: target.id },
+      data: { isCurrent: true },
     });
 
     await tx.project.update({
@@ -232,8 +257,8 @@ export async function rollbackDeployment(opts: {
     level: 'info',
     step: 'live',
     message: previousActiveId
-      ? `Rolled back to v${updated.version}. Previous live deployment ${previousActiveId} was superseded.`
-      : `Rolled back to v${updated.version}.`,
+      ? `Rolled back to v${displayVersion(updated)}. Previous live deployment ${previousActiveId} is no longer current.`
+      : `Rolled back to v${displayVersion(updated)}.`,
   }).catch(() => undefined);
 
   return {

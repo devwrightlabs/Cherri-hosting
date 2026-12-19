@@ -32,6 +32,7 @@ export interface Project {
   description?: string;
   userId: string;
   customDomain?: string;
+  ipfsAddonEnabled?: boolean;
   lifecycleStatus?: string;
   deletionFailureReason?: string | null;
   createdAt: string;
@@ -63,8 +64,14 @@ export interface Deployment {
   liveCheckDetail?: string | null;
   liveCheckAt?: string | null;
   version?: number;
+  versionNumber?: number;
   sourceNote?: string | null;
-  hostingTarget?: string;
+  hostingTarget?: 'CLOUDFLARE' | 'CLOUDFLARE_IPFS' | string;
+  previewUrl?: string | null;
+  cloudflareDeploymentId?: string | null;
+  isCurrent?: boolean;
+  ipfsPinned?: boolean;
+  ipfsAddonMessage?: string | null;
   durationMs?: number | null;
   rolledBackFromId?: string | null;
   rolledBackAt?: string | null;
@@ -189,7 +196,7 @@ export interface PiPaymentDTO {
 declare global {
   interface Window {
     Pi?: {
-      init: (config: { version: string; sandbox?: boolean }) => Promise<void> | void;
+      init: (config: { version: string }) => Promise<void> | void;
       authenticate: (
         scopes: string[],
         onIncompletePaymentFound?: (payment: PiPaymentDTO) => void,
