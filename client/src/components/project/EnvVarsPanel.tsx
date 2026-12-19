@@ -15,6 +15,7 @@ import Button from '../ui/Button';
 import Input from '../ui/Input';
 import Skeleton from '../ui/Skeleton';
 import EmptyState from '../ui/EmptyState';
+import ErrorState from '../ui/ErrorState';
 import { useToast } from '../ui/Toast';
 import {
   extractApiError,
@@ -218,12 +219,11 @@ export default function EnvVarsPanel({ projectId }: EnvVarsPanelProps) {
 
   if (loadError) {
     return (
-      <Card>
-        <p className="text-sm text-red-400 mb-4">{loadError}</p>
-        <Button variant="secondary" onClick={() => void load()}>
-          Retry
-        </Button>
-      </Card>
+      <ErrorState
+        title="Could not load environment variables"
+        message={loadError}
+        onRetry={() => void load()}
+      />
     );
   }
 

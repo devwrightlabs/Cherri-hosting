@@ -14,6 +14,7 @@ export const apiClient = axios.create({
   baseURL: `${BASE_URL}/api`,
   headers: { 'Content-Type': 'application/json' },
   timeout: 30000,
+  withCredentials: true,
 });
 
 // Inject auth token from localStorage on every request
@@ -27,8 +28,8 @@ apiClient.interceptors.request.use((config) => {
 
 // Auth
 export const authApi = {
-  signIn: (piAccessToken: string, username: string) =>
-    apiClient.post('/auth/signin', { piAccessToken, username }),
+  signIn: (accessToken: string) =>
+    apiClient.post('/auth/signin', { accessToken }),
   me: () => apiClient.get('/auth/me'),
 };
 
@@ -71,7 +72,7 @@ export const projectsApi = {
   get: (id: string) => apiClient.get(`/projects/${id}`),
   create: (data: { name: string; description?: string }) =>
     apiClient.post('/projects', data),
-  update: (id: string, data: { name?: string; description?: string; customDomain?: string }) =>
+  update: (id: string, data: { name?: string; description?: string; customDomain?: string; ipfsAddonEnabled?: boolean }) =>
     apiClient.patch(`/projects/${id}`, data),
   delete: (id: string) => apiClient.delete(`/projects/${id}`),
   // The CID + public gateway links — the inherent no-lock-in guarantee.
@@ -186,6 +187,8 @@ export const deploymentsApi = {
   get: (id: string) => apiClient.get(`/deployments/${id}`),
   listByProject: (projectId: string) =>
     apiClient.get(`/deployments/project/${projectId}`),
+  rollback: (deploymentId: string) =>
+    apiClient.post(`/deployments/${deploymentId}/rollback`),
   // Exact .pi target values + a REAL gateway-serves-CID verification.
   domainTarget: (deploymentId: string) =>
     apiClient.get<DomainTarget>(`/deployments/${deploymentId}/domain-target`, {
@@ -311,6 +314,8 @@ export const pirc2Api = {
 export interface IntegrationStatus {
   pi: boolean;
   pinata: boolean;
+  cloudflare?: boolean;
+  defaultHostingEngine?: 'cloudflare';
   /** True when the server has a dedicated IPFS gateway configured. Without it,
    *  live links fall back to the public gateway, which blocks website HTML. */
   dedicatedGateway: boolean;
