@@ -10,6 +10,7 @@ import Pricing from './pages/Pricing';
 import Account from './pages/Account';
 import Billing from './pages/Billing';
 import ProjectDetail from './pages/ProjectDetail';
+import DeploymentLogs from './pages/DeploymentLogs';
 import { SupportList, SupportDetail } from './pages/Support';
 import FullstackStarters from './pages/FullstackStarters';
 import { TermsPage, PrivacyPage, RefundsPage } from './pages/Legal';
@@ -58,6 +59,14 @@ const router = createBrowserRouter([
     element: (
       <ProtectedRoute>
         <ProjectDetail />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/projects/:id/deployments/:deploymentId',
+    element: (
+      <ProtectedRoute>
+        <DeploymentLogs />
       </ProtectedRoute>
     ),
   },

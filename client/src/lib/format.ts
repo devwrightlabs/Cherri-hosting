@@ -4,6 +4,16 @@
  * see "NaN undefined" or "Infinity KB" regardless of API field presence.
  */
 
+export function formatDuration(ms?: number | null): string {
+  if (!Number.isFinite(ms) || ms == null || ms < 0) return '—';
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  const seconds = ms / 1000;
+  if (seconds < 60) return `${seconds.toFixed(seconds < 10 ? 1 : 0)} s`;
+  const mins = Math.floor(seconds / 60);
+  const rem = Math.round(seconds % 60);
+  return `${mins}m ${rem}s`;
+}
+
 export function formatBytes(bytes?: number | null): string {
   const n = Number.isFinite(bytes) ? (bytes as number) : 0;
   if (n <= 0) return '0 B';
