@@ -1,0 +1,85 @@
+{
+  "schemaVersion": "1.0",
+  "name": "cherri-hosting",
+  "description": "MCP-compatible tools for provisioning and operating Cherri-hosted Pi apps from Pi's Developer Web Console.",
+  "tools": [
+    {
+      "name": "provision_site",
+      "description": "Create a Cherri hosted site. Idempotent when idempotencyKey is supplied.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "tier": { "type": "string", "enum": ["FREE", "FULL_STACK"], "default": "FREE" },
+          "runtime": { "type": "string", "enum": ["static", "node", "python"], "default": "static" },
+          "idempotencyKey": { "type": "string", "maxLength": 128 }
+        }
+      }
+    },
+    {
+      "name": "deploy_site",
+      "description": "Create a deployment for an existing site and return the live URL, preview URL, and deployment id.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["siteId"],
+        "properties": {
+          "siteId": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    {
+      "name": "set_validation_key",
+      "description": "Store the Pi develop.pi validation key for a project so Cherri can serve /validation-key.txt.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["projectId", "key"],
+        "properties": {
+          "projectId": { "type": "string", "minLength": 1 },
+          "key": { "type": "string", "minLength": 20, "maxLength": 512 }
+        }
+      }
+    },
+    {
+      "name": "attach_domain",
+      "description": "Attach a domain to a site using the active DomainDriver (standalone-url or pinet-native-dns).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["siteId", "domain"],
+        "properties": {
+          "siteId": { "type": "string", "minLength": 1 },
+          "domain": { "type": "string", "minLength": 1, "maxLength": 253 }
+        }
+      }
+    },
+    {
+      "name": "get_site_status",
+      "description": "Return health, active deployment, domain verification, and resource usage for a site.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["siteId"],
+        "properties": {
+          "siteId": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    {
+      "name": "rollback_site",
+      "description": "Roll a site back to a prior deployment id.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["siteId", "deploymentId"],
+        "properties": {
+          "siteId": { "type": "string", "minLength": 1 },
+          "deploymentId": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  ]
+}
