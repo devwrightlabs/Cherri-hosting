@@ -57,11 +57,29 @@ import {
   enqueueBuild,
   getBuildJob,
   getBuildLogs,
+  getLatestBuildLogsForProject,
   hasActiveBuild,
   detectPackageManager,
   readBuildScript,
   type BuildFinalizer,
 } from '../services/buildService';
+import {
+  initDeploymentTimeline,
+  startStep,
+  completeStep,
+  skipStep,
+  failDeploymentTimeline,
+  markDeploymentLive,
+  appendLog,
+  appendLogLines,
+  getDeploymentLogs,
+  formatDeploymentLogFile,
+  DeploymentLogError,
+} from '../services/deploymentLogService';
+import {
+  createVersionedDeployment,
+  promoteDeploymentToActive,
+} from '../services/deploymentVersionService';
 
 export const deploymentsRouter = Router();
 deploymentsRouter.use(piAuthMiddleware);
@@ -567,6 +585,8 @@ async function executePin(opts: {
     opts;
 
   try {
+    await startStep(deploymentId, 'validating', 'Checking attestation and site safety.');
+
     // ── T2.1: Attestation gate ─────────────────────────────────────────────────
     // Fetch the deployment row to check attestation. This must happen before
     // ANY pin attempt — the pin must never proceed on an unattested deploy.
@@ -577,10 +597,34 @@ async function executePin(opts: {
     if (!deploymentForAttestation) throw new Error('Deployment record not found.');
     requireAttestation(deploymentForAttestation);
 
+    const priorBuild = getLatestBuildLogsForProject(userId, projectId);
+    if (priorBuild?.logs) {
+      await startStep(deploymentId, 'building', 'Recording the server-side build output.');
+      const buildLines = priorBuild.logs.split('\n').map((message) => ({
+        level: /error|err!/i.test(message) ? ('error' as const) : ('info' as const),
+        message,
+        step: 'building',
+      }));
+      await appendLogLines(deploymentId, buildLines);
+      if (priorBuild.status === 'FAILED') {
+        throw new Error(priorBuild.error || 'The server-side build failed.');
+      }
+      await completeStep(deploymentId, 'building', 'Build output recorded.');
+    } else {
+      await skipStep(
+        deploymentId,
+        'building',
+        'No server-side build was needed for this upload.',
+      );
+    }
+
+    await completeStep(deploymentId, 'validating', 'Attestation and safety checks passed.');
+
     await prisma.deployment.update({
       where: { id: deploymentId },
       data: { status: 'UPLOADING' },
     });
+    await startStep(deploymentId, 'uploading', 'Uploading files for publishing.');
 
     // ── T2.2: Pre-publish content scan ────────────────────────────────────────
     // Run the content scanner on the files BEFORE any hardening or pin.
@@ -613,9 +657,19 @@ async function executePin(opts: {
           },
         });
         if (stageId) releaseStage(stageId);
+        await failDeploymentTimeline(
+          deploymentId,
+          'validating',
+          'Your site has been flagged for operator review before going live.',
+        );
         return;
       }
       // ScanVerdict.CLEAN → fall through and proceed to pin
+      await appendLog(deploymentId, {
+        level: 'info',
+        step: 'validating',
+        message: 'Content scan finished clean.',
+      });
     }
 
     let pinResult;
@@ -677,10 +731,12 @@ async function executePin(opts: {
       throw new Error('No files to pin.');
     }
 
+    await completeStep(deploymentId, 'uploading', 'Upload finished.');
     await prisma.deployment.update({
       where: { id: deploymentId },
       data: { status: 'PINNING' },
     });
+    await startStep(deploymentId, 'publishing', 'Publishing the site.');
     await new Promise((r) => setTimeout(r, 800));
 
     const liveUrl = liveUrlForCid(pinResult.cid, entryPath);
@@ -691,13 +747,14 @@ async function executePin(opts: {
         gateway: liveUrl,
         entryPath,
         size: BigInt(pinResult.size),
-        status: 'ACTIVE',
         failureReason: null,
         liveCheckStatus: 'UNCHECKED',
         liveCheckDetail: null,
         liveCheckAt: null,
       },
     });
+    await promoteDeploymentToActive(projectId, deploymentId);
+    await markDeploymentLive(deploymentId, 'Site published.');
 
     await prisma.user.update({
       where: { id: userId },
@@ -737,6 +794,7 @@ async function executePin(opts: {
       where: { id: deploymentId },
       data: { status: 'FAILED', failureReason },
     });
+    await failDeploymentTimeline(deploymentId, 'publishing', failureReason).catch(() => undefined);
   }
 }
 
@@ -824,9 +882,12 @@ deploymentsRouter.post(
         logger.info('Project type detected', { projectId, type, entryPoint, fileCount: pinFiles.length });
       }
 
-      const deployment = await prisma.deployment.create({
-        data: { projectId, cid: '', gateway: '', size: rawUploadSize, status: 'PENDING' },
+      const deployment = await createVersionedDeployment({
+        projectId,
+        size: rawUploadSize,
+        sourceNote: 'Direct upload',
       });
+      await initDeploymentTimeline(deployment.id);
 
       void executePin({
         deploymentId: deployment.id,
@@ -1776,16 +1837,14 @@ deploymentsRouter.post(
         }
       }
 
-      const deployment = await prisma.deployment.create({
-        data: {
-          projectId: stage.projectId,
-          cid: '',
-          gateway: '',
-          size,
-          status: 'PENDING',
-          ...(attestationData ?? {}),
-        },
+      const deployment = await createVersionedDeployment({
+        projectId: stage.projectId,
+        size,
+        sourceNote: 'Staged publish',
+        attestationAcceptedAt: attestationData?.attestationAcceptedAt,
+        attestedTermsVersion: attestationData?.attestedTermsVersion,
       });
+      await initDeploymentTimeline(deployment.id);
 
       // executePin owns the stage lifecycle from here: delete on success,
       // release on failure (so a retry can re-claim and re-pin).
@@ -1805,6 +1864,117 @@ deploymentsRouter.post(
       logger.error('Failed to pin staged upload', { error: err });
       res.status(500).json({ error: 'Failed to start deployment' });
     }
+  },
+);
+
+/**
+ * GET /api/deployments/:id/logs — structured timeline + log lines.
+ * Query: level=info|warn|error, q=keyword, cursor=<seq>, limit=<n>
+ */
+deploymentsRouter.get(
+  '/:id/logs',
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    try {
+      const payload = await getDeploymentLogs(
+        getRouteParam(req.params.id),
+        req.user!.id,
+        req.query,
+      );
+      res.json(payload);
+    } catch (err) {
+      if (err instanceof DeploymentLogError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      logger.error('Failed to get deployment logs', { error: err });
+      res.status(500).json({ error: 'Failed to load deployment logs.' });
+    }
+  },
+);
+
+/**
+ * GET /api/deployments/:id/logs/download — plain-text .log attachment.
+ */
+deploymentsRouter.get(
+  '/:id/logs/download',
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    try {
+      const file = await formatDeploymentLogFile(
+        getRouteParam(req.params.id),
+        req.user!.id,
+      );
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+      res.send(file.body);
+    } catch (err) {
+      if (err instanceof DeploymentLogError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      logger.error('Failed to download deployment logs', { error: err });
+      res.status(500).json({ error: 'Failed to download deployment logs.' });
+    }
+  },
+);
+
+/**
+ * GET /api/deployments/:id/logs/stream — SSE of new log lines after `cursor`.
+ * Clients that cannot set EventSource headers should poll GET /logs?cursor=.
+ */
+deploymentsRouter.get(
+  '/:id/logs/stream',
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const deploymentId = getRouteParam(req.params.id);
+    try {
+      await getDeploymentLogs(deploymentId, req.user!.id, { cursor: 0, limit: 1 });
+    } catch (err) {
+      if (err instanceof DeploymentLogError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'Failed to stream deployment logs.' });
+      return;
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    let cursor = Number.parseInt(String(req.query.cursor ?? '0'), 10) || 0;
+    let closed = false;
+    req.on('close', () => {
+      closed = true;
+    });
+
+    const tick = async () => {
+      if (closed) return;
+      try {
+        const payload = await getDeploymentLogs(deploymentId, req.user!.id, {
+          cursor,
+          level: req.query.level,
+          q: req.query.q,
+        });
+        if (payload.lines.length > 0) {
+          cursor = payload.nextCursor ?? cursor;
+          res.write(`event: logs\ndata: ${JSON.stringify(payload)}\n\n`);
+        } else {
+          res.write(`event: ping\ndata: ${JSON.stringify({ cursor, status: payload.status })}\n\n`);
+        }
+        if (['ACTIVE', 'FAILED', 'SUPERSEDED'].includes(payload.status) && payload.lines.length === 0) {
+          res.write(`event: done\ndata: ${JSON.stringify({ status: payload.status })}\n\n`);
+          res.end();
+          return;
+        }
+      } catch {
+        res.write(`event: error\ndata: ${JSON.stringify({ error: 'Log stream interrupted.' })}\n\n`);
+        res.end();
+        return;
+      }
+      if (!closed) setTimeout(() => void tick(), 1000);
+    };
+
+    void tick();
   },
 );
 

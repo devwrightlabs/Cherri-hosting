@@ -7,10 +7,11 @@ import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import Skeleton from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
-import DeploymentCard from '../components/dashboard/DeploymentCard';
+import DeploymentHistory from '../components/deploy/DeploymentHistory';
+import DeploymentLogsPanel from '../components/deploy/DeploymentLogsPanel';
 import { useToast } from '../components/ui/Toast';
-import { projectsApi, deploymentsApi, statusApi } from '../lib/api';
-import { Project, Deployment } from '../types';
+import { projectsApi, deploymentsApi, statusApi, extractApiError } from '../lib/api';
+import { Project, Deployment, DeploymentHistoryItem } from '../types';
 
 /** Trigger a browser download for a Blob payload. */
 function downloadBlob(blob: Blob, filename: string): void {
@@ -30,6 +31,10 @@ export default function ProjectDetail() {
   const { success, error: toastError } = useToast();
   const [project, setProject] = useState<Project | null>(null);
   const [deployments, setDeployments] = useState<Deployment[]>([]);
+  const [history, setHistory] = useState<DeploymentHistoryItem[]>([]);
+  const [historyError, setHistoryError] = useState('');
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [rollingBackId, setRollingBackId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   // Sanitized backend-provider outage flag (never reveals the provider).
@@ -42,15 +47,27 @@ export default function ProjectDetail() {
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
 
+  async function loadProject(projectId: string): Promise<void> {
+    const [projRes, deplRes, historyRes] = await Promise.all([
+      projectsApi.get(projectId),
+      deploymentsApi.listByProject(projectId),
+      projectsApi.deploymentHistory(projectId),
+    ]);
+    setProject((projRes.data as { project: Project }).project);
+    setDeployments((deplRes.data as { deployments: Deployment[] }).deployments);
+    setHistory(historyRes.data.deployments);
+    setHistoryError('');
+  }
+
   useEffect(() => {
     if (!id) return;
-    Promise.all([projectsApi.get(id), deploymentsApi.listByProject(id)])
-      .then(([projRes, deplRes]) => {
-        setProject((projRes.data as { project: Project }).project);
-        setDeployments((deplRes.data as { deployments: Deployment[] }).deployments);
-      })
+    setHistoryLoading(true);
+    loadProject(id)
       .catch(() => setError('We could not load this project.'))
-      .finally(() => setIsLoading(false));
+      .finally(() => {
+        setIsLoading(false);
+        setHistoryLoading(false);
+      });
   }, [id]);
 
   // Poll the sanitized backend-provider health so we can reassure the user that
@@ -191,7 +208,32 @@ export default function ProjectDetail() {
     );
   }
 
-  const activeDeployment = deployments.find((d) => d.status === 'ACTIVE');
+  const activeDeployment =
+    deployments.find((d) => d.id === project.activeDeploymentId) ??
+    deployments.find((d) => d.status === 'ACTIVE');
+
+  async function handleRollback(item: DeploymentHistoryItem): Promise<void> {
+    if (!id) return;
+    const previous = history;
+    setRollingBackId(item.id);
+    setHistory((rows) =>
+      rows.map((row) => ({
+        ...row,
+        isActive: row.id === item.id,
+        status: row.id === item.id ? 'ACTIVE' : row.isActive ? 'SUPERSEDED' : row.status,
+      })),
+    );
+    try {
+      await projectsApi.rollbackDeployment(id, item.id);
+      await loadProject(id);
+      success(`Restored ${item.versionLabel} as the live site`);
+    } catch (err) {
+      setHistory(previous);
+      toastError(extractApiError(err, 'Could not restore that version.'));
+    } finally {
+      setRollingBackId(null);
+    }
+  }
 
   return (
     <AppShell>
@@ -269,38 +311,36 @@ export default function ProjectDetail() {
             >
               Copy URL
             </Button>
+            <Link to={`/projects/${project.id}/deployments/${activeDeployment.id}`}>
+              <Button size="sm" variant="secondary">
+                View logs
+              </Button>
+            </Link>
           </div>
         </Card>
+      )}
+
+      {activeDeployment && (
+        <DeploymentLogsPanel
+          deploymentId={activeDeployment.id}
+          title="Live version logs"
+        />
       )}
 
       {/* Deployment history */}
       <div>
         <h2 className="text-base font-semibold text-ink font-display mb-3 flex items-center gap-2">
           Deployment history
-          <Badge variant="default">{deployments.length}</Badge>
+          <Badge variant="default">{history.length || deployments.length}</Badge>
         </h2>
-        {deployments.length === 0 ? (
-          <EmptyState
-            icon={
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 19V6M6 11l6-6 6 6" />
-              </svg>
-            }
-            title="No deployments yet"
-            description="Drop your build files to publish the first version of this project."
-            action={
-              <Link to={`/deploy?projectId=${project.id}`}>
-                <Button>Deploy now</Button>
-              </Link>
-            }
-          />
-        ) : (
-          <div className="space-y-3">
-            {deployments.map((d) => (
-              <DeploymentCard key={d.id} deployment={d} />
-            ))}
-          </div>
-        )}
+        <DeploymentHistory
+          projectId={project.id}
+          items={history}
+          loading={historyLoading}
+          error={historyError}
+          rollingBackId={rollingBackId}
+          onRollback={handleRollback}
+        />
       </div>
 
       {/* Data & Portability */}

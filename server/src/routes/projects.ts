@@ -15,6 +15,11 @@ import {
 } from '../services/exportService';
 import { deleteProjectFully, DeletionError } from '../services/deletionService';
 import { withLiveUrl } from '../utils/gateway';
+import {
+  listDeploymentHistory,
+  rollbackDeployment,
+  DeploymentVersionError,
+} from '../services/deploymentVersionService';
 
 export const projectsRouter = Router();
 projectsRouter.use(piAuthMiddleware);
@@ -34,6 +39,19 @@ projectsRouter.get('/', async (req: AuthenticatedRequest, res: Response): Promis
       where: { userId: req.user!.id },
       orderBy: { updatedAt: 'desc' },
       include: {
+        activeDeployment: {
+          select: {
+            id: true,
+            cid: true,
+            gateway: true,
+            entryPath: true,
+            liveCheckStatus: true,
+            status: true,
+            createdAt: true,
+            size: true,
+            version: true,
+          },
+        },
         deployments: {
           orderBy: { createdAt: 'desc' },
           take: 1,
@@ -46,15 +64,24 @@ projectsRouter.get('/', async (req: AuthenticatedRequest, res: Response): Promis
             status: true,
             createdAt: true,
             size: true,
+            version: true,
           },
         },
         _count: { select: { deployments: true } },
       },
     });
     // Live URLs are derived at read time (dedicated gateway when configured),
-    // so legacy rows get the working link too.
+    // so legacy rows get the working link too. After a rollback the live
+    // version is the active pointer, which may not be the newest row.
     res.json({
-      projects: projects.map((p) => ({ ...p, deployments: p.deployments.map(withLiveUrl) })),
+      projects: projects.map((p) => {
+        const live = p.activeDeployment ?? p.deployments[0] ?? null;
+        const { activeDeployment: _active, ...rest } = p;
+        return {
+          ...rest,
+          deployments: live ? [withLiveUrl(live)] : [],
+        };
+      }),
     });
   } catch (err) {
     logger.error('Failed to list projects', { error: err });
@@ -83,6 +110,57 @@ projectsRouter.post('/', async (req: AuthenticatedRequest, res: Response): Promi
 });
 
 /**
+ * GET /api/projects/:id/deployments/history — ordered versions with live badge.
+ */
+projectsRouter.get(
+  '/:id/deployments/history',
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    try {
+      const history = await listDeploymentHistory(
+        getRouteParam(req.params.id),
+        req.user!.id,
+      );
+      res.json(history);
+    } catch (err) {
+      if (err instanceof DeploymentVersionError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      logger.error('Failed to list deployment history', { error: err });
+      res.status(500).json({ error: 'Failed to load deployment history.' });
+    }
+  },
+);
+
+/**
+ * POST /api/projects/:id/deployments/:deploymentId/rollback
+ * Instantly restore a prior published version. Pi Auth + owner check on server.
+ */
+projectsRouter.post(
+  '/:id/deployments/:deploymentId/rollback',
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    try {
+      const result = await rollbackDeployment({
+        projectId: getRouteParam(req.params.id),
+        deploymentId: getRouteParam(req.params.deploymentId),
+        userId: req.user!.id,
+      });
+      res.json({
+        activeDeployment: result.activeDeployment,
+        rolledBackFromId: result.rolledBackFromId,
+      });
+    } catch (err) {
+      if (err instanceof DeploymentVersionError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      logger.error('Failed to roll back deployment', { error: err });
+      res.status(500).json({ error: 'Failed to roll back this version.' });
+    }
+  },
+);
+
+/**
  * GET /api/projects/:id — get a single project with all deployments.
  */
 projectsRouter.get('/:id', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
@@ -103,6 +181,12 @@ projectsRouter.get('/:id', async (req: AuthenticatedRequest, res: Response): Pro
             status: true,
             size: true,
             createdAt: true,
+            version: true,
+            sourceNote: true,
+            hostingTarget: true,
+            durationMs: true,
+            rolledBackFromId: true,
+            rolledBackAt: true,
           },
         },
         // Operator-safe backup status only — NEVER expose Railway ids/domains.
