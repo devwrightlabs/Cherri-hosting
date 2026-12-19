@@ -6,6 +6,7 @@
  */
 
 import { withPiSecurityHeaders } from './securityHeaders';
+import { previewPricingPayload } from './previewPricing';
 
 export interface Env {
   DB: D1Database;
@@ -69,6 +70,10 @@ export default {
         engine: env.DEFAULT_HOSTING_ENGINE || 'cloudflare',
         timestamp: new Date().toISOString(),
       });
+    }
+
+    if (url.pathname === '/api/billing/pricing' && request.method === 'GET') {
+      return json(previewPricingPayload());
     }
 
     if (url.pathname === '/api/status') {

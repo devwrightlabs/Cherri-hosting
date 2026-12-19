@@ -78,7 +78,7 @@ export default function EnvToggle() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="env-confirm-title"
-            className="fixed inset-x-0 bottom-0 z-40 w-full max-w-screen-sm mx-auto rounded-t-2xl border-t border-hairline bg-surface-900 px-5 pt-5 pb-8 safe-bottom"
+            className="fixed inset-x-0 bottom-0 z-40 w-full max-w-[430px] mx-auto rounded-t-2xl border-t border-hairline bg-surface-900 px-5 pt-5 pb-8 safe-bottom"
             onClick={(e) => e.stopPropagation()}
           >
             <h3

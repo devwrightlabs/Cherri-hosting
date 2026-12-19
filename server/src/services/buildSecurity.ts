@@ -6,13 +6,14 @@
  * status surface agree on exactly what protection is in force — and so we are
  * HONEST about what we cannot enforce.
  *
- * HARD TRUTH (no faking): this server runs on a host without Docker / cgroups /
- * root, so we CANNOT give a build a real container, a private kernel namespace,
- * or a hard RSS/CPU cgroup. We therefore HARDEN the in-process builder as far as
- * the OS allows and expose an honest descriptor (`getBuildIsolation`) that says
- * `containerized: false`. A future ephemeral remote build container is a gated
- * seam (`describeRemoteBuilder`) that stays BLOCKED until paid provisioning +
- * a build-container template exist — it never silently "becomes" a sandbox.
+ * HARD TRUTH (no faking): the API process is not a sandbox. Untrusted builds
+ * run on the isolated build worker when `describeRemoteBuilder()` reports it
+ * available. That worker is a separate service whose boot refuses Cherri
+ * secrets. `getBuildIsolation()` reports `remote-worker` only inside that
+ * process (`CHERRI_BUILD_WORKER=1`). On the API it still reports
+ * `containerized: false`. Production will not fall back to the in-process
+ * runner unless ALLOW_INPROCESS_BUILDS=true (local-dev break-glass). The
+ * worker is one shared service, not a fresh container per build.
  *
  * Dependency-safety aggressiveness is a single config knob
  * (BUILD_DEPENDENCY_POLICY) so switching strict<->balanced<->permissive is one
@@ -456,67 +457,116 @@ export function resourceWrapper(
   return { cmd: '/bin/sh', args: ['-c', script, 'sh', cmd, ...args] };
 }
 
+export type BuildRunnerName = 'local-hardened' | 'remote-worker';
+
 export interface BuildIsolationStatus {
-  runner: 'local-hardened';
-  /** HONEST: we cannot containerize on this host. Never reported true here. */
+  runner: BuildRunnerName;
+  /**
+   * True only for the isolated worker process. The API process never reports
+   * true — it does not containerize the build itself.
+   */
   containerized: boolean;
   protections: string[];
-  /** What we cannot enforce on this host (disclosed, never faked away). */
+  /** What we cannot enforce (disclosed, never faked away). */
   limitations: string[];
 }
 
-/** Honest description of how/where untrusted builds actually run today. */
-export function getBuildIsolation(): BuildIsolationStatus {
+const LOCAL_ISOLATION: BuildIsolationStatus = {
+  runner: 'local-hardened',
+  containerized: false,
+  protections: [
+    'sanitized environment — no Cherri secrets reach the build',
+    'throwaway HOME + scrubbed npm/git user config',
+    'isolated temp working dir, removed after every build',
+    'install lifecycle scripts blocked per dependency-safety policy',
+    'wall-clock timeouts with whole-process-group SIGKILL',
+    'best-effort ulimit (CPU seconds, single-file size) where supported',
+    'output file-count + total-byte caps',
+    'one build at a time (global queue)',
+  ],
+  limitations: [
+    'no container/namespace isolation on this host (no separate worker process)',
+    'per-build RSS memory and CPU are not hard-capped (no cgroups) — bounded by wall-clock + queue',
+  ],
+};
+
+const REMOTE_WORKER_ISOLATION: BuildIsolationStatus = {
+  runner: 'remote-worker',
+  containerized: true,
+  protections: [
+    'separate service from the Cherri API — boot refuses if API secrets are in the environment',
+    'jobs accepted only with a fresh HMAC signature over the body',
+    'sanitized child environment — the worker secret is not passed to the build',
+    'build steps drop to BUILD_WORKER_RUN_UID when this process is root',
+    'throwaway HOME + scrubbed npm/git user config',
+    'isolated temp working dir, removed after every build',
+    'install lifecycle scripts blocked per dependency-safety policy',
+    'wall-clock timeouts with whole-process-group SIGKILL',
+    'best-effort ulimit (CPU seconds, single-file size) where supported',
+    'output file-count + total-byte caps',
+    'one build at a time',
+  ],
+  limitations: [
+    'this worker is shared by builds (one at a time) rather than a fresh container per build',
+    'install and build need outbound network to package registries; egress is not filtered yet',
+    'per-build RSS is bounded by the worker service limit and the wall-clock timeout',
+  ],
+};
+
+/**
+ * Honest description of how THIS process runs builds.
+ * The API process reports the local runner. The worker process
+ * (`CHERRI_BUILD_WORKER=1`) reports the remote worker.
+ */
+function copyIsolation(status: BuildIsolationStatus): BuildIsolationStatus {
   return {
-    runner: 'local-hardened',
-    containerized: false,
-    protections: [
-      'sanitized environment — no Cherri secrets reach the build',
-      'throwaway HOME + scrubbed npm/git user config',
-      'isolated temp working dir, removed after every build',
-      'install lifecycle scripts blocked per dependency-safety policy',
-      'wall-clock timeouts with whole-process-group SIGKILL',
-      'best-effort ulimit (CPU seconds, single-file size) where supported',
-      'output file-count + total-byte caps',
-      'one build at a time (global queue)',
-    ],
-    limitations: [
-      'no container/namespace isolation on this host (no Docker/cgroups/root)',
-      'per-build RSS memory and CPU are not hard-capped (no cgroups) — bounded by wall-clock + queue',
-    ],
+    ...status,
+    protections: [...status.protections],
+    limitations: [...status.limitations],
   };
 }
 
-/**
- * Gated seam for a future EPHEMERAL remote build container (true isolation).
- * Stays BLOCKED until paid provisioning AND a build-container template exist; it
- * never silently becomes available, and nothing here makes a remote call.
- */
-export function describeRemoteBuilder(): { available: false; reason: string } {
-  return {
-    available: false,
-    reason:
-      'True container-isolated builds require an ephemeral remote build runner, which is gated behind paid provisioning and a build-container template. Until then, builds use the hardened local runner.',
-  };
+export function getBuildIsolation(): BuildIsolationStatus {
+  if ((process.env.CHERRI_BUILD_WORKER ?? '').trim() === '1') {
+    return copyIsolation(REMOTE_WORKER_ISOLATION);
+  }
+  return copyIsolation(LOCAL_ISOLATION);
 }
+
+export { describeRemoteBuilder } from './buildWorkerConfig';
+export type { RemoteBuilderDescription } from './buildWorkerConfig';
 
 /** Compact, user-/operator-safe summary of the active build security posture. */
 export interface BuildSecurityDisclosure {
   dependencyPolicy: DependencyPolicyMode;
   installScriptsBlocked: boolean;
   containerized: boolean;
-  runner: 'local-hardened';
+  runner: BuildRunnerName;
   resourceLimits: BuildResourceLimits;
 }
 
 export function getBuildSecurityDisclosure(
   policy: BuildSecurityPolicy = getBuildSecurityPolicy(),
 ): BuildSecurityDisclosure {
+  const iso = getBuildIsolation();
   return {
     dependencyPolicy: policy.mode,
     installScriptsBlocked: policy.blockInstallScripts,
-    containerized: false,
-    runner: 'local-hardened',
+    containerized: iso.containerized,
+    runner: iso.runner,
+    resourceLimits: policy.resources,
+  };
+}
+
+/** Disclosure stamped on jobs the API dispatched to the isolated worker. */
+export function getRemoteWorkerDisclosure(
+  policy: BuildSecurityPolicy = getBuildSecurityPolicy(),
+): BuildSecurityDisclosure {
+  return {
+    dependencyPolicy: policy.mode,
+    installScriptsBlocked: policy.blockInstallScripts,
+    containerized: true,
+    runner: 'remote-worker',
     resourceLimits: policy.resources,
   };
 }

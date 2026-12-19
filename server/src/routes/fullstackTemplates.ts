@@ -4,6 +4,7 @@ import { piAuthMiddleware, AuthenticatedRequest } from '../middleware/piAuth';
 import { prisma } from '../utils/prismaClient';
 import { logger } from '../utils/logger';
 import { createStage } from '../services/stagingStore';
+import { toPublicProject } from '../utils/publicProject';
 import {
   buildPreviewHtml,
   getFullstackTemplate,
@@ -97,7 +98,7 @@ fullstackTemplatesRouter.post(
       });
 
       res.status(201).json({
-        project,
+        project: toPublicProject(project),
         template: {
           slug: template.slug,
           name: template.name,

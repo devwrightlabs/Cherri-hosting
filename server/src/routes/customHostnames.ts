@@ -1,5 +1,6 @@
 /**
- * Owner-only custom HTTPS hostname routes, mounted at /api/projects.
+ * Custom HTTPS hostname routes, mounted at /api/projects.
+ * VIEWER collaborators can read. ADMIN (including the owner) can mutate.
  *
  *   GET    /api/projects/:id/custom-hostnames
  *   POST   /api/projects/:id/custom-hostnames
@@ -9,7 +10,8 @@
 
 import { Router, Response } from 'express';
 import { z } from 'zod';
-import { piAuthMiddleware, AuthenticatedRequest } from '../middleware/piAuth';
+import { piAuthMiddleware } from '../middleware/piAuth';
+import { requireProjectRole, type ProjectAuthorizedRequest } from '../middleware/requireProjectRole';
 import { getRouteParam } from '../utils/routeParams';
 import { logger } from '../utils/logger';
 import {
@@ -19,7 +21,6 @@ import {
   provisionCustomHostname,
   refreshCustomHostnameStatus,
 } from '../services/domains/customHostnameService';
-import { assertProjectRole } from '../middleware/requireProjectRole';
 
 export const customHostnamesRouter = Router();
 customHostnamesRouter.use(piAuthMiddleware);
@@ -43,12 +44,13 @@ function sendError(res: Response, err: unknown, fallback: string): void {
 
 customHostnamesRouter.get(
   '/:id/custom-hostnames',
-  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  requireProjectRole('VIEWER'),
+  async (req: ProjectAuthorizedRequest, res: Response): Promise<void> => {
     try {
-      const projectId = getRouteParam(req.params.id);
-      const access = await assertProjectRole(req, res, projectId, 'VIEWER');
-      if (!access) return;
-      const result = await listCustomHostnames(projectId, req.user!.id);
+      const result = await listCustomHostnames(
+        getRouteParam(req.params.id),
+        req.projectAccess!.ownerId,
+      );
       res.json(result);
     } catch (err) {
       sendError(res, err, 'Failed to list custom hostnames');
@@ -58,19 +60,17 @@ customHostnamesRouter.get(
 
 customHostnamesRouter.post(
   '/:id/custom-hostnames',
-  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  requireProjectRole('ADMIN'),
+  async (req: ProjectAuthorizedRequest, res: Response): Promise<void> => {
     const parsed = createSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Enter a domain name, such as app.yourdomain.com.' });
       return;
     }
     try {
-      const projectId = getRouteParam(req.params.id);
-      const access = await assertProjectRole(req, res, projectId, 'ADMIN');
-      if (!access) return;
       const hostname = await provisionCustomHostname(
-        projectId,
-        req.user!.id,
+        getRouteParam(req.params.id),
+        req.projectAccess!.ownerId,
         parsed.data.hostname,
       );
       res.status(201).json({ hostname });
@@ -82,14 +82,12 @@ customHostnamesRouter.post(
 
 customHostnamesRouter.post(
   '/:id/custom-hostnames/:hostnameId/refresh',
-  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  requireProjectRole('ADMIN'),
+  async (req: ProjectAuthorizedRequest, res: Response): Promise<void> => {
     try {
-      const projectId = getRouteParam(req.params.id);
-      const access = await assertProjectRole(req, res, projectId, 'ADMIN');
-      if (!access) return;
       const hostname = await refreshCustomHostnameStatus(
-        projectId,
-        req.user!.id,
+        getRouteParam(req.params.id),
+        req.projectAccess!.ownerId,
         getRouteParam(req.params.hostnameId),
       );
       res.json({ hostname });
@@ -101,14 +99,12 @@ customHostnamesRouter.post(
 
 customHostnamesRouter.delete(
   '/:id/custom-hostnames/:hostnameId',
-  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  requireProjectRole('ADMIN'),
+  async (req: ProjectAuthorizedRequest, res: Response): Promise<void> => {
     try {
-      const projectId = getRouteParam(req.params.id);
-      const access = await assertProjectRole(req, res, projectId, 'ADMIN');
-      if (!access) return;
       await detachCustomHostname(
-        projectId,
-        req.user!.id,
+        getRouteParam(req.params.id),
+        req.projectAccess!.ownerId,
         getRouteParam(req.params.hostnameId),
       );
       res.status(204).send();

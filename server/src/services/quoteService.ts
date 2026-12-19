@@ -10,7 +10,7 @@ import { prisma } from '../utils/prismaClient';
 import { PiEnv } from '../utils/piEnv';
 import { getPlan, BILLING_BUFFER_BPS, isPaidPlanKey, PlanDef } from '../utils/pricingCatalog';
 import { computePiOwed } from '../utils/piPricing';
-import { getPiUsdPrice } from './piPriceService';
+import { getDisplayPiUsdPrice } from './piPriceService';
 
 /** Minutes a quote stays valid before it must be re-fetched at a fresh rate. */
 export const QUOTE_TTL_MINUTES = 10;
@@ -32,9 +32,9 @@ export interface CreateQuoteInput {
  * Create a short-lived dollar-pegged Pi quote for a paid plan.
  *
  * Overage is always 0 here — usage metering (Phase 4) does not exist yet, so we
- * never fabricate an overage figure. Throws UnknownPlanError for non-paid plans
- * and propagates IntegrationUnavailableError from the price source (-> 503) when
- * no live Pi/USD rate is available; it never invents a price.
+ * never fabricate an overage figure. Throws UnknownPlanError for non-paid plans.
+ * When the live Pi/USD feed is down it prices from the same flagged display
+ * fallback as GET /api/billing/pricing so preview checkout can still open.
  */
 export async function createQuote({ userId, plan, env }: CreateQuoteInput) {
   if (!isPaidPlanKey(plan)) {
@@ -44,7 +44,7 @@ export async function createQuote({ userId, plan, env }: CreateQuoteInput) {
   const overageCents = 0; // Phase 4 metering not built — never fabricated.
   const dollarCents = def.usdCents + overageCents;
 
-  const { piUsd, observedAt, source } = await getPiUsdPrice();
+  const { piUsd, observedAt, source } = await getDisplayPiUsdPrice();
   const quotedPiAmount = computePiOwed({
     usdCents: dollarCents,
     piUsd,

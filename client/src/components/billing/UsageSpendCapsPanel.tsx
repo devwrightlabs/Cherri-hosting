@@ -4,6 +4,7 @@ import Badge from '../ui/Badge';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 import Skeleton from '../ui/Skeleton';
+import PaymentConfirmSheet from './PaymentConfirmSheet';
 import { useToast } from '../ui/Toast';
 import {
   billingApi,
@@ -78,6 +79,7 @@ export default function UsageSpendCapsPanel({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [payingKey, setPayingKey] = useState<string | null>(null);
+  const [pendingPack, setPendingPack] = useState<CreditPack | null>(null);
 
   const [hardCapEnabled, setHardCapEnabled] = useState(true);
   const [action, setAction] = useState<'THROTTLE' | 'PAUSE'>('PAUSE');
@@ -320,7 +322,12 @@ export default function UsageSpendCapsPanel({
             </Button>
           </div>
         </div>
-        <Button className="w-full justify-center mt-4" isLoading={saving} onClick={() => void saveCap()}>
+        <Button
+          variant="secondary"
+          className="w-full justify-center mt-4"
+          isLoading={saving}
+          onClick={() => void saveCap()}
+        >
           Save spend cap
         </Button>
       </Card>
@@ -339,9 +346,10 @@ export default function UsageSpendCapsPanel({
             <li>Storage credit: {bytesLabel(featured.grants.storageBytes)}</li>
           </ul>
           <Button
+            variant="secondary"
             className="w-full justify-center"
             isLoading={payingKey === featured.key}
-            onClick={() => void buyPack(featured)}
+            onClick={() => setPendingPack(featured)}
           >
             Add {featured.pricePi} Pi credits
           </Button>
@@ -363,13 +371,32 @@ export default function UsageSpendCapsPanel({
                   variant="secondary"
                   className="w-full justify-center"
                   isLoading={payingKey === pack.key}
-                  onClick={() => void buyPack(pack)}
+                  onClick={() => setPendingPack(pack)}
                 >
                   Add {pack.pricePi} Pi credits
                 </Button>
               </Card>
             ))}
         </div>
+      )}
+
+      {pendingPack && (
+        <PaymentConfirmSheet
+          details={{
+            planName: pendingPack.label,
+            periodLabel: 'Credit top-up',
+            planPi: pendingPack.pricePi,
+            feePi: 0,
+            totalPi: pendingPack.pricePi,
+          }}
+          busy={payingKey === pendingPack.key}
+          onCancel={() => setPendingPack(null)}
+          onConfirm={() => {
+            const pack = pendingPack;
+            setPendingPack(null);
+            void buyPack(pack);
+          }}
+        />
       )}
     </div>
   );
