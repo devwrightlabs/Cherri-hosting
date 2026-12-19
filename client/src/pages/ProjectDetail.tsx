@@ -7,6 +7,7 @@ import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import Skeleton from '../components/ui/Skeleton';
 import ErrorState from '../components/ui/ErrorState';
+import PiPortalSetupPanel from '../components/project/PiPortalSetupPanel';
 import PiStudioImportPanel from '../components/pi/PiStudioImportPanel';
 import PiReadinessScorecard from '../components/pi/PiReadinessScorecard';
 import PiPaymentProxyPanel from '../components/pi/PiPaymentProxyPanel';
@@ -387,6 +388,8 @@ export default function ProjectDetail() {
           </div>
         </Card>
       )}
+
+      <PiPortalSetupPanel projectId={project.id} />
 
       {activeDeployment && (
         <DeploymentLogsPanel
