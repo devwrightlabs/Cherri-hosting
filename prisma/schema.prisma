@@ -59,15 +59,75 @@ model Project {
   updatedAt    DateTime     @updatedAt
   userId       String
   user         User         @relation(fields: [userId], references: [id])
-  deployments  Deployment[]
+  deployments  Deployment[] @relation("ProjectDeployments")
   versions     DeploymentVersion[]
+  /// Currently live deployment for this project. Null until the first
+  /// successful publish. Rollback and new publishes update this pointer
+  /// atomically so the live site is never inferred from "newest ACTIVE row".
+  activeDeploymentId String?     @unique
+  activeDeployment   Deployment? @relation("ProjectActiveDeployment", fields: [activeDeploymentId], references: [id], onDelete: SetNull)
   backendService BackendService?
+  envVars      ProjectEnvVar[]
+  envVarReveals ProjectEnvVarReveal[]
+  domainCheck  ProjectDomainCheck?
   tenantDatabase TenantDatabase?
   hostedSubdomain HostedSubdomain?
   domainRoutes DomainRoute[]
 
   @@index([userId])
   @@index([lifecycleStatus])
+}
+
+/// Per-project environment variable. Values are stored only as AES-256-GCM
+/// ciphertext (`encryptedValue` + `iv` + `authTag`). Plaintext is never written
+/// to this table, never returned by list endpoints when `isSecret` is true, and
+/// never logged.
+model ProjectEnvVar {
+  id             String   @id @default(uuid())
+  projectId      String
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// POSIX-style name: starts with A-Z or underscore, then A-Z, 0-9, underscore.
+  key            String
+  encryptedValue String
+  iv             String
+  authTag        String
+  isSecret       Boolean  @default(true)
+  /// production | preview | all
+  scope          String   @default("all")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([projectId, key, scope])
+  @@index([projectId])
+}
+
+/// Append-only audit of secret reveals. Records who revealed which variable
+/// and when — never the secret value itself.
+model ProjectEnvVarReveal {
+  id        String   @id @default(uuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  envVarId  String
+  userId    String
+  createdAt DateTime @default(now())
+
+  @@index([projectId, createdAt])
+  @@index([envVarId, createdAt])
+}
+
+/// Last DNS / TLS status check for a project's hostname. Payload is the
+/// structured checker result (required records, observed records, troubleshooting)
+/// and never includes secrets.
+model ProjectDomainCheck {
+  id         String   @id @default(uuid())
+  projectId  String   @unique
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  hostname   String
+  /// verified | pending | misconfigured
+  status     String
+  payload    String
+  checkedAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 }
 
 model Deployment {
@@ -116,11 +176,28 @@ model Deployment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   projectId String
-  project   Project  @relation(fields: [projectId], references: [id])
+  project   Project  @relation("ProjectDeployments", fields: [projectId], references: [id])
+  activeForProject Project? @relation("ProjectActiveDeployment")
 
-  watchdogChecks   WatchdogCheck[]
+  /// Alias of versionNumber kept for log/history queries. Always stored in lockstep.
+  version       Int      @default(1)
+  /// Short source note shown in history (folder upload, GitHub import, rollback).
+  sourceNote    String?
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  durationMs    Int?
+  /// Rollback audit: the deployment that was live immediately before this
+  /// version was restored. Null when this row was never the target of a rollback.
+  rolledBackFromId String?
+  rolledBackBy     String?
+  rolledBackAt     DateTime?
+
+  watchdogChecks    WatchdogCheck[]
   watchdogIncidents WatchdogIncident[]
+  timelineSteps     DeploymentTimelineStep[]
+  logLines          DeploymentLogLine[]
 
+  @@unique([projectId, version])
   @@index([projectId])
   @@index([projectId, versionNumber])
 }
@@ -154,6 +231,43 @@ model TenantDatabase {
   status       String   @default("STUBBED")
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+}
+
+/// One structured step on a deployment's build/publish timeline.
+model DeploymentTimelineStep {
+  id           String     @id @default(uuid())
+  deploymentId String
+  deployment   Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  /// queued | validating | building | uploading | publishing | live | failed
+  step         String
+  /// pending | running | succeeded | failed | skipped
+  status       String     @default("pending")
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  durationMs   Int?
+  detail       String?
+  sortOrder    Int
+  createdAt    DateTime   @default(now())
+
+  @@unique([deploymentId, step])
+  @@index([deploymentId, sortOrder])
+}
+
+/// One persisted log line for a deployment. `seq` is the polling cursor.
+model DeploymentLogLine {
+  id           String     @id @default(uuid())
+  deploymentId String
+  deployment   Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  seq          Int
+  /// info | warn | error
+  level        String     @default("info")
+  message      String
+  step         String?
+  createdAt    DateTime   @default(now())
+
+  @@unique([deploymentId, seq])
+  @@index([deploymentId, seq])
+  @@index([deploymentId, level])
 }
 
 /// A project's server-side backend (a service + Postgres database) provisioned

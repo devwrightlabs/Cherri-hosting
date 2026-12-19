@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Card from '../ui/Card';
 import Button from '../ui/Button';
 import { domainsApi, DomainBinding, DnslinkStatus, extractApiError, ProjectRouting } from '../../lib/api';
+
 import { Project } from '../../types';
 import { useToast } from '../ui/Toast';
 
