@@ -14,6 +14,10 @@ import { Cloud, Database } from 'lucide-react';
 import { useToast } from '../components/ui/Toast';
 import { projectsApi, deploymentsApi, statusApi } from '../lib/api';
 import { Project, Deployment } from '../types';
+import EnvVarsPanel from '../components/project/EnvVarsPanel';
+import DomainsDnsPanel from '../components/project/DomainsDnsPanel';
+
+type ProjectTab = 'overview' | 'env' | 'dns';
 
 /** Trigger a browser download for a Blob payload. */
 function downloadBlob(blob: Blob, filename: string): void {
@@ -44,6 +48,7 @@ export default function ProjectDetail() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [tab, setTab] = useState<ProjectTab>('overview');
 
   useEffect(() => {
     if (!id) return;
@@ -224,6 +229,44 @@ export default function ProjectDetail() {
         </div>
       </div>
 
+      <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Project sections">
+        {(
+          [
+            ['overview', 'Overview'],
+            ['env', 'Environment'],
+            ['dns', 'Domains & DNS'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`min-h-[44px] px-4 rounded-xl text-sm whitespace-nowrap border ${
+              tab === id
+                ? 'border-gold bg-gold/15 text-ink'
+                : 'border-hairline bg-surface-900 text-ink-mut'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'env' && <EnvVarsPanel projectId={project.id} />}
+      {tab === 'dns' && (
+        <DomainsDnsPanel
+          projectId={project.id}
+          customDomain={project.customDomain}
+          onDomainSaved={(domain) =>
+            setProject((prev) => (prev ? { ...prev, customDomain: domain || undefined } : prev))
+          }
+        />
+      )}
+
+      {tab === 'overview' && (
+        <>
       {/* Live deployment */}
       {activeDeployment && (
         <Card className="border-gold/30 shadow-gold-sm animate-fade-in">
@@ -448,6 +491,8 @@ export default function ProjectDetail() {
           )}
         </Card>
       </div>
+        </>
+      )}
     </AppShell>
   );
 }
