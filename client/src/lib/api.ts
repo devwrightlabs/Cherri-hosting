@@ -512,6 +512,36 @@ export const notificationsApi = {
  * Extract a human-readable error message from an Axios error response.
  * Falls back to `fallback` when the response has no structured error field.
  */
+export interface FullstackFileManifestEntry {
+  path: string;
+  bytes: number;
+}
+
+export interface FullstackTemplateCard {
+  slug: string;
+  name: string;
+  summary: string;
+  tables: string[];
+  badges: string[];
+  schemaPreview: string;
+  files: FullstackFileManifestEntry[];
+}
+
+export const fullstackTemplatesApi = {
+  list: () => apiClient.get<{ templates: FullstackTemplateCard[] }>('/templates/fullstack'),
+  preview: (slug: string) =>
+    apiClient.get<string>(`/templates/fullstack/${slug}/preview`, {
+      responseType: 'text',
+      headers: { Accept: 'text/html' },
+      transformResponse: [(data) => data],
+    }),
+  scaffold: (slug: string, data: { name?: string }) =>
+    apiClient.post<{
+      project: { id: string; name: string };
+      stage: { stageId: string; previewPath: string };
+    }>(`/templates/fullstack/${slug}/scaffold`, data),
+};
+
 export function extractApiError(err: unknown, fallback: string): string {
   if (err && typeof err === 'object' && 'response' in err) {
     const data = (err as { response?: { data?: unknown } }).response?.data;

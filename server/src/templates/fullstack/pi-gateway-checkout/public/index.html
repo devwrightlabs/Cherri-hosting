@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Pi Gateway Checkout</title>
+    <script src="https://sdk.minepi.com/pi-sdk.js"></script>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    
+    <main class="app">
+      <div class="top">
+        <div>
+          <div class="brand">Pi Gateway Checkout</div>
+          <div class="muted" id="who">Merchant checkout for Pi payments</div>
+        </div>
+        <button class="btn" id="signin">Sign in with Pi</button>
+      </div>
+      <p id="status" class="muted"></p>
+      <section class="card">
+        <h1>Pay merchant</h1>
+        <p class="muted">Create a checkout session, then complete payment in Pi Browser.</p>
+        <label class="muted">Amount (π)</label>
+        <input id="amount" type="number" min="0.01" step="0.01" value="1.25" />
+        <label class="muted">Description</label>
+        <input id="desc" value="Order #1042" />
+        <button class="btn" id="start" style="width:100%;margin-top:12px">Start checkout</button>
+        <button class="btn secondary" id="pay" style="width:100%;margin-top:8px">Pay with Pi</button>
+      </section>
+      <section class="card" style="margin-top:12px">
+        <h2>Order status</h2>
+        <pre id="order" class="muted">No checkout yet.</pre>
+      </section>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
