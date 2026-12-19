@@ -1,5 +1,7 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect } from 'react';
 import { usePiAuth } from '../hooks/usePiAuth';
+import { consumeAuthRedirect } from '../lib/authRedirect';
 import LogoMark from '../components/ui/LogoMark';
 import Button from '../components/ui/Button';
 import { TIER2_PRICE_PI } from '../lib/constants';
@@ -64,6 +66,14 @@ const tiers = [
 
 export default function Landing() {
   const { isAuthenticated, isLoading, error, signIn } = usePiAuth();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const next = consumeAuthRedirect(searchParams.get('redirect'));
+    if (next && next !== '/') navigate(next, { replace: true });
+  }, [isAuthenticated, navigate, searchParams]);
 
   return (
     <div className="min-h-[100dvh] bg-dark-gradient overflow-x-hidden">

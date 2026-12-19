@@ -91,9 +91,9 @@ from an unattended agent):
 4. Leave the worker off the public internet. The API reaches it on the private
    network. `/health` is the only unauthenticated route.
 
-The image installs git, a C toolchain, pnpm, and yarn so typical frontend
-builds can run. Bun is not installed; a Bun project fails honestly at
-"could not start bun" rather than running on the API.
+The image installs git, a C toolchain, pnpm, yarn, and a pinned Bun so
+typical frontend builds can run, including projects with `bun.lock` /
+`bun.lockb`. `bun` is on `PATH` for the non-root build user.
 
 ## What is and is not isolated
 

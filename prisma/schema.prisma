@@ -941,6 +941,9 @@ model ProjectBackup {
   sizeBytes    BigInt      @default(0)
   checksum     String?
   storageKey   String?
+  /// JSON snapshot payload. Used when R2 is not configured so Railway
+  /// redeploys with hasVolume:false cannot wipe backups.
+  payload      String?
   /// PENDING | STORED | FAILED | RESTORING | RESTORED
   status       String      @default("PENDING")
   failureReason String?

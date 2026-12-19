@@ -5,6 +5,7 @@
  */
 
 import AdmZip from 'adm-zip';
+import zlib from 'zlib';
 import { DeployFile, getMimeType, shouldIgnoreFile } from '../utils/deployFiles';
 import { DEFAULT_MAX_SOURCE_BYTES } from './buildWorkerConfig';
 
@@ -24,6 +25,41 @@ function safeRelativePath(raw: string): string | null {
   }
   if (shouldIgnoreFile(rel)) return null;
   return rel;
+}
+
+function inflateEntryBounded(
+  entry: { header: { method?: number; size?: number }; getCompressedData: () => Buffer },
+  remaining: number,
+): Buffer {
+  const declared = Number(entry.header.size ?? 0);
+  if (!Number.isFinite(declared) || declared < 0 || declared > remaining) {
+    throw new ArchiveRejectedError('Uncompressed archive exceeds the build worker size limit.');
+  }
+
+  const compressed = entry.getCompressedData();
+  const method = entry.header.method ?? 8;
+  let data: Buffer;
+  try {
+    if (method === 0) {
+      data = compressed;
+    } else if (method === 8) {
+      data = zlib.inflateRawSync(compressed, { maxOutputLength: remaining });
+    } else {
+      throw new ArchiveRejectedError('Archive uses an unsupported compression method.');
+    }
+  } catch (err) {
+    if (err instanceof ArchiveRejectedError) throw err;
+    const code = err && typeof err === 'object' && 'code' in err ? String((err as { code?: string }).code) : '';
+    if (code === 'ERR_BUFFER_TOO_LARGE') {
+      throw new ArchiveRejectedError('Uncompressed archive exceeds the build worker size limit.');
+    }
+    throw new ArchiveRejectedError('Build payload is not a readable zip archive.');
+  }
+
+  if (data.length > remaining) {
+    throw new ArchiveRejectedError('Uncompressed archive exceeds the build worker size limit.');
+  }
+  return data;
 }
 
 /** Pack upload files for the worker. Secret files and unsafe paths are omitted. */
@@ -51,11 +87,12 @@ export function unzipArchive(buffer: Buffer, maxBytes: number = DEFAULT_MAX_SOUR
     if (entry.isDirectory) continue;
     const rel = safeRelativePath(entry.entryName);
     if (!rel) continue;
-    const data = entry.getData();
-    total += data.length;
     if (out.length + 1 > MAX_ARCHIVE_FILES) {
       throw new ArchiveRejectedError(`Archive has more than ${MAX_ARCHIVE_FILES} files.`);
     }
+    const remaining = maxBytes - total;
+    const data = inflateEntryBounded(entry, remaining);
+    total += data.length;
     if (total > maxBytes) {
       throw new ArchiveRejectedError('Uncompressed archive exceeds the build worker size limit.');
     }
