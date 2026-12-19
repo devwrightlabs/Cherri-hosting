@@ -8,6 +8,9 @@ import Button from '../components/ui/Button';
 import Skeleton from '../components/ui/Skeleton';
 import ErrorState from '../components/ui/ErrorState';
 import PiPortalSetupPanel from '../components/project/PiPortalSetupPanel';
+import PiStudioImportPanel from '../components/pi/PiStudioImportPanel';
+import PiReadinessScorecard from '../components/pi/PiReadinessScorecard';
+import PiPaymentProxyPanel from '../components/pi/PiPaymentProxyPanel';
 import DeploymentHistory from '../components/deploy/DeploymentHistory';
 import DeploymentLogsPanel from '../components/deploy/DeploymentLogsPanel';
 import { Cloud, Database } from 'lucide-react';
@@ -296,6 +299,17 @@ export default function ProjectDetail() {
 
       {tab === 'overview' && (
         <>
+      <PiStudioImportPanel
+        projectId={project.id}
+        onDeployed={() => {
+          deploymentsApi.listByProject(project.id).then((deplRes) => {
+            setDeployments((deplRes.data as { deployments: Deployment[] }).deployments);
+          }).catch(() => undefined);
+        }}
+      />
+      <PiReadinessScorecard projectId={project.id} />
+      <PiPaymentProxyPanel projectId={project.id} enabled={project.piProxyEnabled} />
+
       {/* Live deployment */}
       {activeDeployment && (
         <Card className="border-gold/30 shadow-gold-sm animate-fade-in">

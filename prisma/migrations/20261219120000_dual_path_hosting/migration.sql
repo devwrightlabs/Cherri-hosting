@@ -1,7 +1,7 @@
 -- Dual-path hosting: per-project Pi validation keys + partner provider sites.
 
-ALTER TABLE "Project" ADD COLUMN "piValidationKey" TEXT;
-ALTER TABLE "Project" ADD COLUMN "piValidationKeyUpdatedAt" TIMESTAMP(3);
+ALTER TABLE "Project" ADD COLUMN IF NOT EXISTS "piValidationKey" TEXT;
+ALTER TABLE "Project" ADD COLUMN IF NOT EXISTS "piValidationKeyUpdatedAt" TIMESTAMP(3);
 
 CREATE TABLE "ProviderSite" (
     "id" TEXT NOT NULL,
