@@ -56,9 +56,44 @@ model Project {
   user         User         @relation(fields: [userId], references: [id])
   deployments  Deployment[]
   backendService BackendService?
+  customHostnames CustomHostname[]
 
   @@index([userId])
   @@index([lifecycleStatus])
+}
+
+/// A customer-owned hostname attached to a project via Cloudflare for SaaS.
+/// Cherri provisions the hostname + DV certificate; the owner adds the CNAME
+/// and ownership TXT records at their DNS host. Status fields are copied from
+/// Cloudflare on provision/refresh — we never mark HTTPS active without a real
+/// `ssl.status === "active"` from the provider.
+model CustomHostname {
+  id                   String    @id @default(uuid())
+  projectId            String
+  project              Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// Normalized lowercase hostname (e.g. app.example.com). Unique across projects.
+  hostname             String    @unique
+  /// Cloudflare custom hostname id. Operator-side; never required by the UI.
+  cloudflareHostnameId String?
+  /// Hostname activation status from Cloudflare: pending | pending_validation |
+  /// active | moved | deleted | blocked.
+  status               String    @default("pending")
+  /// Certificate status from Cloudflare: pending_validation | pending_issuance |
+  /// pending_deployment | active | …
+  sslStatus            String?
+  /// Ownership TXT record name (`_cf-custom-hostname.<hostname>`).
+  verificationTxtName  String?
+  /// Ownership TXT record value returned by Cloudflare.
+  verificationTxtValue String?
+  /// CNAME target the owner must point this hostname at.
+  cnameTarget          String?
+  /// JSON array of Cloudflare verification / SSL validation error strings.
+  validationErrors     String?
+  lastSyncedAt         DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([projectId])
 }
 
 model Deployment {

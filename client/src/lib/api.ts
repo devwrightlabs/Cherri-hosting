@@ -92,7 +92,61 @@ export const projectsApi = {
       responseType: 'blob',
       timeout: 60000,
     }),
+  listCustomHostnames: (id: string) =>
+    apiClient.get<CustomHostnameListResponse>(`/projects/${id}/custom-hostnames`),
+  addCustomHostname: (id: string, hostname: string) =>
+    apiClient.post<{ hostname: CustomHostname }>(`/projects/${id}/custom-hostnames`, { hostname }),
+  refreshCustomHostname: (id: string, hostnameId: string) =>
+    apiClient.post<{ hostname: CustomHostname }>(
+      `/projects/${id}/custom-hostnames/${hostnameId}/refresh`,
+    ),
+  removeCustomHostname: (id: string, hostnameId: string) =>
+    apiClient.delete(`/projects/${id}/custom-hostnames/${hostnameId}`),
 };
+
+export interface DnsRecordInstruction {
+  type: 'CNAME' | 'TXT';
+  name: string;
+  value: string;
+  purpose: string;
+}
+
+export interface HostnameStepState {
+  key: 'cname' | 'txt' | 'tls';
+  label: string;
+  state: 'pending' | 'complete' | 'error';
+  detail: string;
+}
+
+export interface CustomHostname {
+  id: string;
+  hostname: string;
+  status: string;
+  sslStatus: string | null;
+  verificationTxtName: string | null;
+  verificationTxtValue: string | null;
+  cnameTarget: string | null;
+  validationErrors: string[];
+  lastSyncedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  httpsActive: boolean;
+  dnsRecords: DnsRecordInstruction[];
+  steps: HostnameStepState[];
+  troubleshooting: string[];
+}
+
+export interface CustomHostnameListResponse {
+  configured: boolean;
+  configuration: {
+    configured: boolean;
+    missing: string[];
+    fallbackOrigin: string | null;
+    sslMethod: 'txt' | 'http';
+    message: string | null;
+  };
+  hostnames: CustomHostname[];
+}
 
 // Deployments
 export interface DomainTarget {

@@ -27,6 +27,7 @@ import { deleteProject as railwayDeleteProject, deleteService } from './railway'
 import { resolveSnapshotStore } from './snapshotStore';
 import { isPinataConfigured } from '../utils/integrations';
 import { isCapabilityEnabled } from './goLiveService';
+import { teardownProjectCustomHostnames } from './domains/customHostnameService';
 
 export class DeletionError extends Error {
   readonly status: number;
@@ -171,6 +172,10 @@ export async function deleteProjectFully(
     }
   }
 
+  // 2b) Remove Cloudflare for SaaS custom hostnames attached to this project.
+  const hostnameFailures = await teardownProjectCustomHostnames(projectId);
+  failures.push(...hostnameFailures);
+
   // 3) Purge app-owned PRIVATE encrypted artifacts (backups + snapshots).
   const artifactRefs = [
     ...(svc?.backups ?? []),
@@ -215,9 +220,10 @@ export async function deleteProjectFully(
 
   // Everything confirmed gone → hard-delete the rows. Deployments have no cascade
   // so they go first; deleting the Project cascades BackendService -> backups,
-  // snapshots, and usage samples.
+  // snapshots, and usage samples, plus CustomHostname rows.
   await prisma.$transaction(async (tx) => {
     await tx.deployment.deleteMany({ where: { projectId } });
+    await tx.customHostname.deleteMany({ where: { projectId } });
     await tx.project.delete({ where: { id: projectId } });
   });
   logger.info('Project fully deleted', { projectId });
