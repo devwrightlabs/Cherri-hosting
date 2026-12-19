@@ -32,7 +32,7 @@ export default function EmptyState({
       )}
       <h3 className="font-display font-bold text-ink text-xl tracking-tight">{title}</h3>
       <p className="text-ink-mut text-sm mt-2 max-w-[260px] leading-relaxed">{description}</p>
-      {action && <div className="mt-7 w-full max-w-[200px] mx-auto">{action}</div>}
+      {action && <div className="mt-7 w-full max-w-[260px] mx-auto">{action}</div>}
     </div>
   );
 }

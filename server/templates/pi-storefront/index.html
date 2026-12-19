@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Harbor Goods — Pi Storefront</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#top">Harbor Goods</a>
+    <nav>
+      <a href="#catalog">Catalog</a>
+      <a href="#checkout">Checkout</a>
+    </nav>
+    <button class="cart-btn" id="cartToggle" type="button" aria-expanded="false">
+      Cart <span id="cartCount">0</span>
+    </button>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <p class="eyebrow">Ships from Lisbon · Pay in Pi</p>
+      <h1>Everyday goods, priced for Pi checkout.</h1>
+      <p class="lede">A mobile storefront with a real product grid, a working cart, and a checkout panel ready for Pi Browser.</p>
+      <a class="btn" href="#catalog">Browse the catalog</a>
+    </section>
+
+    <section id="catalog" class="catalog">
+      <div class="section-head">
+        <h2>Catalog</h2>
+        <p>Four staples. Tap Add to put them in the cart.</p>
+      </div>
+      <div class="grid" id="productGrid"></div>
+    </section>
+
+    <section id="checkout" class="checkout">
+      <h2>Pi checkout</h2>
+      <p>Review the cart, then confirm payment in Pi Browser. This layout is ready to wire to the Pi Payments SDK.</p>
+      <div class="checkout-card">
+        <ul id="checkoutList" class="checkout-list"></ul>
+        <div class="checkout-total">
+          <span>Total</span>
+          <strong id="checkoutTotal">0.00 π</strong>
+        </div>
+        <button class="btn btn-pi" id="payBtn" type="button">Pay with Pi</button>
+        <p class="hint" id="payHint">Add an item to start checkout.</p>
+      </div>
+    </section>
+  </main>
+
+  <aside class="drawer" id="cartDrawer" hidden>
+    <div class="drawer-head">
+      <h2>Your cart</h2>
+      <button type="button" id="cartClose" aria-label="Close cart">Close</button>
+    </div>
+    <ul id="cartList"></ul>
+    <a class="btn" href="#checkout" id="cartCheckout">Go to checkout</a>
+  </aside>
+
+  <footer>
+    <p>Harbor Goods starter · Edit products in <code>app.js</code></p>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>

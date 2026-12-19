@@ -192,6 +192,23 @@ export default function Dashboard() {
       )}
 
       <section>
+        <Link to="/templates" className="block">
+          <Card className="hover:border-cherry-500/40 transition-colors">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-ink font-display leading-tight">Templates</h2>
+                <p className="text-ink-mut text-sm mt-0.5">
+                  Preview a starter site and deploy it to Cloudflare Edge.
+                </p>
+              </div>
+              <span className="text-cherry-400 text-sm font-semibold">Open</span>
+            </div>
+          </Card>
+        </Link>
+      </section>
+
+      {/* Quick deploy — the hero / primary action */}
+      <section>
         <Card className="border-cherry-500/25 shadow-gold-sm">
           <div className="flex items-start gap-3 mb-5">
             <span className="shrink-0 flex items-center justify-center w-11 h-11 rounded-2xl bg-cherry-gradient text-surface-950 shadow-gold-sm">
@@ -242,11 +259,16 @@ export default function Dashboard() {
           <EmptyState
             icon={<FolderKanban size={26} aria-hidden="true" />}
             title="No projects yet"
-            description="Create a project, then drop your files into the deploy zone above to go live."
+            description="Start from a starter template, or create a project and drop your files into the deploy zone."
             action={
-              <Link to="/projects" className="block w-full">
-                <Button className="w-full justify-center">Create project</Button>
-              </Link>
+              <div className="w-full space-y-2">
+                <Link to="/templates" className="block w-full">
+                  <Button className="w-full justify-center">Browse templates</Button>
+                </Link>
+                <Link to="/projects" className="block w-full">
+                  <Button variant="secondary" className="w-full justify-center">Create project</Button>
+                </Link>
+              </div>
             }
           />
         ) : (
