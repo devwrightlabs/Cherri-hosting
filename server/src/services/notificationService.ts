@@ -4,9 +4,8 @@
  * Pi-only app: no email delivery channel exists or is planned. This store is
  * the single source of truth and the client reads notifications from here only.
  *
- * CAP_WARNING_80 / CAP_REACHED_100 are part of the type union but are NEVER
- * emitted until Phase 4 metering produces real usage-vs-cap data — we never
- * fabricate a cap-breach alert.
+ * CAP_WARNING_80 / CAP_REACHED_100 are emitted from real per-project usage
+ * against the owner's hard spend cap — never from guessed or missing data.
  */
 import { Prisma } from '@prisma/client';
 import { prisma } from '../utils/prismaClient';
