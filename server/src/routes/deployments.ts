@@ -1992,6 +1992,19 @@ deploymentsRouter.post(
         return;
       }
 
+      const { checkProjectSpendCap } = await import('../services/billing/usageMetering');
+      const capCheck = await checkProjectSpendCap(project.id);
+      if (!capCheck.allowed) {
+        releaseStage(stage.id);
+        res.status(402).json({
+          error:
+            capCheck.reason ??
+            'This project reached its hard spend cap. Add credits or raise the cap to continue.',
+          kind: 'spend_cap',
+        });
+        return;
+      }
+
       // ── Attestation gate (pre-deployment-create) ──────────────────────────
       // Accept attestation payload from the pin request body. When the client
       // sends { attestation: { agreed: true, termsVersion: '1.0.0' } } we stamp

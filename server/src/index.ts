@@ -8,6 +8,7 @@ import { rateLimit } from 'express-rate-limit';
 import { requestIdMiddleware } from './middleware/requestId';
 import { centralErrorHandler } from './middleware/errorHandler';
 import { authRouter } from './routes/auth';
+import { fullstackTemplatesRouter } from './routes/fullstackTemplates';
 import { projectsRouter } from './routes/projects';
 import { templatesRouter } from './routes/templates';
 import { projectEnvRouter } from './routes/projectEnv';
@@ -25,9 +26,12 @@ import { supportRouter } from './routes/support';
 import { operatorCostControlRouter } from './routes/operatorCostControl';
 import { operatorGoLiveRouter } from './routes/operatorGoLive';
 import domainsRouter from './routes/domains';
+import { piPortalRouter } from './routes/piPortal';
+import { hostingTiersRouter } from './routes/hostingTiers';
+import { hostedSitesRouter } from './routes/hostedSites';
+import { providerV1Router } from './routes/providerV1';
 import { logger } from './utils/logger';
 import { integrationStatus, isRailwayConfigured, isCloudflareConfigured } from './utils/integrations';
-import { hostedSitesRouter } from './routes/hostedSites';
 import { piSecurityHeaders } from './middleware/securityHeaders';
 import { startBillingScheduler } from './services/billingScheduler';
 import { startBillingLifecycleReconciler } from './services/billingLifecycleReconciler';
@@ -176,6 +180,10 @@ app.use(
   }),
 );
 app.use(piSecurityHeaders);
+
+// Hosted project responses (and any later handler) must never emit X-Frame-Options.
+// Pi Browser / PiNet embed apps in a WebView; framing is controlled with CSP
+// frame-ancestors on /hosted/* instead.
 app.use((_req, res, next) => {
   res.removeHeader('X-Frame-Options');
   next();
@@ -319,11 +327,15 @@ app.get('/api/status', (_req, res) => {
 
 // Routes
 app.use('/api/auth', authRouter);
+app.use('/api/templates', fullstackTemplatesRouter);
 app.use('/api/projects', projectsRouter);
+app.use('/api/projects', piPortalRouter);
 app.use('/api/projects', piStudioRouter);
 app.use('/api/templates', templatesRouter);
 app.use('/api/projects', projectEnvRouter);
 app.use('/api/projects', projectDomainsRouter);
+app.use('/api/hosting', hostingTiersRouter);
+app.use('/api/v1/provider', providerV1Router);
 app.use('/api/proxy/pi', piPaymentProxyRouter);
 app.use('/api/pi-usage', piUsageRouter);
 app.use('/api/deployments', deploymentsRouter);

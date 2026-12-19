@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Pi Community Hub</title>
+    <script src="https://sdk.minepi.com/pi-sdk.js"></script>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    
+    <main class="app">
+      <div class="top">
+        <div>
+          <div class="brand">Pi Community Hub</div>
+          <div class="muted" id="who">Verified @username after Pi sign-in</div>
+        </div>
+        <button class="btn" id="signin">Sign in with Pi</button>
+      </div>
+      <p id="status" class="muted"></p>
+      <section class="card">
+        <h2>New post</h2>
+        <textarea id="post-body" rows="3" placeholder="Share an update"></textarea>
+        <button class="btn" id="publish" style="width:100%;margin-top:12px">Publish post</button>
+      </section>
+      <section class="grid" id="feed" style="margin-top:12px"></section>
+      <section class="card" style="margin-top:16px">
+        <h2>Tip jar</h2>
+        <input id="tip-user" placeholder="@username" />
+        <button class="btn secondary" id="tip" style="width:100%;margin-top:12px">Send 0.5 π tip</button>
+      </section>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
