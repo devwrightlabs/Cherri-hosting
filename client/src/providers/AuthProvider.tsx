@@ -34,6 +34,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(
     () => localStorage.getItem('pi_access_token'),
   );
+  // Start in the loading state when a stored token exists so ProtectedRoute
+  // waits for /auth/me instead of treating the first paint as signed-out.
   const [isLoading, setIsLoading] = useState(
     () => Boolean(localStorage.getItem('pi_access_token')),
   );
