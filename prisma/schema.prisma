@@ -33,6 +33,7 @@ model User {
   invoices      Invoice[]
   notifications Notification[]
   supportTickets SupportTicket[]
+  creditTopUpIntents CreditTopUpIntent[]
 }
 
 model Project {
@@ -88,6 +89,9 @@ model Project {
   activeDeployment   Deployment? @relation("ProjectActiveDeployment", fields: [activeDeploymentId], references: [id], onDelete: SetNull)
   backendService BackendService?
   scanReports  PreDeployScanReport[]
+  usageLedgers ProjectUsageLedger[]
+  spendCap     ProjectSpendCap?
+  creditTopUpIntents CreditTopUpIntent[]
   envVars      ProjectEnvVar[]
   envVarReveals ProjectEnvVarReveal[]
   domainCheck  ProjectDomainCheck?
@@ -810,6 +814,71 @@ model SupportTicketMessage {
   createdAt    DateTime      @default(now())
 
   @@index([ticketId, createdAt])
+}
+
+/// Per-project, period-bucketed usage ledger. All quantities are integers:
+/// bytes, request counts, and estimated cost in micro-USD. Never store money
+/// or credits as floating point.
+model ProjectUsageLedger {
+  id                    String   @id @default(uuid())
+  projectId             String
+  project               Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  periodStart           DateTime
+  periodEnd             DateTime
+  bandwidthBytes        BigInt   @default(0)
+  computeRequests       BigInt   @default(0)
+  /// Current storage gauge in bytes (latest observed value, not a sum).
+  storageBytes          BigInt   @default(0)
+  estimatedCostMicroUsd BigInt   @default(0)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@unique([projectId, periodStart])
+  @@index([projectId, periodStart])
+}
+
+/// Per-project hard spend cap. creditBalancePi is stored in integer micro-Pi
+/// (1 Pi = 1_000_000 microPi) so credit math never uses floating point.
+model ProjectSpendCap {
+  projectId          String    @id
+  project            Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  hardCapEnabled     Boolean   @default(true)
+  maxBandwidthBytes  BigInt?
+  maxComputeRequests BigInt?
+  maxStorageBytes    BigInt?
+  /// Remaining prepaid credits in integer micro-Pi.
+  creditBalancePi    BigInt    @default(0)
+  /// THROTTLE | PAUSE | TOP_UP_REQUIRED
+  capReachedAction   String    @default("PAUSE")
+  capReachedAt       DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+/// Server-created Pi payment intent for a catalog credit pack. Price and
+/// credit amounts are copied from the catalog — never from the client.
+model CreditTopUpIntent {
+  id               String   @id @default(uuid())
+  projectId        String
+  project          Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId           String
+  user             User     @relation(fields: [userId], references: [id])
+  packKey          String
+  priceMicroPi     BigInt
+  creditsMicroPi   BigInt
+  /// PENDING | PAID | EXPIRED | CANCELLED
+  status           String   @default("PENDING")
+  paymentId        String?  @unique
+  txid             String?  @unique
+  idempotencyKey   String?
+  env              String   @default("testnet")
+  expiresAt        DateTime
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([userId, idempotencyKey])
+  @@index([projectId, status])
+  @@index([userId, createdAt])
 }
 
 /// Watchdog: a single HTTP probe result for an ACTIVE deployment.

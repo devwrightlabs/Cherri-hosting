@@ -9,8 +9,10 @@ import EmptyState from '../components/ui/EmptyState';
 import Skeleton from '../components/ui/Skeleton';
 import ErrorState from '../components/ui/ErrorState';
 import { useToast } from '../components/ui/Toast';
-import { invoicesApi, extractApiError, Invoice } from '../lib/api';
+import { invoicesApi, extractApiError, Invoice, projectsApi } from '../lib/api';
 import { invoiceStatusLabel } from '../lib/statusLabels';
+import UsageSpendCapsPanel from '../components/billing/UsageSpendCapsPanel';
+import { Project } from '../types';
 
 function formatCents(n: number) {
   return `$${(n / 100).toFixed(2)}`;
@@ -111,16 +113,23 @@ function InvoiceSheet({
 export default function Billing() {
   const { error: toastError } = useToast();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState<string>('');
+  const [tab, setTab] = useState<'usage' | 'invoices'>('usage');
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [selected, setSelected] = useState<Invoice | null>(null);
 
-  const loadInvoices = () => {
+  const loadBilling = () => {
     setIsLoading(true);
     setLoadError('');
-    invoicesApi
-      .list()
-      .then((res) => setInvoices(res.data.invoices))
+    Promise.all([invoicesApi.list(), projectsApi.list()])
+      .then(([invoiceRes, projectRes]) => {
+        setInvoices(invoiceRes.data.invoices);
+        const list = (projectRes.data as { projects: Project[] }).projects ?? [];
+        setProjects(list);
+        setSelectedProjectId((current) => current || list[0]?.id || '');
+      })
       .catch((err) => {
         const msg = extractApiError(err, 'Could not load billing history.');
         setLoadError(msg);
@@ -130,7 +139,7 @@ export default function Billing() {
   };
 
   useEffect(() => {
-    loadInvoices();
+    loadBilling();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -138,7 +147,7 @@ export default function Billing() {
     <AppShell>
       <PageHeader
         title="Billing"
-        subtitle="Your past invoices and charges."
+        subtitle="Usage, spend caps, credit top-ups, and invoices."
         action={
           <Link to="/account">
             <Button size="sm" variant="secondary">Account settings</Button>
@@ -146,7 +155,73 @@ export default function Billing() {
         }
       />
 
-      {isLoading ? (
+      <div className="grid grid-cols-2 gap-2">
+        <Button
+          type="button"
+          variant={tab === 'usage' ? 'primary' : 'secondary'}
+          className="w-full justify-center"
+          onClick={() => setTab('usage')}
+        >
+          Usage & spend caps
+        </Button>
+        <Button
+          type="button"
+          variant={tab === 'invoices' ? 'primary' : 'secondary'}
+          className="w-full justify-center"
+          onClick={() => setTab('invoices')}
+        >
+          Invoices
+        </Button>
+      </div>
+
+      {tab === 'usage' ? (
+        isLoading ? (
+          <Card>
+            <Skeleton className="h-5 w-40 mb-4" />
+            <Skeleton className="h-3 w-full mb-2" />
+            <Skeleton className="h-3 w-2/3" />
+          </Card>
+        ) : loadError ? (
+          <ErrorState
+            title="Could not load billing"
+            message={loadError}
+            onRetry={loadBilling}
+          />
+        ) : projects.length === 0 ? (
+          <EmptyState
+            title="No projects yet"
+            description="Create a project to see bandwidth, compute, and storage usage."
+            action={
+              <Link to="/projects" className="block w-full">
+                <Button className="w-full justify-center">Go to projects</Button>
+              </Link>
+            }
+          />
+        ) : (
+          <div className="space-y-4">
+            <label className="block">
+              <span className="block text-xs font-medium text-ink-mut mb-2">Project</span>
+              <select
+                className="w-full min-h-[48px] bg-surface-800 border border-surface-600 rounded-xl px-4 text-ink text-sm"
+                value={selectedProjectId}
+                onChange={(e) => setSelectedProjectId(e.target.value)}
+              >
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {selectedProjectId && (
+              <UsageSpendCapsPanel
+                projectId={selectedProjectId}
+                projectName={projects.find((p) => p.id === selectedProjectId)?.name}
+              />
+            )}
+          </div>
+        )
+      ) : isLoading ? (
         <div className="space-y-4">
           {Array.from({ length: 3 }).map((_, i) => (
             <Card key={i}>
@@ -159,7 +234,7 @@ export default function Billing() {
         <ErrorState
           title="Could not load billing"
           message={loadError}
-          onRetry={loadInvoices}
+          onRetry={loadBilling}
         />
       ) : invoices.length === 0 ? (
         <EmptyState

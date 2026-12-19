@@ -18,6 +18,7 @@ import { Cloud, Database } from 'lucide-react';
 import { useToast } from '../components/ui/Toast';
 import { projectsApi, deploymentsApi, statusApi, extractApiError } from '../lib/api';
 import { Project, Deployment, DeploymentHistoryItem } from '../types';
+import UsageSpendCapsPanel from '../components/billing/UsageSpendCapsPanel';
 import EnvVarsPanel from '../components/project/EnvVarsPanel';
 import DomainsDnsPanel from '../components/project/DomainsDnsPanel';
 
@@ -416,6 +417,7 @@ export default function ProjectDetail() {
       </div>
 
       <SecurityIsolationPanel projectId={project.id} />
+      <UsageSpendCapsPanel projectId={project.id} projectName={project.name} />
 
       {/* Data & Portability */}
       <div>
