@@ -168,6 +168,28 @@ export function getBuildLogs(id: string, userId: string): string | null {
   return j.logLines.join('\n');
 }
 
+/**
+ * Most recent finished (or failed) build logs for a project, used to persist
+ * real compiler output onto the deployment that is about to be pinned.
+ */
+export function getLatestBuildLogsForProject(
+  userId: string,
+  projectId: string,
+): { jobId: string; status: BuildStatus; logs: string; error?: string } | null {
+  let latest: InternalJob | null = null;
+  for (const j of jobs.values()) {
+    if (j.userId !== userId || j.projectId !== projectId) continue;
+    if (!latest || j.updatedAt > latest.updatedAt) latest = j;
+  }
+  if (!latest) return null;
+  return {
+    jobId: latest.id,
+    status: latest.status,
+    logs: latest.logLines.join('\n'),
+    error: latest.error,
+  };
+}
+
 /** True if the user already has a build that is queued or running. */
 export function hasActiveBuild(userId: string): boolean {
   for (const j of jobs.values()) {

@@ -228,13 +228,23 @@ test.describe('isolated build worker', { concurrency: false }, () => {
       PI_API_KEY_MAINNET: 'pi-secret',
       CLOUDFLARE_API_TOKEN: 'cf-secret',
       R2_SECRET_ACCESS_KEY: 'r2-secret',
+      ENV_ENCRYPTION_KEY: 'env-secret',
+      PI_PROXY_ENCRYPTION_KEY: 'proxy-secret',
       BUILD_WORKER_SECRET: SECRET,
       PATH: '/usr/bin',
       RAILWAY_PROJECT_ID: 'not-a-cherri-secret',
     });
     assert.deepEqual(
       found,
-      ['CLOUDFLARE_API_TOKEN', 'DATABASE_URL', 'PI_API_KEY_MAINNET', 'PINATA_JWT', 'R2_SECRET_ACCESS_KEY'].sort(),
+      [
+        'CLOUDFLARE_API_TOKEN',
+        'DATABASE_URL',
+        'ENV_ENCRYPTION_KEY',
+        'PI_API_KEY_MAINNET',
+        'PI_PROXY_ENCRYPTION_KEY',
+        'PINATA_JWT',
+        'R2_SECRET_ACCESS_KEY',
+      ].sort(),
     );
 
     assert.throws(

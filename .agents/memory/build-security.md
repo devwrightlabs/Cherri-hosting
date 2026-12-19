@@ -46,7 +46,7 @@ source and polls the worker (`server/src/buildWorker.ts`). Production
 A remote failure does not fall back to the API process.
 
 The worker process must not have API secrets. `assertWorkerBootSafe` exits if
-`DATABASE_URL`, `PI_API_KEY*`, `PINATA_*`, `JWT_SECRET`, `CLOUDFLARE_API_TOKEN`, `R2_*` keys, and the other names in
+`DATABASE_URL`, `PI_API_KEY*`, `PINATA_*`, `JWT_SECRET`, `ENV_ENCRYPTION_KEY`, `PI_PROXY_ENCRYPTION_KEY`, `CLOUDFLARE_API_TOKEN`, `R2_*` keys, and the other names in
 `buildWorkerConfig.ts` are set. It prints the names, never the values. Build
 steps drop to `BUILD_WORKER_RUN_UID` when the worker is root so they cannot
 read `/proc/<worker>/environ`. `buildEnv()` is still a whitelist and does not

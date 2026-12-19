@@ -32,11 +32,12 @@ as "not configured".
 | `ALLOW_INPROCESS_BUILDS` | local dev only | no | Exact string `true` lets a **production** API process build in-process. Do not set this on a public host. |
 
 Do **not** set any of these on the worker: `DATABASE_URL`, `DIRECT_URL`,
-`JWT_SECRET`, `PI_API_KEY` (including `_MAINNET` / `_TESTNET`), `PINATA_*`,
-`SUPABASE_*`, `RAILWAY_API_TOKEN`, `CLOUDFLARE_API_TOKEN`, `R2_ACCESS_KEY_ID`,
-`R2_SECRET_ACCESS_KEY`, snapshot/S3 keys, `AWS_SECRET_ACCESS_KEY`,
-`GITHUB_TOKEN`, `NPM_TOKEN`. Boot fails and names the variables without
-printing their values.
+`JWT_SECRET`, `PI_API_KEY` (including `_MAINNET` / `_TESTNET`),
+`PI_PROXY_ENCRYPTION_KEY`, `ENV_ENCRYPTION_KEY`, `CHERRI_PROVIDER_API_KEY`,
+`PINET_NATIVE_DNS_API_KEY`, `PINATA_*`, `SUPABASE_*`, `RAILWAY_API_TOKEN`,
+`CLOUDFLARE_API_TOKEN`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
+snapshot/S3 keys, `AWS_SECRET_ACCESS_KEY`, `GITHUB_TOKEN`, `NPM_TOKEN`.
+Boot fails and names the variables without printing their values.
 
 `NODE_ENV=production` on the API with no usable worker URL/secret refuses new
 builds. `NODE_ENV=development` (local `npm run dev`) still uses the hardened
