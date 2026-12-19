@@ -1,0 +1,331 @@
+openapi: 3.1.0
+info:
+  title: Cherri Hosting Provider Provisioning API
+  version: 1.0.0
+  summary: Versioned partner API for provisioning Cherri-hosted Pi apps.
+  description: |
+    Path B provisioning surface. Authenticate with `X-Cherri-Provider-Key` or
+    `Authorization: Bearer <key>`. Site creation is idempotent when the
+    `Idempotency-Key` header is sent. Domain attach uses the active DomainDriver
+    (`standalone-url` by default, `pinet-native-dns` when configured).
+servers:
+  - url: /api/v1/provider
+    description: Same origin as the Cherri Hosting API
+security:
+  - ProviderKeyHeader: []
+  - ProviderBearer: []
+paths:
+  /capabilities:
+    get:
+      operationId: getProviderCapabilities
+      summary: Advertise supported tiers, runtimes, DNS driver, Pi Auth mode, and limits
+      responses:
+        '200':
+          description: Capability document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Capabilities'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/NotConfigured'
+  /sites:
+    post:
+      operationId: provisionSite
+      summary: Provision a new site
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSiteRequest'
+      responses:
+        '201':
+          description: Site provisioned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateSiteResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /sites/{siteId}/deployments:
+    post:
+      operationId: createDeployment
+      summary: Trigger a deployment and return live/preview URLs plus deployment id
+      parameters:
+        - $ref: '#/components/parameters/SiteId'
+      responses:
+        '201':
+          description: Deployment created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /sites/{siteId}/domains:
+    post:
+      operationId: attachDomain
+      summary: Attach or verify a domain using the active DomainDriver
+      parameters:
+        - $ref: '#/components/parameters/SiteId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttachDomainRequest'
+      responses:
+        '200':
+          description: Domain attach result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttachDomainResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /sites/{siteId}/status:
+    get:
+      operationId: getSiteStatus
+      summary: Health, active deployment, domain verification, and resource usage
+      parameters:
+        - $ref: '#/components/parameters/SiteId'
+      responses:
+        '200':
+          description: Site status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /sites/{siteId}/rollback:
+    post:
+      operationId: rollbackSite
+      summary: Roll back to a prior deployment id
+      parameters:
+        - $ref: '#/components/parameters/SiteId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RollbackRequest'
+      responses:
+        '200':
+          description: Rollback complete
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RollbackResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Deployment is already active
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    ProviderKeyHeader:
+      type: apiKey
+      in: header
+      name: X-Cherri-Provider-Key
+    ProviderBearer:
+      type: http
+      scheme: bearer
+  parameters:
+    SiteId:
+      name: siteId
+      in: path
+      required: true
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 128
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing or invalid provider API key
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Site or deployment not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotConfigured:
+      description: Provider API key is not configured
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+    CreateSiteRequest:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        tier:
+          type: string
+          enum: [FREE, FULL_STACK]
+          default: FREE
+        runtime:
+          type: string
+          enum: [static, node, python]
+          default: static
+    Site:
+      type: object
+      required: [id, name, tier, runtime, status]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        tier:
+          type: string
+        runtime:
+          type: string
+        status:
+          type: string
+        liveUrl:
+          type: [string, 'null']
+        previewUrl:
+          type: [string, 'null']
+    CreateSiteResponse:
+      type: object
+      required: [site]
+      properties:
+        site:
+          $ref: '#/components/schemas/Site'
+    DeploymentResponse:
+      type: object
+      required: [deploymentId, liveUrl, previewUrl, siteId]
+      properties:
+        deploymentId:
+          type: string
+        liveUrl:
+          type: string
+        previewUrl:
+          type: string
+        siteId:
+          type: string
+    AttachDomainRequest:
+      type: object
+      required: [domain]
+      additionalProperties: false
+      properties:
+        domain:
+          type: string
+          minLength: 1
+          maxLength: 253
+    AttachDomainResponse:
+      type: object
+      required: [siteId, domain]
+      properties:
+        siteId:
+          type: string
+        domain:
+          type: object
+    SiteStatus:
+      type: object
+      required: [id, health, status]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        health:
+          type: string
+        status:
+          type: string
+        liveUrl:
+          type: [string, 'null']
+        previewUrl:
+          type: [string, 'null']
+        activeDeployment:
+          type: [object, 'null']
+        domain:
+          type: object
+        resourceUsage:
+          type: object
+    RollbackRequest:
+      type: object
+      required: [deploymentId]
+      additionalProperties: false
+      properties:
+        deploymentId:
+          type: string
+    RollbackResponse:
+      type: object
+      required: [siteId, deploymentId]
+      properties:
+        siteId:
+          type: string
+        deploymentId:
+          type: string
+        liveUrl:
+          type: [string, 'null']
+        previewUrl:
+          type: [string, 'null']
+    Capabilities:
+      type: object
+      required: [version, tiers, runtimes, dnsDriver, piAuthMode, limits]
+      properties:
+        version:
+          type: string
+        tiers:
+          type: array
+          items:
+            type: object
+        runtimes:
+          type: array
+          items:
+            type: string
+        dnsDriver:
+          type: object
+        piAuthMode:
+          type: string
+        limits:
+          type: object

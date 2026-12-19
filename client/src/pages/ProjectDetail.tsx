@@ -8,6 +8,7 @@ import Button from '../components/ui/Button';
 import Skeleton from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
 import DeploymentCard from '../components/dashboard/DeploymentCard';
+import PiPortalSetupPanel from '../components/project/PiPortalSetupPanel';
 import { useToast } from '../components/ui/Toast';
 import { projectsApi, deploymentsApi, statusApi } from '../lib/api';
 import { Project, Deployment } from '../types';
@@ -272,6 +273,8 @@ export default function ProjectDetail() {
           </div>
         </Card>
       )}
+
+      <PiPortalSetupPanel projectId={project.id} />
 
       {/* Deployment history */}
       <div>

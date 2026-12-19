@@ -22,6 +22,10 @@ import { supportRouter } from './routes/support';
 import { operatorCostControlRouter } from './routes/operatorCostControl';
 import { operatorGoLiveRouter } from './routes/operatorGoLive';
 import domainsRouter from './routes/domains';
+import { piPortalRouter } from './routes/piPortal';
+import { hostingTiersRouter } from './routes/hostingTiers';
+import { hostedSitesRouter } from './routes/hostedSites';
+import { providerV1Router } from './routes/providerV1';
 import { logger } from './utils/logger';
 import { integrationStatus, isRailwayConfigured } from './utils/integrations';
 import { startBillingScheduler } from './services/billingScheduler';
@@ -147,6 +151,14 @@ app.use(
   }),
 );
 
+// Hosted project responses (and any later handler) must never emit X-Frame-Options.
+// Pi Browser / PiNet embed apps in a WebView; framing is controlled with CSP
+// frame-ancestors on /hosted/* instead.
+app.use((_req, res, next) => {
+  res.removeHeader('X-Frame-Options');
+  next();
+});
+
 // CORS — allow the deployed origin and localhost for development.
 // In production the client is served by this same Express process (same-origin),
 // so the browser never sends a CORS preflight for /api calls; this mainly helps
@@ -258,6 +270,9 @@ app.get('/api/status', (_req, res) => {
 // Routes
 app.use('/api/auth', authRouter);
 app.use('/api/projects', projectsRouter);
+app.use('/api/projects', piPortalRouter);
+app.use('/api/hosting', hostingTiersRouter);
+app.use('/api/v1/provider', providerV1Router);
 app.use('/api/deployments', deploymentsRouter);
 // Legacy POST /api/deploy route removed — superseded by the staged
 // upload→pin pipeline at POST /api/projects/:id/stage and POST /api/projects/:id/pin.
@@ -277,6 +292,10 @@ app.use('/api/domains', domainsRouter);
 // Mounted outside `/api` so it bypasses the rate limiter — a single preview
 // pulls many asset requests — and registered before the SPA catch-all below.
 app.use('/preview', previewRouter);
+
+// Public hosted sites: validation-key.txt, PiNet manifest, Pi Browser headers.
+// Registered before the SPA catch-all so /hosted/:id/* is never swallowed.
+app.use('/hosted', hostedSitesRouter);
 
 // Domain verification file endpoint
 app.get('/.well-known/verification.txt', (_req, res) => {
