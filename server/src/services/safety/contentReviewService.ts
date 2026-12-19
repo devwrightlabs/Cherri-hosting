@@ -58,6 +58,7 @@ export async function flagSuspiciousDeployment(
   input: FlagDeploymentInput & {
     pinFiles: HeldPublish['pinFiles'];
     singleFile: HeldPublish['singleFile'];
+    ipfsAddon?: boolean;
   },
   deps: ReviewDeps = defaultDeps,
 ): Promise<ReviewRecord> {
@@ -68,6 +69,7 @@ export async function flagSuspiciousDeployment(
     projectName: input.projectName,
     pinFiles: input.pinFiles,
     singleFile: input.singleFile,
+    ipfsAddon: input.ipfsAddon,
   });
   try {
     return await deps.store.flag(input);

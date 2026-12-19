@@ -14,6 +14,7 @@ export const apiClient = axios.create({
   baseURL: `${BASE_URL}/api`,
   headers: { 'Content-Type': 'application/json' },
   timeout: 30000,
+  withCredentials: true,
 });
 
 // Inject auth token from localStorage on every request
@@ -27,8 +28,8 @@ apiClient.interceptors.request.use((config) => {
 
 // Auth
 export const authApi = {
-  signIn: (piAccessToken: string, username: string) =>
-    apiClient.post('/auth/signin', { piAccessToken, username }),
+  signIn: (accessToken: string) =>
+    apiClient.post('/auth/signin', { accessToken }),
   me: () => apiClient.get('/auth/me'),
 };
 
@@ -71,7 +72,7 @@ export const projectsApi = {
   get: (id: string) => apiClient.get(`/projects/${id}`),
   create: (data: { name: string; description?: string }) =>
     apiClient.post('/projects', data),
-  update: (id: string, data: { name?: string; description?: string; customDomain?: string }) =>
+  update: (id: string, data: { name?: string; description?: string; customDomain?: string; ipfsAddonEnabled?: boolean }) =>
     apiClient.patch(`/projects/${id}`, data),
   delete: (id: string) => apiClient.delete(`/projects/${id}`),
   // The CID + public gateway links — the inherent no-lock-in guarantee.
@@ -119,6 +120,8 @@ export const deploymentsApi = {
   get: (id: string) => apiClient.get(`/deployments/${id}`),
   listByProject: (projectId: string) =>
     apiClient.get(`/deployments/project/${projectId}`),
+  rollback: (deploymentId: string) =>
+    apiClient.post(`/deployments/${deploymentId}/rollback`),
   // Exact .pi target values + a REAL gateway-serves-CID verification.
   domainTarget: (deploymentId: string) =>
     apiClient.get<DomainTarget>(`/deployments/${deploymentId}/domain-target`, {
@@ -244,6 +247,8 @@ export const pirc2Api = {
 export interface IntegrationStatus {
   pi: boolean;
   pinata: boolean;
+  cloudflare?: boolean;
+  defaultHostingEngine?: 'cloudflare';
   /** True when the server has a dedicated IPFS gateway configured. Without it,
    *  live links fall back to the public gateway, which blocks website HTML. */
   dedicatedGateway: boolean;
@@ -296,63 +301,6 @@ export interface Invoice {
 export const invoicesApi = {
   list: () => apiClient.get<{ invoices: Invoice[] }>('/invoices'),
   get: (id: string) => apiClient.get<{ invoice: Invoice }>(`/invoices/${id}`),
-};
-
-// Operator review queue — content-scanner holds. 403 for anyone who is not an operator.
-export type ReviewQueueStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
-
-export interface ReviewFinding {
-  type: string;
-  description: string;
-  severity: 'info' | 'warning' | 'critical';
-  file?: string;
-  detail?: string;
-}
-
-export interface ReviewEvent {
-  id: string;
-  action: 'FLAGGED' | 'APPROVED' | 'REJECTED' | 'PUBLISH_FAILED' | string;
-  actorPiUserId: string | null;
-  note: string | null;
-  createdAt: string;
-}
-
-export interface ReviewQueueItem {
-  deploymentId: string;
-  projectId: string;
-  projectName: string;
-  owner: { id: string; username: string; piUserId: string };
-  deploymentStatus: string;
-  reviewStatus: ReviewQueueStatus | string;
-  scanVerdict: string | null;
-  findings: ReviewFinding[];
-  rejectionReason: string | null;
-  reviewedByPiUserId: string | null;
-  reviewedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-  sizeBytes: string;
-  holdAvailable: boolean;
-  events: ReviewEvent[];
-}
-
-export interface ReviewQueuePage {
-  status: ReviewQueueStatus;
-  page: number;
-  pageSize: number;
-  total: number;
-  items: ReviewQueueItem[];
-}
-
-export const operatorReviewApi = {
-  list: (status: ReviewQueueStatus, page = 1, pageSize = 20) =>
-    apiClient.get<ReviewQueuePage>('/operator/review', { params: { status, page, pageSize } }),
-  get: (deploymentId: string) =>
-    apiClient.get<{ item: ReviewQueueItem }>(`/operator/review/${deploymentId}`),
-  approve: (deploymentId: string) =>
-    apiClient.post<{ item: ReviewQueueItem }>(`/operator/review/${deploymentId}/approve`),
-  reject: (deploymentId: string, reason: string) =>
-    apiClient.post<{ item: ReviewQueueItem }>(`/operator/review/${deploymentId}/reject`, { reason }),
 };
 
 // Notifications

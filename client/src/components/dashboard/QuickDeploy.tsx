@@ -186,7 +186,7 @@ export default function QuickDeploy({ projects, onDeploySuccess }: QuickDeployPr
           isLoading={isDeploying}
           onClick={() => void handleDeploy()}
         >
-          Deploy to IPFS
+          Deploy to Cloudflare
         </Button>
       )}
 

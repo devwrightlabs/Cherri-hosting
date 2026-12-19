@@ -88,6 +88,7 @@ const productionPublish: ClearedPublisher = async (bundle) => {
     projectName: bundle.projectName,
     pinFiles: bundle.pinFiles,
     singleFile: bundle.singleFile,
+    ipfsAddon: bundle.ipfsAddon,
   });
   return { cid: published.cid };
 };

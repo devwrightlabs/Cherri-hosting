@@ -8,12 +8,12 @@ import PageHeader from '../components/ui/PageHeader';
 import Skeleton from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
 import { useToast } from '../components/ui/Toast';
+import { extractApiError } from '../lib/api';
 import {
-  extractApiError,
   operatorReviewApi,
   type ReviewQueueItem,
   type ReviewQueueStatus,
-} from '../lib/api';
+} from '../lib/operatorReviewApi';
 
 const FILTERS: { id: ReviewQueueStatus; label: string }[] = [
   { id: 'PENDING', label: 'Pending' },

@@ -22,6 +22,8 @@ export interface HeldPublish {
   projectName: string;
   pinFiles: DeployFile[] | null;
   singleFile: HeldSingleFile | null;
+  /** Same IPFS add-on choice the owner made when the deploy was held. */
+  ipfsAddon?: boolean;
 }
 
 function copyFiles(files: DeployFile[] | null): DeployFile[] | null {
