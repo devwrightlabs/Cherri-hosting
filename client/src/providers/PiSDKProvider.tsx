@@ -7,14 +7,14 @@ import React, {
   useRef,
 } from 'react';
 import Spinner from '../components/ui/Spinner';
-import { getEnv, sandboxFor, type PiEnv } from '../lib/piEnv';
+import type { PiEnv } from '../lib/piEnv';
 
 type SDKState = 'idle' | 'loading' | 'ready' | 'error';
 
 interface PiSDKContextValue {
   state: SDKState;
   retry: () => void;
-  /** Re-run Pi.init() under a new env's sandbox flag (used by the TEST|LIVE switch). */
+  /** Re-run Pi.init() after an env switch. Sandbox is auto-detected by Pi Browser. */
   reinit: (env: PiEnv) => Promise<void>;
 }
 
@@ -72,12 +72,7 @@ async function initWithRetry(attempt = 0): Promise<void> {
     await loadPiSDKScript();
     // Pi.init() may return a Promise — always await it so authentication
     // never starts before initialisation fully completes.
-    await Promise.resolve(
-      window.Pi!.init({
-        version: '2.0',
-        sandbox: sandboxFor(getEnv()),
-      }),
-    );
+    await Promise.resolve(window.Pi!.init({ version: '2.0' }));
   } catch (err) {
     if (attempt < MAX_RETRIES) {
       const delay = Math.min(BASE_RETRY_DELAY_MS * Math.pow(2, attempt), MAX_RETRY_DELAY_MS);
@@ -111,11 +106,9 @@ export function PiSDKProvider({ children }: { children: React.ReactNode }) {
     void init();
   }, [init]);
 
-  const reinit = useCallback(async (env: PiEnv) => {
+  const reinit = useCallback(async (_env: PiEnv) => {
     if (!window.Pi) throw new Error('Pi SDK not ready');
-    await Promise.resolve(
-      window.Pi.init({ version: '2.0', sandbox: sandboxFor(env) }),
-    );
+    await Promise.resolve(window.Pi.init({ version: '2.0' }));
   }, []);
 
   useEffect(() => {

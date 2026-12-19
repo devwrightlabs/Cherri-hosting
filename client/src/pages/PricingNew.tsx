@@ -49,7 +49,7 @@ const TIERS: TierDef[] = [
       'Free .pie subdomain',
       'Community support',
     ],
-    cta: 'Get started free',
+    cta: 'Sign in with Pi',
   },
   {
     key: 'TIER1',

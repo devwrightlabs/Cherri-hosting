@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "cherri-hosting-api",
+  "main": "workers/src/index.ts",
+  "compatibility_date": "2026-12-19",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "vars": {
+    "DEFAULT_HOSTING_ENGINE": "cloudflare"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "cherri-hosting",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "workers/migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BUNDLES",
+      "bucket_name": "cherri-site-bundles"
+    }
+  ]
+}
