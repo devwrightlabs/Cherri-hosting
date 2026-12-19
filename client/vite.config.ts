@@ -27,6 +27,6 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
     // node:test files under src/__tests__ are run by the tsx half of `npm test`.
-    exclude: ['**/node_modules/**', '**/dist/**', 'src/__tests__/**'],
+    exclude: ['**/node_modules/**', '**/dist/**', 'src/__tests__/**', 'src/lib/**/*.test.ts'],
   },
 });
