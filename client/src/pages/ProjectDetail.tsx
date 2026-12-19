@@ -11,6 +11,7 @@ import DeploymentCard from '../components/dashboard/DeploymentCard';
 import { useToast } from '../components/ui/Toast';
 import { projectsApi, deploymentsApi, statusApi } from '../lib/api';
 import { Project, Deployment } from '../types';
+import UsageSpendCapsPanel from '../components/billing/UsageSpendCapsPanel';
 
 /** Trigger a browser download for a Blob payload. */
 function downloadBlob(blob: Blob, filename: string): void {
@@ -302,6 +303,8 @@ export default function ProjectDetail() {
           </div>
         )}
       </div>
+
+      <UsageSpendCapsPanel projectId={project.id} projectName={project.name} />
 
       {/* Data & Portability */}
       <div>

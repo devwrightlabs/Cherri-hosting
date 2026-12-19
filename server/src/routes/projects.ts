@@ -15,6 +15,14 @@ import {
 } from '../services/exportService';
 import { deleteProjectFully, DeletionError } from '../services/deletionService';
 import { withLiveUrl } from '../utils/gateway';
+import {
+  getProjectUsageSnapshot,
+  updateProjectSpendCap,
+  createCreditTopUpIntent,
+  UsageMeteringError,
+  CreditTopUpError,
+} from '../services/billing/usageMetering';
+import { normalizePiEnv } from '../utils/piEnv';
 
 export const projectsRouter = Router();
 projectsRouter.use(piAuthMiddleware);
@@ -79,6 +87,104 @@ projectsRouter.post('/', async (req: AuthenticatedRequest, res: Response): Promi
   } catch (err) {
     logger.error('Failed to create project', { error: err });
     res.status(500).json({ error: 'Failed to create project' });
+  }
+});
+
+function sendMeteringError(res: Response, err: unknown, fallback: string): boolean {
+  if (err instanceof UsageMeteringError || err instanceof CreditTopUpError) {
+    res.status(err.status).json({ error: err.message });
+    return true;
+  }
+  return false;
+}
+
+/**
+ * GET /api/projects/:id/usage — current-period usage, allowance %, credits, cap.
+ */
+projectsRouter.get('/:id/usage', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const usage = await getProjectUsageSnapshot(getRouteParam(req.params.id), req.user!.id);
+    res.json({ usage });
+  } catch (err) {
+    if (sendMeteringError(res, err, 'Failed to load usage')) return;
+    logger.error('Failed to load project usage', { error: err });
+    res.status(500).json({ error: 'Failed to load project usage' });
+  }
+});
+
+/**
+ * PUT /api/projects/:id/spend-cap — owner-only hard-cap thresholds and action.
+ */
+projectsRouter.put('/:id/spend-cap', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const schema = z.object({
+    hardCapEnabled: z.boolean().optional(),
+    maxBandwidthBytes: z.union([z.string(), z.number(), z.null()]).optional(),
+    maxComputeRequests: z.union([z.string(), z.number(), z.null()]).optional(),
+    maxStorageBytes: z.union([z.string(), z.number(), z.null()]).optional(),
+    capReachedAction: z.enum(['THROTTLE', 'PAUSE']).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid spend cap update.' });
+    return;
+  }
+  try {
+    const usage = await updateProjectSpendCap(
+      getRouteParam(req.params.id),
+      req.user!.id,
+      parsed.data,
+    );
+    res.json({ usage });
+  } catch (err) {
+    if (sendMeteringError(res, err, 'Failed to update spend cap')) return;
+    logger.error('Failed to update spend cap', { error: err });
+    res.status(500).json({ error: 'Failed to update spend cap' });
+  }
+});
+
+/**
+ * POST /api/projects/:id/credits/top-up — create a catalog-priced top-up intent.
+ * Client-supplied price or credit amounts are rejected; the catalog wins.
+ */
+projectsRouter.post('/:id/credits/top-up', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const schema = z.object({
+    packKey: z.string().min(1),
+    idempotencyKey: z.string().min(1).max(120).optional(),
+    env: z.enum(['testnet', 'mainnet']).optional(),
+    pricePi: z.unknown().optional(),
+    creditsPi: z.unknown().optional(),
+    creditsMicroPi: z.unknown().optional(),
+    amount: z.unknown().optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'A catalog packKey is required.' });
+    return;
+  }
+  if (
+    parsed.data.pricePi !== undefined ||
+    parsed.data.creditsPi !== undefined ||
+    parsed.data.creditsMicroPi !== undefined ||
+    parsed.data.amount !== undefined
+  ) {
+    res.status(400).json({
+      error: 'Do not send a price or credit amount. The catalog pack is the source of truth.',
+    });
+    return;
+  }
+  try {
+    const intent = await createCreditTopUpIntent({
+      projectId: getRouteParam(req.params.id),
+      userId: req.user!.id,
+      packKey: parsed.data.packKey,
+      idempotencyKey: parsed.data.idempotencyKey,
+      env: normalizePiEnv(parsed.data.env),
+    });
+    res.status(201).json({ intent });
+  } catch (err) {
+    if (sendMeteringError(res, err, 'Failed to create top-up')) return;
+    logger.error('Failed to create credit top-up', { error: err });
+    res.status(500).json({ error: 'Failed to create credit top-up' });
   }
 });
 
