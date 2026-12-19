@@ -15,6 +15,7 @@ import {
 } from '../services/exportService';
 import { deleteProjectFully, DeletionError } from '../services/deletionService';
 import { withLiveUrl } from '../utils/gateway';
+import { toPublicProject } from '../utils/publicProject';
 import {
   listDeploymentHistory,
   rollbackDeployment,
@@ -85,10 +86,10 @@ projectsRouter.get('/', async (req: AuthenticatedRequest, res: Response): Promis
       projects: projects.map((p) => {
         const live = p.activeDeployment ?? p.deployments[0] ?? null;
         const { activeDeployment: _active, ...rest } = p;
-        return {
+        return toPublicProject({
           ...rest,
           deployments: live ? [withLiveUrl(live)] : [],
-        };
+        });
       }),
     });
   } catch (err) {
@@ -110,7 +111,7 @@ projectsRouter.post('/', async (req: AuthenticatedRequest, res: Response): Promi
     const project = await prisma.project.create({
       data: { ...parsed.data, userId: req.user!.id },
     });
-    res.status(201).json({ project });
+    res.status(201).json({ project: toPublicProject(project) });
   } catch (err) {
     logger.error('Failed to create project', { error: err });
     res.status(500).json({ error: 'Failed to create project' });
@@ -219,7 +220,9 @@ projectsRouter.get('/:id', async (req: AuthenticatedRequest, res: Response): Pro
       return;
     }
     // Live URLs derived at read time — see gateway.ts.
-    res.json({ project: { ...project, deployments: project.deployments.map(withLiveUrl) } });
+    res.json({
+      project: toPublicProject({ ...project, deployments: project.deployments.map(withLiveUrl) }),
+    });
   } catch (err) {
     logger.error('Failed to get project', { error: err });
     res.status(500).json({ error: 'Failed to get project' });
@@ -278,7 +281,7 @@ projectsRouter.patch('/:id', async (req: AuthenticatedRequest, res: Response): P
       where: { id: getRouteParam(req.params.id) },
       data: parsed.data,
     });
-    res.json({ project });
+    res.json({ project: toPublicProject(project) });
   } catch (err) {
     logger.error('Failed to update project', { error: err });
     res.status(500).json({ error: 'Failed to update project' });
