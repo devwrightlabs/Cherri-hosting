@@ -35,6 +35,9 @@ import {
 } from '../utils/staticHardening';
 import { getRouteParam } from '../utils/routeParams';
 import { liveUrlForCid, withLiveUrl } from '../utils/gateway';
+import { assertProjectRole } from '../middleware/requireProjectRole';
+import { resolveProjectAccess } from '../services/projectAccess';
+import { createProjectBackup } from '../services/projectBackupService';
 import { maxUploadBytesForTier, TIER2_MAX_UPLOAD_BYTES } from '../utils/constants';
 import {
   DeployFile,
@@ -891,6 +894,15 @@ export async function executePin(opts: {
       versionNumber,
     });
 
+    // Best-effort AUTO snapshot of the newly live deployment + project config.
+    // Failure here never un-pins or fails the deploy.
+    void createProjectBackup(projectId, 'AUTO').catch((backupErr: unknown) => {
+      logger.warn('AUTO project snapshot skipped', {
+        projectId,
+        error: (backupErr as Error).message,
+      });
+    });
+
     // Post-pin honesty check: fetch the live URL and confirm it actually renders
     // (not a folder listing, not the public gateway's HTML block). A failure here
     // NEVER un-pins or fails the deployment — the content is on IPFS — it is
@@ -950,6 +962,9 @@ deploymentsRouter.post(
     }
     const { projectId } = parsed.data;
 
+    const access = await assertProjectRole(req, res, projectId, 'DEPLOYER');
+    if (!access) return;
+
     const multerFiles: Express.Multer.File[] = Array.isArray(req.files) ? req.files : [];
     if (multerFiles.length === 0) {
       res.status(400).json({ error: 'No files uploaded' });
@@ -976,8 +991,10 @@ deploymentsRouter.post(
     const clientFilePaths = parseFilePaths(req.body.filePaths);
 
     try {
+      const access = await assertProjectRole(req, res, projectId, 'DEPLOYER');
+      if (!access) return;
       const project = await prisma.project.findFirst({
-        where: { id: projectId, userId: req.user!.id },
+        where: { id: projectId },
       });
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
@@ -1070,6 +1087,9 @@ deploymentsRouter.post(
     }
     const { projectId } = parsed.data;
 
+    const access = await assertProjectRole(req, res, projectId, 'DEPLOYER');
+    if (!access) return;
+
     const multerFiles: Express.Multer.File[] = Array.isArray(req.files) ? req.files : [];
     if (multerFiles.length === 0) {
       res.status(400).json({ error: 'No files uploaded' });
@@ -1080,7 +1100,7 @@ deploymentsRouter.post(
 
     try {
       const project = await prisma.project.findFirst({
-        where: { id: projectId, userId: req.user!.id },
+        where: { id: projectId },
       });
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
@@ -1206,6 +1226,9 @@ deploymentsRouter.post(
     }
     const { projectId } = parsed.data;
 
+    const access = await assertProjectRole(req, res, projectId, 'DEPLOYER');
+    if (!access) return;
+
     const multerFiles: Express.Multer.File[] = Array.isArray(req.files) ? req.files : [];
     if (multerFiles.length === 0) {
       res.status(400).json({ error: 'No files uploaded' });
@@ -1216,7 +1239,7 @@ deploymentsRouter.post(
 
     try {
       const project = await prisma.project.findFirst({
-        where: { id: projectId, userId: req.user!.id },
+        where: { id: projectId },
       });
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
@@ -1294,8 +1317,10 @@ deploymentsRouter.post(
     const { projectId } = parsed.data;
 
     try {
+      const access = await assertProjectRole(req, res, projectId, 'DEPLOYER');
+      if (!access) return;
       const project = await prisma.project.findFirst({
-        where: { id: projectId, userId: req.user!.id },
+        where: { id: projectId },
       });
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
@@ -1448,8 +1473,10 @@ deploymentsRouter.post(
     }
 
     try {
+      const access = await assertProjectRole(req, res, projectId, 'DEPLOYER');
+      if (!access) return;
       const project = await prisma.project.findFirst({
-        where: { id: projectId, userId: req.user!.id },
+        where: { id: projectId },
       });
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
@@ -1749,12 +1776,14 @@ deploymentsRouter.post(
     const deploymentId = getRouteParam(req.params.deploymentId);
     try {
       const deployment = await prisma.deployment.findFirst({
-        where: { id: deploymentId, project: { userId: req.user!.id } },
+        where: { id: deploymentId },
       });
       if (!deployment) {
         res.status(404).json({ error: 'Deployment not found' });
         return;
       }
+      const access = await assertProjectRole(req, res, deployment.projectId, 'DEPLOYER');
+      if (!access) return;
       if (deployment.status !== 'ACTIVE') {
         res.status(409).json({ error: 'This deployment has no live content to verify yet.' });
         return;
@@ -1800,12 +1829,14 @@ deploymentsRouter.get(
     const deploymentId = getRouteParam(req.params.deploymentId);
     try {
       const deployment = await prisma.deployment.findFirst({
-        where: { id: deploymentId, project: { userId: req.user!.id } },
+        where: { id: deploymentId },
       });
       if (!deployment) {
         res.status(404).json({ error: 'Deployment not found' });
         return;
       }
+      const access = await assertProjectRole(req, res, deployment.projectId, 'VIEWER');
+      if (!access) return;
       if (!deployment.cid) {
         res.status(409).json({
           error: 'This deployment has no IPFS content yet. Deploy it to IPFS first.',
@@ -1939,8 +1970,13 @@ deploymentsRouter.post(
       Boolean((req.body as Record<string, unknown> | undefined)?.ipfsAddon);
 
     try {
+      const access = await assertProjectRole(req, res, stage.projectId, 'DEPLOYER');
+      if (!access) {
+        releaseStage(stage.id);
+        return;
+      }
       const project = await prisma.project.findFirst({
-        where: { id: stage.projectId, userId: req.user!.id },
+        where: { id: stage.projectId },
       });
       if (!project) {
         releaseStage(stage.id);
@@ -2061,18 +2097,21 @@ deploymentsRouter.get(
 
 /**
  * POST /api/deployments/:id/rollback — make a prior successful version current.
+ * DEPLOYER+.
  */
 deploymentsRouter.post(
   '/:id/rollback',
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
       const target = await prisma.deployment.findFirst({
-        where: { id: getRouteParam(req.params.id), project: { userId: req.user!.id } },
+        where: { id: getRouteParam(req.params.id) },
       });
       if (!target) {
         res.status(404).json({ error: 'Deployment not found' });
         return;
       }
+      const access = await assertProjectRole(req, res, target.projectId, 'DEPLOYER');
+      if (!access) return;
       const result = await rollbackDeployment({
         projectId: target.projectId,
         deploymentId: target.id,
@@ -2185,13 +2224,15 @@ deploymentsRouter.get(
 deploymentsRouter.get('/:id', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const deployment = await prisma.deployment.findFirst({
-      where: { id: getRouteParam(req.params.id), project: { userId: req.user!.id } },
+      where: { id: getRouteParam(req.params.id) },
       include: { project: { select: { id: true, name: true } } },
     });
     if (!deployment) {
       res.status(404).json({ error: 'Deployment not found' });
       return;
     }
+    const access = await assertProjectRole(req, res, deployment.projectId, 'VIEWER');
+    if (!access) return;
     // Live URL is derived at read time (dedicated gateway when configured).
     res.json({ deployment: withLiveUrl(deployment) });
   } catch (err) {
@@ -2207,8 +2248,11 @@ deploymentsRouter.get(
   '/project/:projectId',
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
+      const projectId = getRouteParam(req.params.projectId);
+      const access = await assertProjectRole(req, res, projectId, 'VIEWER');
+      if (!access) return;
       const project = await prisma.project.findFirst({
-        where: { id: getRouteParam(req.params.projectId), userId: req.user!.id },
+        where: { id: projectId },
       });
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
@@ -2218,7 +2262,7 @@ deploymentsRouter.get(
         where: { projectId: getRouteParam(req.params.projectId) },
         orderBy: { createdAt: 'desc' },
       });
-      res.json({ deployments: deployments.map(withLiveUrl) });
+      res.json({ deployments: deployments.map(withLiveUrl), role: access.role });
     } catch (err) {
       logger.error('Failed to list deployments', { error: err });
       res.status(500).json({ error: 'Failed to list deployments' });

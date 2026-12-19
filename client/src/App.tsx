@@ -11,6 +11,8 @@ import Pricing from './pages/Pricing';
 import Account from './pages/Account';
 import Billing from './pages/Billing';
 import ProjectDetail from './pages/ProjectDetail';
+import Analytics from './pages/Analytics';
+import InviteAccept from './pages/InviteAccept';
 import DeploymentLogs from './pages/DeploymentLogs';
 import { SupportList, SupportDetail } from './pages/Support';
 import FullstackStarters from './pages/FullstackStarters';
@@ -52,6 +54,22 @@ const router = createBrowserRouter([
     element: (
       <ProtectedRoute>
         <Projects />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/analytics',
+    element: (
+      <ProtectedRoute>
+        <Analytics />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/invites/:token',
+    element: (
+      <ProtectedRoute>
+        <InviteAccept />
       </ProtectedRoute>
     ),
   },

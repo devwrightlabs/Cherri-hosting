@@ -17,12 +17,16 @@ import DeploymentLogsPanel from '../components/deploy/DeploymentLogsPanel';
 import { Cloud, Database } from 'lucide-react';
 import { useToast } from '../components/ui/Toast';
 import { projectsApi, deploymentsApi, statusApi, extractApiError } from '../lib/api';
-import { Project, Deployment, DeploymentHistoryItem } from '../types';
+import { Project, Deployment, AnalyticsRange, AnalyticsSnapshot, DeploymentHistoryItem } from '../types';
+import AnalyticsView from '../components/analytics/AnalyticsView';
+import TeamPanel from '../components/project/TeamPanel';
+import BackupsPanel from '../components/project/BackupsPanel';
 import UsageSpendCapsPanel from '../components/billing/UsageSpendCapsPanel';
 import EnvVarsPanel from '../components/project/EnvVarsPanel';
 import DomainsDnsPanel from '../components/project/DomainsDnsPanel';
+import { canAdmin, canDeploy } from '../lib/analyticsCharts';
 
-type ProjectTab = 'overview' | 'env' | 'dns';
+type DetailTab = 'overview' | 'analytics' | 'team' | 'backups' | 'env' | 'dns';
 
 /** Trigger a browser download for a Blob payload. */
 function downloadBlob(blob: Blob, filename: string): void {
@@ -57,7 +61,11 @@ export default function ProjectDetail() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
-  const [tab, setTab] = useState<ProjectTab>('overview');
+  const [tab, setTab] = useState<DetailTab>('overview');
+  const [range, setRange] = useState<AnalyticsRange>('24h');
+  const [analytics, setAnalytics] = useState<AnalyticsSnapshot | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsError, setAnalyticsError] = useState('');
 
   async function loadProject(projectId: string): Promise<void> {
     const [projRes, deplRes, historyRes] = await Promise.all([
@@ -81,6 +89,17 @@ export default function ProjectDetail() {
         setHistoryLoading(false);
       });
   }, [id]);
+
+  useEffect(() => {
+    if (!id || tab !== 'analytics') return;
+    setAnalyticsLoading(true);
+    setAnalyticsError('');
+    projectsApi
+      .analytics(id, range)
+      .then((res) => setAnalytics((res.data as { analytics: AnalyticsSnapshot }).analytics))
+      .catch((err) => setAnalyticsError(extractApiError(err, 'Could not load analytics.')))
+      .finally(() => setAnalyticsLoading(false));
+  }, [id, tab, range]);
 
   // Poll the sanitized backend-provider health so we can reassure the user that
   // their IPFS site is unaffected during a backend outage. Best-effort: any
@@ -257,9 +276,11 @@ export default function ProjectDetail() {
               <p className="text-ink-mut text-sm mt-0.5">{project.description}</p>
             )}
           </div>
-          <Link to={`/deploy?projectId=${project.id}`} className="shrink-0">
-            <Button size="sm">Deploy to Cloudflare</Button>
-          </Link>
+          {canDeploy(project.role ?? 'ADMIN') && (
+            <Link to={`/deploy?projectId=${project.id}`} className="shrink-0">
+              <Button size="sm">Deploy to Cloudflare</Button>
+            </Link>
+          )}
         </div>
       </div>
 
@@ -267,20 +288,27 @@ export default function ProjectDetail() {
         {(
           [
             ['overview', 'Overview'],
-            ['env', 'Environment'],
-            ['dns', 'Domains & DNS'],
-          ] as const
-        ).map(([id, label]) => (
+            ['analytics', 'Analytics'],
+            ['team', 'Team'],
+            ['backups', 'Backups'],
+            ...(canAdmin(project.role ?? 'ADMIN')
+              ? ([
+                  ['env', 'Environment'],
+                  ['dns', 'Domains & DNS'],
+                ] as Array<[DetailTab, string]>)
+              : []),
+          ] as Array<[DetailTab, string]>
+        ).map(([key, label]) => (
           <button
-            key={id}
+            key={key}
             type="button"
             role="tab"
-            aria-selected={tab === id}
-            onClick={() => setTab(id)}
-            className={`min-h-[44px] px-4 rounded-xl text-sm whitespace-nowrap border ${
-              tab === id
-                ? 'border-gold bg-gold/15 text-ink'
-                : 'border-hairline bg-surface-900 text-ink-mut'
+            aria-selected={tab === key}
+            onClick={() => setTab(key)}
+            className={`min-h-[44px] px-4 rounded-xl text-sm font-medium shrink-0 whitespace-nowrap ${
+              tab === key
+                ? 'bg-cherry-gradient text-surface-950'
+                : 'bg-surface-800 text-ink-mut border border-surface-600'
             }`}
           >
             {label}
@@ -288,8 +316,44 @@ export default function ProjectDetail() {
         ))}
       </div>
 
-      {tab === 'env' && <EnvVarsPanel projectId={project.id} />}
-      {tab === 'dns' && (
+      {tab === 'analytics' && id && (
+        <AnalyticsView
+          analytics={analytics}
+          range={range}
+          onRangeChange={setRange}
+          isLoading={analyticsLoading}
+          error={analyticsError}
+          onRetry={() => {
+            setTab('analytics');
+            setAnalyticsLoading(true);
+            projectsApi
+              .analytics(id, range)
+              .then((res) => setAnalytics((res.data as { analytics: AnalyticsSnapshot }).analytics))
+              .catch((err) => setAnalyticsError(extractApiError(err, 'Could not load analytics.')))
+              .finally(() => setAnalyticsLoading(false));
+          }}
+        />
+      )}
+
+      {tab === 'team' && id && <TeamPanel projectId={id} role={project.role ?? 'ADMIN'} />}
+
+      {tab === 'backups' && id && (
+        <BackupsPanel
+          projectId={id}
+          role={project.role ?? 'ADMIN'}
+          onRestored={() => {
+            if (!id) return;
+            projectsApi.get(id).then((projRes) => {
+              setProject((projRes.data as { project: Project }).project);
+            }).catch(() => undefined);
+          }}
+        />
+      )}
+
+      {tab === 'env' && canAdmin(project.role ?? 'ADMIN') && (
+        <EnvVarsPanel projectId={project.id} />
+      )}
+      {tab === 'dns' && canAdmin(project.role ?? 'ADMIN') && (
         <DomainsDnsPanel
           projectId={project.id}
           customDomain={project.customDomain}
@@ -300,7 +364,7 @@ export default function ProjectDetail() {
       )}
 
       {tab === 'overview' && (
-        <>
+      <>
       <PiStudioImportPanel
         projectId={project.id}
         onDeployed={() => {
@@ -475,6 +539,7 @@ export default function ProjectDetail() {
       </div>
 
       {/* Danger Zone */}
+      {canAdmin(project.role ?? 'ADMIN') && (
       <div>
         <h2 className="text-base font-semibold text-ink font-display mb-3">
           Danger zone
@@ -533,7 +598,8 @@ export default function ProjectDetail() {
           )}
         </Card>
       </div>
-        </>
+      )}
+      </>
       )}
     </AppShell>
   );

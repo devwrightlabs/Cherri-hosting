@@ -33,7 +33,10 @@ model User {
   invoices      Invoice[]
   notifications Notification[]
   supportTickets SupportTicket[]
+  projectMemberships ProjectMember[]
   creditTopUpIntents CreditTopUpIntent[]
+
+  @@index([username])
 }
 
 model Project {
@@ -88,6 +91,11 @@ model Project {
   activeDeploymentId String?     @unique
   activeDeployment   Deployment? @relation("ProjectActiveDeployment", fields: [activeDeploymentId], references: [id], onDelete: SetNull)
   backendService BackendService?
+  members      ProjectMember[]
+  invites      ProjectInvite[]
+  trafficEvents TrafficEvent[]
+  backups      ProjectBackup[]
+  backupRestores ProjectBackupRestore[]
   customHostnames CustomHostname[]
   usageLedgers ProjectUsageLedger[]
   spendCap     ProjectSpendCap?
@@ -292,6 +300,8 @@ model Deployment {
 
   watchdogChecks    WatchdogCheck[]
   watchdogIncidents WatchdogIncident[]
+  trafficEvents    TrafficEvent[]
+  projectBackups   ProjectBackup[]
   timelineSteps     DeploymentTimelineStep[]
   logLines          DeploymentLogLine[]
 
@@ -841,6 +851,111 @@ model SupportTicketMessage {
   createdAt    DateTime      @default(now())
 
   @@index([ticketId, createdAt])
+}
+
+/// Collaborator on a project. The project owner is implicit ADMIN and is not
+/// stored here. Invites start PENDING and become ACTIVE only after the named
+/// Pi user accepts. REVOKED members lose access immediately.
+model ProjectMember {
+  id         String   @id @default(uuid())
+  projectId  String
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// Bound when the invitee already has a Cherri account, or on accept.
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  /// Pi username the invite was addressed to (lookup key before accept).
+  piUsername String
+  /// VIEWER | DEPLOYER | ADMIN
+  role       String
+  /// PENDING | ACTIVE | REVOKED
+  status     String   @default("PENDING")
+  invitedBy  String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([projectId, piUsername])
+  @@index([userId, status])
+  @@index([projectId, status])
+}
+
+/// Tokenised invite a collaborator accepts after signing in with Pi.
+model ProjectInvite {
+  id         String    @id @default(uuid())
+  projectId  String
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  token      String    @unique
+  piUsername String
+  /// VIEWER | DEPLOYER | ADMIN
+  role       String
+  invitedBy  String
+  /// PENDING | ACCEPTED | REVOKED | EXPIRED
+  status     String    @default("PENDING")
+  expiresAt  DateTime
+  acceptedAt DateTime?
+  memberId   String?
+  createdAt  DateTime  @default(now())
+
+  @@index([projectId, status])
+  @@index([piUsername, status])
+}
+
+/// One recorded request against a hosted project. Analytics APIs aggregate
+/// ONLY these rows (plus WatchdogCheck for uptime/latency). Zero rows means
+/// the dashboard shows an empty state — never fabricated live numbers.
+model TrafficEvent {
+  id               String      @id @default(uuid())
+  projectId        String
+  project          Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deploymentId     String?
+  deployment       Deployment? @relation(fields: [deploymentId], references: [id], onDelete: SetNull)
+  statusCode       Int
+  bytesTransferred BigInt      @default(0)
+  latencyMs        Int         @default(0)
+  path             String?
+  recordedAt       DateTime    @default(now())
+
+  @@index([projectId, recordedAt])
+  @@index([deploymentId, recordedAt])
+}
+
+/// Point-in-time snapshot of a project's active deployment + config.
+/// Distinct from DbBackup (Postgres dumps). A snapshot is STORED only after
+/// the bundle is written and the checksum verifies.
+model ProjectBackup {
+  id           String      @id @default(uuid())
+  projectId    String
+  project      Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deploymentId String?
+  deployment   Deployment? @relation(fields: [deploymentId], references: [id], onDelete: SetNull)
+  label        String
+  /// AUTO | MANUAL
+  trigger      String
+  sizeBytes    BigInt      @default(0)
+  checksum     String?
+  storageKey   String?
+  /// PENDING | STORED | FAILED | RESTORING | RESTORED
+  status       String      @default("PENDING")
+  failureReason String?
+  createdAt    DateTime    @default(now())
+  restores     ProjectBackupRestore[]
+
+  @@index([projectId, createdAt])
+}
+
+/// Audit trail for one-click restores.
+model ProjectBackupRestore {
+  id                    String        @id @default(uuid())
+  backupId              String
+  backup                ProjectBackup @relation(fields: [backupId], references: [id], onDelete: Cascade)
+  projectId             String
+  project               Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  restoredBy            String
+  previousDeploymentId  String?
+  restoredDeploymentId  String?
+  createdAt             DateTime      @default(now())
+
+  @@index([projectId, createdAt])
+  @@index([backupId])
 }
 
 /// Per-project, period-bucketed usage ledger. All quantities are integers:

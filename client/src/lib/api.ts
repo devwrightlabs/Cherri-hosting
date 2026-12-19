@@ -175,6 +175,25 @@ export const projectsApi = {
       responseType: 'blob',
       timeout: 60000,
     }),
+  analytics: (id: string, range: '24h' | '7d' | '30d') =>
+    apiClient.get(`/projects/${id}/analytics`, { params: { range } }),
+  members: (id: string) => apiClient.get(`/projects/${id}/members`),
+  inviteMember: (id: string, piUsername: string, role: string) =>
+    apiClient.post(`/projects/${id}/members/invite`, { piUsername, role }),
+  changeMemberRole: (id: string, memberId: string, role: string) =>
+    apiClient.patch(`/projects/${id}/members/${memberId}`, { role }),
+  revokeMember: (id: string, memberId: string) =>
+    apiClient.delete(`/projects/${id}/members/${memberId}`),
+  backups: (id: string) => apiClient.get(`/projects/${id}/backups`),
+  createBackup: (id: string, label?: string) =>
+    apiClient.post(`/projects/${id}/backups`, label ? { label } : {}),
+  downloadBackup: (id: string, backupId: string) =>
+    apiClient.get(`/projects/${id}/backups/${backupId}/download`, {
+      responseType: 'blob',
+      timeout: 60000,
+    }),
+  restoreBackup: (id: string, backupId: string) =>
+    apiClient.post(`/projects/${id}/backups/${backupId}/restore`),
   listCustomHostnames: (id: string) =>
     apiClient.get<CustomHostnameListResponse>(`/projects/${id}/custom-hostnames`),
   addCustomHostname: (id: string, hostname: string) =>
@@ -211,6 +230,16 @@ export const projectsApi = {
     apiClient.post<{ activeDeployment: Deployment; rolledBackFromId: string | null }>(
       `/projects/${projectId}/deployments/${deploymentId}/rollback`,
     ),
+};
+
+export const analyticsApi = {
+  overview: (range: '24h' | '7d' | '30d') =>
+    apiClient.get('/analytics/overview', { params: { range } }),
+};
+
+export const invitesApi = {
+  pending: () => apiClient.get('/invites/pending'),
+  accept: (token: string) => apiClient.post(`/invites/${token}/accept`),
 };
 
 export interface DnsRecordInstruction {
