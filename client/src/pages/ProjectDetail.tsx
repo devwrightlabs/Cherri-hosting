@@ -8,6 +8,9 @@ import Button from '../components/ui/Button';
 import Skeleton from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
 import DeploymentCard from '../components/dashboard/DeploymentCard';
+import PiStudioImportPanel from '../components/pi/PiStudioImportPanel';
+import PiReadinessScorecard from '../components/pi/PiReadinessScorecard';
+import PiPaymentProxyPanel from '../components/pi/PiPaymentProxyPanel';
 import { useToast } from '../components/ui/Toast';
 import { projectsApi, deploymentsApi, statusApi } from '../lib/api';
 import { Project, Deployment } from '../types';
@@ -218,6 +221,17 @@ export default function ProjectDetail() {
           </Link>
         </div>
       </div>
+
+      <PiStudioImportPanel
+        projectId={project.id}
+        onDeployed={() => {
+          deploymentsApi.listByProject(project.id).then((deplRes) => {
+            setDeployments((deplRes.data as { deployments: Deployment[] }).deployments);
+          }).catch(() => undefined);
+        }}
+      />
+      <PiReadinessScorecard projectId={project.id} />
+      <PiPaymentProxyPanel projectId={project.id} enabled={project.piProxyEnabled} />
 
       {/* Live deployment */}
       {activeDeployment && (

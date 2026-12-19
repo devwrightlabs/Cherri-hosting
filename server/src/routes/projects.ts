@@ -15,6 +15,7 @@ import {
 } from '../services/exportService';
 import { deleteProjectFully, DeletionError } from '../services/deletionService';
 import { withLiveUrl } from '../utils/gateway';
+import { toPublicProject } from '../utils/publicProject';
 
 export const projectsRouter = Router();
 projectsRouter.use(piAuthMiddleware);
@@ -54,7 +55,9 @@ projectsRouter.get('/', async (req: AuthenticatedRequest, res: Response): Promis
     // Live URLs are derived at read time (dedicated gateway when configured),
     // so legacy rows get the working link too.
     res.json({
-      projects: projects.map((p) => ({ ...p, deployments: p.deployments.map(withLiveUrl) })),
+      projects: projects.map((p) =>
+        toPublicProject({ ...p, deployments: p.deployments.map(withLiveUrl) }),
+      ),
     });
   } catch (err) {
     logger.error('Failed to list projects', { error: err });
@@ -75,7 +78,7 @@ projectsRouter.post('/', async (req: AuthenticatedRequest, res: Response): Promi
     const project = await prisma.project.create({
       data: { ...parsed.data, userId: req.user!.id },
     });
-    res.status(201).json({ project });
+    res.status(201).json({ project: toPublicProject(project) });
   } catch (err) {
     logger.error('Failed to create project', { error: err });
     res.status(500).json({ error: 'Failed to create project' });
@@ -121,7 +124,9 @@ projectsRouter.get('/:id', async (req: AuthenticatedRequest, res: Response): Pro
       return;
     }
     // Live URLs derived at read time — see gateway.ts.
-    res.json({ project: { ...project, deployments: project.deployments.map(withLiveUrl) } });
+    res.json({
+      project: toPublicProject({ ...project, deployments: project.deployments.map(withLiveUrl) }),
+    });
   } catch (err) {
     logger.error('Failed to get project', { error: err });
     res.status(500).json({ error: 'Failed to get project' });
@@ -180,7 +185,7 @@ projectsRouter.patch('/:id', async (req: AuthenticatedRequest, res: Response): P
       where: { id: getRouteParam(req.params.id) },
       data: parsed.data,
     });
-    res.json({ project });
+    res.json({ project: toPublicProject(project) });
   } catch (err) {
     logger.error('Failed to update project', { error: err });
     res.status(500).json({ error: 'Failed to update project' });

@@ -14,6 +14,7 @@ import { deploymentStatusLabel } from '../lib/statusLabels';
 import QuickDeploy from '../components/dashboard/QuickDeploy';
 import DomainGateway from '../components/dashboard/DomainGateway';
 import WatchdogWidget from '../components/dashboard/WatchdogWidget';
+import PiReadinessScorecard from '../components/pi/PiReadinessScorecard';
 import Spinner from '../components/ui/Spinner';
 import Skeleton from '../components/ui/Skeleton';
 import SystemStatusBanner from '../components/SystemStatusBanner';
@@ -160,6 +161,7 @@ export default function Dashboard() {
 
       {/* Subscription + domain features */}
       <DomainGateway projects={projects} />
+      {projects[0] && <PiReadinessScorecard projectId={projects[0].id} compact />}
       <WatchdogWidget />
 
       {/* Recent projects */}

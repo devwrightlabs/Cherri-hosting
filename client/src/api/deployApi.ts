@@ -160,8 +160,14 @@ export async function stageDeploy(
 /**
  * POST /api/deployments/:stageId/pin — pin a previously staged upload to IPFS.
  */
-export async function pinStaged(stageId: string): Promise<DeployFilesResult> {
-  const res = await apiClient.post(`/deployments/${stageId}/pin`);
+export async function pinStaged(
+  stageId: string,
+  attestation?: { agreed: true; termsVersion: string },
+): Promise<DeployFilesResult> {
+  const res = await apiClient.post(
+    `/deployments/${stageId}/pin`,
+    attestation ? { attestation } : undefined,
+  );
   return (res.data as { deployment: DeployFilesResult }).deployment;
 }
 

@@ -31,6 +31,13 @@ export interface Project {
   description?: string;
   userId: string;
   customDomain?: string;
+  piValidationKey?: string | null;
+  piPrivacyUrl?: string | null;
+  piTermsUrl?: string | null;
+  piDomainVerified?: boolean;
+  piSmokeTestPassed?: boolean;
+  piProxyEnabled?: boolean;
+  piApiKeyConfigured?: boolean;
   lifecycleStatus?: string;
   deletionFailureReason?: string | null;
   createdAt: string;
