@@ -52,6 +52,7 @@ import { piPaymentProxyRouter } from './routes/piPaymentProxy';
 import { piUsageRouter } from './routes/piUsage';
 import { startWatchdog } from './services/watchdogService';
 import { analyticsRouter } from './routes/analytics';
+import { analyticsIngestLimiter } from './middleware/analyticsIngest';
 import { invitesRouter } from './routes/members';
 import { startProjectBackupReconciler } from './services/projectBackupReconciler';
 import { prisma } from './utils/prismaClient';
@@ -232,6 +233,8 @@ const hostedAppLimiter = rateLimit({
 });
 app.use('/api/proxy', hostedAppLimiter);
 app.use('/api/pi-usage', hostedAppLimiter);
+app.use('/api/analytics/collect', analyticsIngestLimiter);
+app.use('/api/analytics/pixel.gif', analyticsIngestLimiter);
 app.use('/api', (req, res, next) => {
   if (req.path.startsWith('/proxy') || req.path.startsWith('/pi-usage')) return next();
   return limiter(req, res, next);

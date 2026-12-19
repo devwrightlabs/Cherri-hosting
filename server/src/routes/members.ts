@@ -26,7 +26,9 @@ membersRouter.get(
   requireProjectRole('VIEWER'),
   async (req: ProjectAuthorizedRequest, res: Response): Promise<void> => {
     try {
-      const data = await listProjectMembers(getRouteParam(req.params.id));
+      const data = await listProjectMembers(getRouteParam(req.params.id), {
+        includeInviteTokens: req.projectAccess?.role === 'ADMIN',
+      });
       res.json(data);
     } catch (err) {
       if (err instanceof TeamError) {

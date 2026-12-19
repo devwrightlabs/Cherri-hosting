@@ -17,6 +17,7 @@ import { Subscription } from '../types';
 import { ANNUAL_MULTIPLIER, TIER_LABELS, TIER_STORAGE_LABELS } from '../lib/constants';
 import { PLAN_TIERS, PRICING_FAQ, estimateRateLabel, type PlanTier } from '../lib/pricingCatalog';
 import { usePublicPricing } from '../hooks/usePublicPricing';
+import { openExternal } from '../lib/openExternal';
 
 interface SubscriptionData {
   subscription: Subscription | null;
@@ -133,13 +134,26 @@ export default function Pricing() {
 
   const confirmCheckout = async () => {
     if (!checkout) return;
-    if (!window.Pi) {
-      toastError('Open this app in Pi Browser to pay with Pi.');
-      return;
-    }
     const { tierKey, catalogKey, tierLabel, months, quoteId, amount, env } = checkout;
     setPayingTier(tierKey);
     const periodLabel = months === 12 ? '1 year' : '1 month';
+
+    try {
+      const pipeg = await billingApi.checkout(quoteId, env);
+      if (pipeg.data.provider === 'pipeg' && pipeg.data.checkoutUrl) {
+        openExternal(pipeg.data.checkoutUrl);
+        setPayingTier(null);
+        return;
+      }
+    } catch {
+      // PiPeg is optional. Fall through to the Pi Wallet checkout.
+    }
+
+    if (!window.Pi) {
+      toastError('Open this app in Pi Browser to pay with Pi.');
+      setPayingTier(null);
+      return;
+    }
 
     await window.Pi.authenticate(['username', 'payments'], () => undefined);
     window.Pi.createPayment(
@@ -394,9 +408,9 @@ export default function Pricing() {
 
   // Public pricing page (pre-auth) → standalone mobile layout, no tab bar.
   return (
-    <div className="min-h-[100dvh] bg-surface-950">
+    <div className="min-h-[100dvh] bg-surface-950 overflow-x-hidden">
       <header className="safe-top bg-surface-950/90 backdrop-blur-md border-b border-hairline">
-        <div className="h-14 px-4 sm:px-6 flex items-center max-w-screen-sm mx-auto w-full">
+        <div className="h-14 px-4 flex items-center max-w-[430px] mx-auto w-full">
           <Link to="/" className="inline-flex min-h-[44px] items-center gap-2">
             <LogoMark size={26} />
             <span className="font-display font-bold text-ink text-[15px] tracking-tight">
@@ -405,7 +419,7 @@ export default function Pricing() {
           </Link>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-screen-sm px-4 sm:px-6 pt-6 pb-8 space-y-6">
+      <main className="mx-auto w-full max-w-[430px] px-4 pt-6 pb-8 space-y-6">
         {body}
       </main>
     </div>

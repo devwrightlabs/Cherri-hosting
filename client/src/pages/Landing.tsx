@@ -1,6 +1,8 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect } from 'react';
 import { usePiAuth } from '../hooks/usePiAuth';
 import { usePublicPricing } from '../hooks/usePublicPricing';
+import { consumeAuthRedirect } from '../lib/authRedirect';
 import LogoMark from '../components/ui/LogoMark';
 import Button from '../components/ui/Button';
 import Skeleton from '../components/ui/Skeleton';
@@ -51,12 +53,20 @@ const features = [
 export default function Landing() {
   const { isAuthenticated, isLoading, error, signIn } = usePiAuth();
   const { livePi, state, isEstimate, source, reload } = usePublicPricing();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const next = consumeAuthRedirect(searchParams.get('redirect'));
+    if (next && next !== '/') navigate(next, { replace: true });
+  }, [isAuthenticated, navigate, searchParams]);
 
   return (
     <div className="min-h-[100dvh] bg-dark-gradient overflow-x-hidden">
       {/* Nav */}
       <header className="safe-top sticky top-0 z-50 bg-surface-950/85 backdrop-blur-md border-b border-hairline">
-        <div className="mx-auto flex h-14 w-full max-w-screen-sm items-center justify-between px-4 sm:px-6">
+        <div className="mx-auto flex h-14 w-full max-w-[430px] items-center justify-between px-4">
           <Link to="/" className="inline-flex min-h-[44px] items-center gap-2">
             <LogoMark size={26} />
             <span className="font-display font-bold text-ink text-[15px] tracking-tight">
@@ -76,7 +86,7 @@ export default function Landing() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-screen-sm px-4 sm:px-6">
+      <main className="mx-auto w-full max-w-[430px] min-w-0 px-4">
         {/* Hero */}
         <section className="pt-12 pb-10 text-center animate-fade-in">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gold/10 border border-gold/20 text-gold text-xs mb-6">

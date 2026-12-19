@@ -18,11 +18,16 @@ import { openExternal } from '../../lib/openExternal';
 interface PiReadinessScorecardProps {
   projectId: string;
   compact?: boolean;
+  canManage?: boolean;
 }
 
 const RING = 2 * Math.PI * 36;
 
-export default function PiReadinessScorecard({ projectId, compact = false }: PiReadinessScorecardProps) {
+export default function PiReadinessScorecard({
+  projectId,
+  compact = false,
+  canManage = true,
+}: PiReadinessScorecardProps) {
   const { success, error: toastError } = useToast();
   const [data, setData] = useState<PiReadinessResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -189,6 +194,7 @@ export default function PiReadinessScorecard({ projectId, compact = false }: PiR
             ))}
           </ul>
 
+          {canManage && (
           <div className="space-y-3">
             <Input
               label="Privacy policy URL"
@@ -241,6 +247,7 @@ export default function PiReadinessScorecard({ projectId, compact = false }: PiR
               </Button>
             </div>
           </div>
+          )}
         </>
       )}
     </Card>

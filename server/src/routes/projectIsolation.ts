@@ -1,7 +1,8 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
-import { piAuthMiddleware, AuthenticatedRequest } from '../middleware/piAuth';
+import { piAuthMiddleware } from '../middleware/piAuth';
 import { projectQuotaMiddleware } from '../middleware/projectQuota';
+import { requireProjectRole, type ProjectAuthorizedRequest } from '../middleware/requireProjectRole';
 import { prisma } from '../utils/prismaClient';
 import { logger } from '../utils/logger';
 import { getRouteParam } from '../utils/routeParams';
@@ -16,10 +17,10 @@ import { getStage, findLatestStageForProject } from '../services/stagingStore';
 export const projectIsolationRouter = Router();
 projectIsolationRouter.use(piAuthMiddleware);
 
-async function loadOwnedProject(projectId: string, userId: string) {
+async function loadAccessibleProject(projectId: string) {
   return prisma.project.findFirst({
-    where: { id: projectId, userId },
-    select: { id: true, name: true },
+    where: { id: projectId, lifecycleStatus: { not: 'DELETED' } },
+    select: { id: true, name: true, userId: true },
   });
 }
 
@@ -28,11 +29,12 @@ async function loadOwnedProject(projectId: string, userId: string) {
  */
 projectIsolationRouter.get(
   '/:id/isolation',
+  requireProjectRole('VIEWER'),
   projectQuotaMiddleware,
-  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  async (req: ProjectAuthorizedRequest, res: Response): Promise<void> => {
     const projectId = getRouteParam(req.params.id);
     try {
-      const project = await loadOwnedProject(projectId, req.user!.id);
+      const project = await loadAccessibleProject(projectId);
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
         return;
@@ -60,11 +62,12 @@ projectIsolationRouter.get(
  */
 projectIsolationRouter.get(
   '/:id/security/scans',
+  requireProjectRole('VIEWER'),
   projectQuotaMiddleware,
-  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  async (req: ProjectAuthorizedRequest, res: Response): Promise<void> => {
     const projectId = getRouteParam(req.params.id);
     try {
-      const project = await loadOwnedProject(projectId, req.user!.id);
+      const project = await loadAccessibleProject(projectId);
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
         return;
@@ -87,11 +90,12 @@ const scanBodySchema = z.object({
  */
 projectIsolationRouter.post(
   '/:id/security/scan',
+  requireProjectRole('ADMIN'),
   projectQuotaMiddleware,
-  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  async (req: ProjectAuthorizedRequest, res: Response): Promise<void> => {
     const projectId = getRouteParam(req.params.id);
     try {
-      const project = await loadOwnedProject(projectId, req.user!.id);
+      const project = await loadAccessibleProject(projectId);
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
         return;
@@ -102,11 +106,12 @@ projectIsolationRouter.post(
         return;
       }
 
+      const ownerId = req.projectAccess!.ownerId;
       const stage = parsed.data.stageId
         ? getStage(parsed.data.stageId)
-        : findLatestStageForProject(projectId, req.user!.id);
+        : findLatestStageForProject(projectId, ownerId);
 
-      if (!stage || stage.projectId !== projectId || stage.userId !== req.user!.id) {
+      if (!stage || stage.projectId !== projectId || stage.userId !== ownerId) {
         res.status(409).json({
           error: 'Upload a site bundle first so it can be scanned. Staged files expire after a short preview window.',
           kind: 'no_staged_bundle',

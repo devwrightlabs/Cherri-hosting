@@ -428,8 +428,29 @@ test('HTTP RBAC: viewer denied deploy/settings, deployer denied members, admin a
     const deployerBackupList = await api(url, 'GET', `/api/projects/${project.id}/backups`, deployerTok);
     assert.equal(deployerBackupList.status, 200);
 
+    const viewerUsage = await api(url, 'GET', `/api/projects/${project.id}/usage`, viewerTok);
+    assert.equal(viewerUsage.status, 200);
+
+    const viewerCap = await api(url, 'PUT', `/api/projects/${project.id}/spend-cap`, viewerTok, {
+      hardCapEnabled: true,
+      capReachedAction: 'THROTTLE',
+    });
+    assert.equal(viewerCap.status, 403);
+
+    const deployerCap = await api(url, 'PUT', `/api/projects/${project.id}/spend-cap`, deployerTok, {
+      hardCapEnabled: true,
+      capReachedAction: 'PAUSE',
+    });
+    assert.equal(deployerCap.status, 403);
+
     const adminPatch = await api(url, 'PATCH', `/api/projects/${project.id}`, adminTok, { name: 'Renamed by admin' });
     assert.equal(adminPatch.status, 200);
+
+    const adminCap = await api(url, 'PUT', `/api/projects/${project.id}/spend-cap`, adminTok, {
+      hardCapEnabled: true,
+      capReachedAction: 'THROTTLE',
+    });
+    assert.equal(adminCap.status, 200);
 
     const adminInvite = await api(url, 'POST', `/api/projects/${project.id}/members/invite`, adminTok, {
       piUsername: 'fresh-collab',

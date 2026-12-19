@@ -9,6 +9,7 @@ import { prisma } from '../../utils/prismaClient';
 import { logger } from '../../utils/logger';
 import { TIER_DOMAIN_LIMITS } from '../../utils/constants';
 import { validateCustomHostname } from './hostnameValidation';
+import { resolveProjectAccess } from '../projectAccess';
 import {
   CloudflareCustomHostname,
   CloudflareSaasApiError,
@@ -268,8 +269,12 @@ export function toView(
 }
 
 async function requireOwnedProject(projectId: string, userId: string) {
+  const access = await resolveProjectAccess(projectId, userId);
+  if (!access) {
+    throw new CustomHostnameError(404, 'NOT_FOUND', 'Project not found');
+  }
   const project = await prisma.project.findFirst({
-    where: { id: projectId, userId },
+    where: { id: access.projectId },
     select: { id: true, userId: true, lifecycleStatus: true },
   });
   if (!project) {
@@ -397,7 +402,7 @@ export async function provisionCustomHostname(
   userId: string,
   rawHostname: unknown,
 ): Promise<CustomHostnameView> {
-  await requireOwnedProject(projectId, userId);
+  const project = await requireOwnedProject(projectId, userId);
 
   const validated = validateCustomHostname(rawHostname, extraReservedHosts());
   if (!validated.ok) {
@@ -423,7 +428,7 @@ export async function provisionCustomHostname(
     });
   }
 
-  await enforceDomainLimit(userId, projectId);
+  await enforceDomainLimit(project.userId, projectId);
 
   let cf: CloudflareCustomHostname;
   try {
