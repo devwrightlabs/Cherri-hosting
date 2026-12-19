@@ -10,6 +10,7 @@ import { centralErrorHandler } from './middleware/errorHandler';
 import { authRouter } from './routes/auth';
 import { fullstackTemplatesRouter } from './routes/fullstackTemplates';
 import { projectsRouter } from './routes/projects';
+import { projectIsolationRouter } from './routes/projectIsolation';
 import { customHostnamesRouter } from './routes/customHostnames';
 import { templatesRouter } from './routes/templates';
 import { projectEnvRouter } from './routes/projectEnv';
@@ -328,6 +329,7 @@ app.get('/api/status', (_req, res) => {
 
 // Routes
 app.use('/api/auth', authRouter);
+app.use('/api/projects', projectIsolationRouter);
 app.use('/api/projects', customHostnamesRouter);
 app.use('/api/templates', fullstackTemplatesRouter);
 app.use('/api/projects', projectsRouter);

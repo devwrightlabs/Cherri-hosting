@@ -175,6 +175,10 @@ export const projectsApi = {
       responseType: 'blob',
       timeout: 60000,
     }),
+  isolation: (id: string) => apiClient.get<ProjectIsolationResponse>(`/projects/${id}/isolation`),
+  scans: (id: string) => apiClient.get<{ scans: PreDeployScanReport[] }>(`/projects/${id}/security/scans`),
+  runScan: (id: string, stageId?: string) =>
+    apiClient.post<{ scan: PreDeployScanReport }>(`/projects/${id}/security/scan`, stageId ? { stageId } : {}),
   analytics: (id: string, range: '24h' | '7d' | '30d') =>
     apiClient.get(`/projects/${id}/analytics`, { params: { range } }),
   members: (id: string) => apiClient.get(`/projects/${id}/members`),
@@ -325,6 +329,54 @@ export interface PiProxyEnableResult {
   approveUrl: string;
   completeUrl: string;
   note: string;
+}
+
+export type ScanStatus = 'PASS' | 'WARN' | 'BLOCKED';
+export type FindingSeverity = 'low' | 'medium' | 'high' | 'critical';
+
+export interface PreDeployFinding {
+  ruleId: string;
+  severity: FindingSeverity;
+  file: string;
+  snippet: string;
+  message: string;
+  remediation: string;
+}
+
+export interface PreDeployScanReport {
+  id: string;
+  projectId: string;
+  deploymentId: string | null;
+  status: ScanStatus;
+  findings: PreDeployFinding[];
+  filesScanned: number;
+  trigger: string;
+  createdAt: string;
+}
+
+export interface ProjectIsolationResponse {
+  isolation: {
+    isolated: boolean;
+    d1Namespace: string;
+    r2Prefix: string;
+    workerIsolationKey: string;
+  };
+  quota: {
+    tier: string;
+    limits: {
+      requestsPerMinute: number;
+      dailyRequestCap: number;
+      burstLimit: number;
+      burstWindowMs: number;
+      payloadSizeCap: number;
+    };
+    usedThisMinute: number;
+    usedToday: number;
+    usedBurst: number;
+    remainingMinute: number;
+    remainingDay: number;
+    remainingBurst: number;
+  };
 }
 
 export type EnvScope = 'production' | 'preview' | 'all';

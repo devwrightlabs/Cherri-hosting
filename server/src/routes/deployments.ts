@@ -11,6 +11,8 @@ import {
   scanContent,
   ScanVerdict,
 } from '../services/safety/contentScanner';
+import { scanAndPersist, filesFromSingle } from '../services/security/scanReports';
+import { enforceProjectQuotaOrRespond } from '../middleware/projectQuota';
 import { piAuthMiddleware, AuthenticatedRequest } from '../middleware/piAuth';
 import { prisma } from '../utils/prismaClient';
 import { describePinError } from '../services/ipfs';
@@ -93,6 +95,25 @@ import {
 
 export const deploymentsRouter = Router();
 deploymentsRouter.use(piAuthMiddleware);
+
+async function gatePreDeployScan(opts: {
+  projectId: string;
+  files: DeployFile[];
+  trigger: 'UPLOAD' | 'DEPLOY';
+  deploymentId?: string | null;
+}): Promise<{ blocked: boolean; report: Awaited<ReturnType<typeof scanAndPersist>>['report'] }> {
+  const { result, report } = await scanAndPersist(opts);
+  return { blocked: result.status === 'BLOCKED', report };
+}
+
+function blockedScanPayload(report: Awaited<ReturnType<typeof scanAndPersist>>['report']) {
+  return {
+    error:
+      'This upload was blocked by the pre-deploy security scan. Review the findings, remove the flagged content, and try again.',
+    kind: 'predeploy_scan_blocked',
+    scan: report,
+  };
+}
 
 // ─── Multer ──────────────────────────────────────────────────────────────────
 // Absolute ceiling = Tier 2 limit (1 GB) — enough for in-memory processing.
@@ -218,6 +239,16 @@ async function respondBuildOrStage(
     return;
   }
 
+  const ingestScan = await gatePreDeployScan({
+    projectId,
+    files: allFiles,
+    trigger: 'UPLOAD',
+  });
+  if (ingestScan.blocked) {
+    res.status(422).json(blockedScanPayload(ingestScan.report));
+    return;
+  }
+
   // Does this project need a server-side backend? PAID tiers can deploy one
   // (a service + database); the front-end still pins to IPFS regardless. The
   // offer is surfaced here; provisioning is enforced server-side on the
@@ -240,6 +271,15 @@ async function respondBuildOrStage(
       });
       return;
     }
+    const gated = await gatePreDeployScan({
+      projectId,
+      files: resolution.files,
+      trigger: 'UPLOAD',
+    });
+    if (gated.blocked) {
+      res.status(422).json(blockedScanPayload(gated.report));
+      return;
+    }
     const sdk = scanPiSdk(resolution.files);
     const stage = createStage({
       userId,
@@ -253,6 +293,7 @@ async function respondBuildOrStage(
     res.status(200).json({
       needsBuild: false,
       deployable: true,
+      scan: gated.report,
       stageId: stage.id,
       projectType: resolution.projectType,
       rootPrefix: resolution.rootPrefix,
@@ -356,6 +397,18 @@ async function respondBuildOrStage(
       return {
         ok: false,
         error: 'Storage quota exceeded. Upgrade to get more IPFS storage.',
+      };
+    }
+    const gated = await gatePreDeployScan({
+      projectId,
+      files: resolved.files,
+      trigger: 'UPLOAD',
+    });
+    if (gated.blocked) {
+      return {
+        ok: false,
+        error:
+          'The build output was blocked by the pre-deploy security scan. Open the project Security panel for the findings and remediation.',
       };
     }
     const sdk = scanPiSdk(resolved.files);
@@ -638,6 +691,27 @@ export async function executePin(opts: {
       data: { status: 'UPLOADING' },
     });
     await startStep(deploymentId, 'uploading', 'Uploading files for publishing.');
+
+    // ── Pre-deploy phishing / malware scan (blocks high/critical) ────────────
+    const filesToScan =
+      pinFiles && pinFiles.length > 0 ? pinFiles : filesFromSingle(singleFile);
+    if (filesToScan.length > 0) {
+      const gated = await gatePreDeployScan({
+        projectId,
+        files: filesToScan,
+        trigger: 'DEPLOY',
+        deploymentId,
+      });
+      if (gated.blocked) {
+        const reasons = gated.report.findings
+          .filter((f) => f.severity === 'high' || f.severity === 'critical')
+          .map((f) => `${f.ruleId} in ${f.file}: ${f.message}`)
+          .join(' ');
+        throw new Error(
+          `Your deployment was blocked by the pre-deploy security scan. ${reasons} Review the Security panel on this project for the matched snippets and how to fix them.`,
+        );
+      }
+    }
 
     // ── T2.2: Pre-publish content scan ────────────────────────────────────────
     // Run the content scanner on the files BEFORE any hardening or pin.
@@ -1008,6 +1082,9 @@ deploymentsRouter.post(
       }
 
       const rawUploadSize = multerFiles.reduce((acc, f) => acc + BigInt(f.size), 0n);
+      if (!(await enforceProjectQuotaOrRespond(req, res, projectId, Number(rawUploadSize)))) {
+        return;
+      }
       if (rawUploadSize > BigInt(maxUploadBytesForTier(user.tier))) {
         res.status(413).json({
           error: `Upload size (${(Number(rawUploadSize) / 1024 / 1024).toFixed(1)} MB) exceeds your plan's per-upload limit. Upgrade to upload larger projects.`,
@@ -1033,6 +1110,19 @@ deploymentsRouter.post(
       if (pinFiles) {
         const { type, entryPoint } = detectProjectType(pinFiles.map((f) => f.path));
         logger.info('Project type detected', { projectId, type, entryPoint, fileCount: pinFiles.length });
+      }
+
+      const oneShotFiles = pinFiles && pinFiles.length > 0 ? pinFiles : filesFromSingle(single);
+      if (oneShotFiles.length > 0) {
+        const gated = await gatePreDeployScan({
+          projectId,
+          files: oneShotFiles,
+          trigger: 'UPLOAD',
+        });
+        if (gated.blocked) {
+          res.status(422).json(blockedScanPayload(gated.report));
+          return;
+        }
       }
 
       const deployment = await createVersionedDeployment({
@@ -1114,6 +1204,9 @@ deploymentsRouter.post(
       }
 
       const rawUploadSize = multerFiles.reduce((acc, f) => acc + BigInt(f.size), 0n);
+      if (!(await enforceProjectQuotaOrRespond(req, res, projectId, Number(rawUploadSize)))) {
+        return;
+      }
       if (rawUploadSize > BigInt(maxUploadBytesForTier(user.tier))) {
         res.status(413).json({
           error: `Upload size (${(Number(rawUploadSize) / 1024 / 1024).toFixed(1)} MB) exceeds your plan's per-upload limit. Upgrade to upload larger projects.`,
@@ -1131,6 +1224,16 @@ deploymentsRouter.post(
 
       if (allFiles.length === 0) {
         res.status(400).json({ error: 'No deployable files found in the upload.' });
+        return;
+      }
+
+      const ingestScan = await gatePreDeployScan({
+        projectId,
+        files: allFiles,
+        trigger: 'UPLOAD',
+      });
+      if (ingestScan.blocked) {
+        res.status(422).json(blockedScanPayload(ingestScan.report));
         return;
       }
 
@@ -1156,6 +1259,16 @@ deploymentsRouter.post(
           error: 'Storage quota exceeded. Upgrade to get more IPFS storage.',
           kind: 'storage_limit',
         });
+        return;
+      }
+
+      const gated = await gatePreDeployScan({
+        projectId,
+        files: resolution.files,
+        trigger: 'UPLOAD',
+      });
+      if (gated.blocked) {
+        res.status(422).json(blockedScanPayload(gated.report));
         return;
       }
 
@@ -1191,6 +1304,7 @@ deploymentsRouter.post(
           .slice(0, 50)
           .map((f) => ({ path: f.path, size: f.buffer.length })),
         sdk,
+        scan: gated.report,
         previewPath: `/preview/${stage.id}/`,
       });
     } catch (err) {
@@ -1253,6 +1367,9 @@ deploymentsRouter.post(
       }
 
       const rawUploadSize = multerFiles.reduce((acc, f) => acc + BigInt(f.size), 0n);
+      if (!(await enforceProjectQuotaOrRespond(req, res, projectId, Number(rawUploadSize)))) {
+        return;
+      }
       if (rawUploadSize > BigInt(maxUploadBytesForTier(user.tier))) {
         res.status(413).json({
           error: `Upload size (${(Number(rawUploadSize) / 1024 / 1024).toFixed(1)} MB) exceeds your plan's per-upload limit. Upgrade to upload larger projects.`,
@@ -1485,6 +1602,9 @@ deploymentsRouter.post(
       const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
       if (!user) {
         res.status(404).json({ error: 'User not found' });
+        return;
+      }
+      if (!(await enforceProjectQuotaOrRespond(req, res, projectId, 0))) {
         return;
       }
 
@@ -1991,6 +2111,11 @@ deploymentsRouter.post(
         return;
       }
 
+      if (!(await enforceProjectQuotaOrRespond(req, res, stage.projectId, stage.totalBytes))) {
+        releaseStage(stage.id);
+        return;
+      }
+
       const size = BigInt(stage.totalBytes);
       if (user.storageUsed + size > user.storageLimit) {
         releaseStage(stage.id);
@@ -2037,6 +2162,19 @@ deploymentsRouter.post(
         where: { id: stage.projectId },
         data: { ipfsAddonEnabled: ipfsAddon },
       });
+
+      if (stage.files.length > 0) {
+        const gated = await gatePreDeployScan({
+          projectId: stage.projectId,
+          files: stage.files,
+          trigger: 'DEPLOY',
+        });
+        if (gated.blocked) {
+          releaseStage(stage.id);
+          res.status(422).json(blockedScanPayload(gated.report));
+          return;
+        }
+      }
 
       const deployment = await createVersionedDeployment({
         projectId: stage.projectId,

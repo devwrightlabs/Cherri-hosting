@@ -232,6 +232,7 @@ export async function deleteProjectFully(
   }
 
   await prisma.$transaction(async (tx) => {
+    await tx.preDeployScanReport.deleteMany({ where: { projectId } });
     await tx.project.update({
       where: { id: projectId },
       data: { activeDeploymentId: null },

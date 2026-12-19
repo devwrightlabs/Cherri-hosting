@@ -7,6 +7,7 @@ import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import Skeleton from '../components/ui/Skeleton';
 import ErrorState from '../components/ui/ErrorState';
+import SecurityIsolationPanel from '../components/project/SecurityIsolationPanel';
 import CustomHttpsDomains from '../components/dashboard/CustomHttpsDomains';
 import PiPortalSetupPanel from '../components/project/PiPortalSetupPanel';
 import PiStudioImportPanel from '../components/pi/PiStudioImportPanel';
@@ -481,6 +482,7 @@ export default function ProjectDetail() {
         />
       </div>
 
+      <SecurityIsolationPanel projectId={project.id} />
       <UsageSpendCapsPanel projectId={project.id} projectName={project.name} />
 
       {/* Data & Portability */}

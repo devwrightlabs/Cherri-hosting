@@ -15,6 +15,8 @@ import {
 } from '../services/exportService';
 import { deleteProjectFully, DeletionError } from '../services/deletionService';
 import { withLiveUrl } from '../utils/gateway';
+import { allocateTenantIsolation } from '../services/isolation/tenantIsolation';
+import { projectQuotaMiddleware } from '../middleware/projectQuota';
 import { accessibleProjectsWhere, resolveProjectAccess } from '../services/projectAccess';
 import { assertProjectRole } from '../middleware/requireProjectRole';
 import { requireProjectRole } from '../middleware/requireProjectRole';
@@ -129,7 +131,16 @@ projectsRouter.post('/', async (req: AuthenticatedRequest, res: Response): Promi
     const project = await prisma.project.create({
       data: { ...parsed.data, userId: req.user!.id },
     });
-    res.status(201).json({ project: toPublicProject(project) });
+    const keys = allocateTenantIsolation(project.id);
+    const isolated = await prisma.project.update({
+      where: { id: project.id },
+      data: {
+        d1Namespace: keys.d1Namespace,
+        r2Prefix: keys.r2Prefix,
+        workerIsolationKey: keys.workerIsolationKey,
+      },
+    });
+    res.status(201).json({ project: toPublicProject(isolated) });
   } catch (err) {
     logger.error('Failed to create project', { error: err });
     res.status(500).json({ error: 'Failed to create project' });
@@ -294,7 +305,7 @@ projectsRouter.post(
 /**
  * GET /api/projects/:id — get a single project with all deployments.
  */
-projectsRouter.get('/:id', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+projectsRouter.get('/:id', projectQuotaMiddleware, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const access = await resolveProjectAccess(getRouteParam(req.params.id), req.user!.id);
     if (!access) {
@@ -366,7 +377,7 @@ projectsRouter.get('/:id', async (req: AuthenticatedRequest, res: Response): Pro
  * When `customDomain` is being set (non-empty), enforces the per-tier domain
  * mapping limit before persisting.
  */
-projectsRouter.patch('/:id', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+projectsRouter.patch('/:id', projectQuotaMiddleware, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const parsed = createProjectSchema.partial().safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid request body', details: parsed.error.flatten() });
