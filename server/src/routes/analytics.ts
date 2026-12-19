@@ -3,8 +3,8 @@
  *
  * GET  /api/analytics/overview?range=24h|7d|30d
  * GET  /api/projects/:id/analytics?range=...   (also mounted from projects)
- * POST /api/analytics/collect                  (public beacon — records a real event)
- * GET  /api/analytics/pixel.gif                (public 1x1 beacon)
+ * POST /api/analytics/collect                  (token-protected ingest)
+ * GET  /api/analytics/pixel.gif                (public 1x1 beacon, rate-limited)
  */
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
@@ -19,6 +19,7 @@ import {
 import { prisma } from '../utils/prismaClient';
 import { logger } from '../utils/logger';
 import { getRouteParam } from '../utils/routeParams';
+import { requireAnalyticsIngestAuth } from '../middleware/analyticsIngest';
 
 export const analyticsRouter = Router();
 
@@ -55,7 +56,7 @@ const collectSchema = z.object({
   path: z.string().max(500).optional(),
 });
 
-analyticsRouter.post('/collect', async (req: Request, res: Response): Promise<void> => {
+analyticsRouter.post('/collect', requireAnalyticsIngestAuth, async (req: Request, res: Response): Promise<void> => {
   const parsed = collectSchema.safeParse(req.body ?? {});
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid analytics event' });

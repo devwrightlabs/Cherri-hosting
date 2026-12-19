@@ -19,8 +19,18 @@ import Skeleton from '../components/ui/Skeleton';
 import SystemStatusBanner from '../components/SystemStatusBanner';
 import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../providers/AuthProvider';
-import { projectsApi, extractApiError } from '../lib/api';
+import { projectsApi, invitesApi, extractApiError } from '../lib/api';
 import { Deployment, Project } from '../types';
+import { roleLabel } from '../lib/analyticsCharts';
+
+interface PendingInvite {
+  id: string;
+  token: string;
+  role: string;
+  projectId: string;
+  projectName: string;
+  expiresAt: string;
+}
 
 function relativeTime(dateStr: string): string {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -46,7 +56,12 @@ export default function Dashboard() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [projectsError, setProjectsError] = useState('');
-  const { error: toastError } = useToast();
+  const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
+  const [invitesLoading, setInvitesLoading] = useState(true);
+  const [invitesError, setInvitesError] = useState('');
+  const [acceptingId, setAcceptingId] = useState<string | null>(null);
+  const [acceptedInvite, setAcceptedInvite] = useState('');
+  const { error: toastError, success } = useToast();
 
   const loadProjects = useCallback(() => {
     setProjectsError('');
@@ -62,9 +77,37 @@ export default function Dashboard() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const loadInvites = useCallback(() => {
+    setInvitesError('');
+    setInvitesLoading(true);
+    invitesApi
+      .pending()
+      .then((res) => setPendingInvites((res.data as { invites: PendingInvite[] }).invites ?? []))
+      .catch((err) => {
+        setInvitesError(extractApiError(err, 'Could not load pending invites.'));
+      })
+      .finally(() => setInvitesLoading(false));
+  }, []);
+
   useEffect(() => {
     loadProjects();
-  }, [loadProjects]);
+    loadInvites();
+  }, [loadProjects, loadInvites]);
+
+  async function handleAcceptInvite(invite: PendingInvite): Promise<void> {
+    setAcceptingId(invite.id);
+    try {
+      await invitesApi.accept(invite.token);
+      setAcceptedInvite(invite.projectName);
+      success(`Joined ${invite.projectName}`);
+      setPendingInvites((prev) => prev.filter((row) => row.id !== invite.id));
+      loadProjects();
+    } catch (err) {
+      toastError(extractApiError(err, 'Could not accept this invite.'));
+    } finally {
+      setAcceptingId(null);
+    }
+  }
 
   const allDeployments: Deployment[] = projects
     .flatMap((p) => p.deployments ?? [])
@@ -101,6 +144,49 @@ export default function Dashboard() {
         title={`Welcome${user?.username ? `, ${user.username}` : ''}`}
         subtitle="Deploy static sites to Cloudflare Edge, then open the live preview."
       />
+
+      <section className="mx-auto w-full max-w-screen-sm overflow-x-hidden">
+        {invitesLoading ? (
+          <Card>
+            <Skeleton className="h-4 w-32 mb-3" />
+            <Skeleton className="h-11 w-full" />
+          </Card>
+        ) : invitesError ? (
+          <Card>
+            <p className="text-sm font-semibold text-ink">Pending invites did not load</p>
+            <p className="text-xs text-ink-mut mt-1">{invitesError} Your invites are still saved.</p>
+            <button
+              type="button"
+              className="mt-2 inline-flex min-h-[44px] items-center text-sm font-medium underline"
+              onClick={loadInvites}
+            >
+              Try again
+            </button>
+          </Card>
+        ) : pendingInvites.length === 0 && !acceptedInvite ? null : (
+          <div className="space-y-3">
+            <h2 className="text-sm font-semibold text-ink">Pending invites</h2>
+            {acceptedInvite && pendingInvites.length === 0 && (
+              <Card>
+                <p className="text-sm text-ink">Joined {acceptedInvite}</p>
+              </Card>
+            )}
+            {pendingInvites.map((invite) => (
+              <Card key={invite.id}>
+                <p className="text-sm font-semibold text-ink truncate">{invite.projectName}</p>
+                <p className="text-xs text-ink-mut mt-0.5">{roleLabel(invite.role)} invite</p>
+                <Button
+                  className="w-full mt-3"
+                  isLoading={acceptingId === invite.id}
+                  onClick={() => void handleAcceptInvite(invite)}
+                >
+                  Accept invite
+                </Button>
+              </Card>
+            ))}
+          </div>
+        )}
+      </section>
 
       <Link to="/analytics" className="block">
         <Card className="flex items-center justify-between min-h-[44px]">

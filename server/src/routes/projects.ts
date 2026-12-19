@@ -545,6 +545,10 @@ projectsRouter.delete('/:id', async (req: AuthenticatedRequest, res: Response): 
   try {
     const access = await assertProjectRole(req, res, projectId, 'ADMIN');
     if (!access) return;
+    if (!access.isOwner || access.ownerId !== req.user!.id) {
+      res.status(403).json({ error: 'Only the project owner can delete this app.' });
+      return;
+    }
     const result = await deleteProjectFully(projectId, access.ownerId);
     if (result.status === 'DELETED') {
       res.status(204).send();

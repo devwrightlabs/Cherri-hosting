@@ -463,11 +463,9 @@ export default function ProjectDetail() {
         </Card>
       )}
 
+      <CustomHttpsDomains projectId={project.id} canMutate={canAdmin(project.role ?? 'ADMIN')} />
       {canAdmin(project.role ?? 'ADMIN') && (
-        <>
-          <CustomHttpsDomains projectId={project.id} />
-          <PiPortalSetupPanel projectId={project.id} />
-        </>
+        <PiPortalSetupPanel projectId={project.id} />
       )}
 
       {activeDeployment && (
@@ -497,7 +495,7 @@ export default function ProjectDetail() {
 
       <SecurityIsolationPanel
         projectId={project.id}
-        canScan={canDeploy(project.role ?? 'ADMIN')}
+        canScan={canAdmin(project.role ?? 'ADMIN')}
       />
       <UsageSpendCapsPanel
         projectId={project.id}
@@ -561,7 +559,7 @@ export default function ProjectDetail() {
       </div>
 
       {/* Danger Zone */}
-      {canAdmin(project.role ?? 'ADMIN') && (
+      {project.isOwner === true && (
       <div>
         <h2 className="text-base font-semibold text-ink font-display mb-3">
           Danger zone

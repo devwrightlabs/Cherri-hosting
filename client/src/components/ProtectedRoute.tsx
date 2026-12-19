@@ -1,11 +1,13 @@
 import React from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../providers/AuthProvider';
 import Skeleton from './ui/Skeleton';
 import ErrorState from './ui/ErrorState';
+import { rememberAuthRedirect } from '../lib/authRedirect';
 
 export default function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading, refreshUser, token } = useAuth();
+  const location = useLocation();
 
   if (isLoading) {
     return (
@@ -34,7 +36,9 @@ export default function ProtectedRoute({ children }: { children: React.ReactNode
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/" replace />;
+    const returnTo = `${location.pathname}${location.search}`;
+    rememberAuthRedirect(returnTo);
+    return <Navigate to={`/?redirect=${encodeURIComponent(returnTo)}`} replace />;
   }
 
   return <>{children}</>;

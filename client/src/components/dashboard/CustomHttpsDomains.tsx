@@ -15,6 +15,7 @@ import { validateHostnameInput } from '../../lib/customHostname';
 
 interface CustomHttpsDomainsProps {
   projectId: string;
+  canMutate?: boolean;
 }
 
 function CopyField({ label, value }: { label: string; value: string }) {
@@ -55,7 +56,7 @@ function stepText(step: CustomHostname['steps'][number]): string {
   return 'Pending';
 }
 
-export default function CustomHttpsDomains({ projectId }: CustomHttpsDomainsProps) {
+export default function CustomHttpsDomains({ projectId, canMutate = true }: CustomHttpsDomainsProps) {
   const { success, error: toastError } = useToast();
   const [hostnames, setHostnames] = useState<CustomHostname[]>([]);
   const [configured, setConfigured] = useState(true);
@@ -174,6 +175,7 @@ export default function CustomHttpsDomains({ projectId }: CustomHttpsDomainsProp
           </div>
         )}
 
+        {canMutate && (
         <form
           className="space-y-3"
           onSubmit={(e) => {
@@ -204,6 +206,7 @@ export default function CustomHttpsDomains({ projectId }: CustomHttpsDomainsProp
             Add domain
           </Button>
         </form>
+        )}
 
         {loading ? (
           <div className="mt-4 space-y-3" aria-busy="true" aria-label="Loading domains">
@@ -309,6 +312,7 @@ export default function CustomHttpsDomains({ projectId }: CustomHttpsDomainsProp
                   </div>
                 )}
 
+                {canMutate && (
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <Button
                     variant="secondary"
@@ -331,8 +335,9 @@ export default function CustomHttpsDomains({ projectId }: CustomHttpsDomainsProp
                     </Button>
                   ) : null}
                 </div>
+                )}
 
-                {confirmRemoveId === hostname.id && (
+                {canMutate && confirmRemoveId === hostname.id && (
                   <div className="space-y-3 rounded-lg border border-cherry-500/30 p-3">
                     <p className="text-xs text-ink leading-relaxed">
                       Type <span className="font-mono font-semibold">{hostname.hostname}</span> to
