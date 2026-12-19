@@ -35,6 +35,7 @@ import { providerV1Router } from './routes/providerV1';
 import { logger } from './utils/logger';
 import { integrationStatus, isRailwayConfigured, isCloudflareConfigured } from './utils/integrations';
 import { mainnetReadiness } from './utils/piMainnet';
+import { describeRemoteBuilder, resolveBuildExecution } from './services/buildWorkerConfig';
 import { piSecurityHeaders } from './middleware/securityHeaders';
 import { startBillingScheduler } from './services/billingScheduler';
 import { startBillingLifecycleReconciler } from './services/billingLifecycleReconciler';
@@ -125,6 +126,18 @@ if (!isRailwayConfigured()) {
     '[startup] RAILWAY_API_TOKEN is not set. Backend/database provisioning ' +
       '(the Railway landlord) is disabled until configured (the app will ' +
       'continue running).',
+  );
+}
+const buildExecution = resolveBuildExecution();
+if (buildExecution.mode === 'refused') {
+  console.error(`[startup] ${buildExecution.reason}`);
+} else if (buildExecution.mode === 'local' && process.env.NODE_ENV === 'production') {
+  console.error(`[startup] ${buildExecution.reason}`);
+} else if (buildExecution.mode === 'remote') {
+  const remote = describeRemoteBuilder();
+  console.log(
+    `[startup] Isolated build worker configured (${remote.host ?? 'remote'}). ` +
+      'Untrusted builds will not run in this process.',
   );
 }
 logCloudflareSaasStartup();
