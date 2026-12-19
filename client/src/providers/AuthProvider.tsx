@@ -8,8 +8,9 @@ interface AuthContextValue {
   user: User | null;
   token: string | null;
   isAuthenticated: boolean;
+  sessionError?: boolean;
   isLoading: boolean;
-  signIn: () => Promise<void>;
+  signIn: (opts?: { silent?: boolean }) => Promise<void>;
   signOut: () => void;
   refreshUser: () => Promise<void>;
 }
@@ -33,7 +34,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(
     () => localStorage.getItem('pi_access_token'),
   );
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(
+    () => Boolean(localStorage.getItem('pi_access_token')),
+  );
+  const [sessionError, setSessionError] = useState(false);
 
   // Prevent the auto-sign-in from firing more than once per SDK ready event.
   const autoSignInAttempted = useRef(false);
@@ -44,18 +48,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsLoading(true);
     authApi
       .me()
-      .then((res) => setUser((res.data as { user: User }).user))
-      .catch(() => {
-        localStorage.removeItem('pi_access_token');
-        setToken(null);
+      .then((res) => {
+        setSessionError(false);
+        setUser((res.data as { user: User }).user);
+      })
+      .catch((err: unknown) => {
+        const status = (err as { response?: { status?: number } })?.response?.status;
+        if (status === 401) {
+          localStorage.removeItem('pi_access_token');
+          setToken(null);
+          setSessionError(false);
+        } else {
+          setSessionError(true);
+        }
       })
       .finally(() => setIsLoading(false));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const signIn = useCallback(async () => {
+  const signIn = useCallback(async (opts?: { silent?: boolean }) => {
     if (!window.Pi) throw new Error('Pi SDK not ready');
-    setIsLoading(true);
+    if (!opts?.silent) setIsLoading(true);
 
     let authResult: PiAuthResult | null = null;
 
@@ -63,11 +76,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // dialog is momentarily unavailable.
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        // Request "username" for identity and "payments" for Pi.createPayment().
-        // Pi.init() is fully awaited before this point (see PiSDKProvider),
-        // so the call order is guaranteed.
+        // Login requests username only. Payments scope is requested later by
+        // the payment flow. Pi.init() is fully awaited before this point.
         authResult = await window.Pi.authenticate(
-          ['username', 'payments'],
+          ['username'],
           handleIncompletePayment,
         );
         break;
@@ -79,20 +91,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (!authResult) throw new Error('Pi authentication failed');
 
-    const { accessToken, user: piUser } = authResult;
-
-    // Persist token so subsequent page loads skip re-auth.
-    localStorage.setItem('pi_access_token', accessToken);
-    setToken(accessToken);
+    // Keep ONLY the Pi accessToken. Ignore browser-supplied uid/username.
+    const { accessToken } = authResult;
 
     try {
-      // Backend validates the token by calling GET /v2/me on api.minepi.com
-      // with Authorization: Bearer <accessToken> before creating/updating the
-      // user record. No Pi server-side API key is required for this flow.
-      const res = await authApi.signIn(accessToken, piUser.username);
+      const res = await authApi.signIn(accessToken);
+      const sessionToken = (res.data as { sessionToken: string; user: User }).sessionToken;
+      localStorage.setItem('pi_access_token', sessionToken);
+      setToken(sessionToken);
       setUser((res.data as { user: User }).user);
     } finally {
-      setIsLoading(false);
+      if (!opts?.silent) setIsLoading(false);
     }
   }, []);
 
@@ -103,7 +112,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (sdkState !== 'ready' || token || autoSignInAttempted.current) return;
     autoSignInAttempted.current = true;
-    signIn().catch(() => {
+    signIn({ silent: true }).catch(() => {
       // Failure is expected outside Pi Browser — reset so the button works.
       autoSignInAttempted.current = false;
     });
@@ -120,6 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!token) return;
     try {
       const res = await authApi.me();
+      setSessionError(false);
       setUser((res.data as { user: User }).user);
     } catch {
       // Keep existing user state on transient refresh failure.
@@ -132,7 +142,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         token,
         isAuthenticated: !!user,
-        isLoading,
+        isLoading: isLoading || (!!token && !user && !sessionError),
         signIn,
         signOut,
         refreshUser,

@@ -214,7 +214,7 @@ function PiSetupChecklist() {
       your app — add it below with one tap if it isn&rsquo;t.
     </>,
     <>
-      Deploy in step 2 to publish your site to IPFS. You&rsquo;ll get a working{' '}
+      Deploy in step 2 to publish your site to Cloudflare Edge. You&rsquo;ll get a working{' '}
       <span className="text-ink">.pie gateway link</span>.
     </>,
     <>
@@ -411,7 +411,7 @@ export default function StagePanel({
         <div className="mt-3 flex items-center gap-2 rounded-lg bg-surface-900 border border-hairline px-3 py-2">
           <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
           <p className="text-ink-mut text-xs">
-            Not live yet — this preview runs in a sandbox. Deploy it in step 2 to publish to IPFS.
+            Not live yet — this preview runs in a sandbox. Deploy it in step 2 to publish to Cloudflare Edge.
           </p>
         </div>
       </div>
