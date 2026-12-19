@@ -222,6 +222,9 @@ export async function deleteProjectFully(
       data: { activeDeploymentId: null },
     });
     await tx.deployment.deleteMany({ where: { projectId } });
+    await tx.projectEnvVar.deleteMany({ where: { projectId } });
+    await tx.projectEnvVarReveal.deleteMany({ where: { projectId } });
+    await tx.projectDomainCheck.deleteMany({ where: { projectId } });
     await tx.project.delete({ where: { id: projectId } });
   });
   logger.info('Project fully deleted', { projectId });
