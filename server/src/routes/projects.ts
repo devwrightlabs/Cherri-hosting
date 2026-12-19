@@ -160,7 +160,10 @@ function sendMeteringError(res: Response, err: unknown, fallback: string): boole
  */
 projectsRouter.get('/:id/usage', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const usage = await getProjectUsageSnapshot(getRouteParam(req.params.id), req.user!.id);
+    const projectId = getRouteParam(req.params.id);
+    const access = await assertProjectRole(req, res, projectId, 'VIEWER');
+    if (!access) return;
+    const usage = await getProjectUsageSnapshot(projectId, req.user!.id);
     res.json({ usage });
   } catch (err) {
     if (sendMeteringError(res, err, 'Failed to load usage')) return;
@@ -186,8 +189,11 @@ projectsRouter.put('/:id/spend-cap', async (req: AuthenticatedRequest, res: Resp
     return;
   }
   try {
+    const projectId = getRouteParam(req.params.id);
+    const access = await assertProjectRole(req, res, projectId, 'ADMIN');
+    if (!access) return;
     const usage = await updateProjectSpendCap(
-      getRouteParam(req.params.id),
+      projectId,
       req.user!.id,
       parsed.data,
     );
@@ -230,8 +236,11 @@ projectsRouter.post('/:id/credits/top-up', async (req: AuthenticatedRequest, res
     return;
   }
   try {
+    const projectId = getRouteParam(req.params.id);
+    const access = await assertProjectRole(req, res, projectId, 'ADMIN');
+    if (!access) return;
     const intent = await createCreditTopUpIntent({
-      projectId: getRouteParam(req.params.id),
+      projectId,
       userId: req.user!.id,
       packKey: parsed.data.packKey,
       idempotencyKey: parsed.data.idempotencyKey,

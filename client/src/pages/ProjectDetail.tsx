@@ -366,6 +366,7 @@ export default function ProjectDetail() {
 
       {tab === 'overview' && (
       <>
+      {canDeploy(project.role ?? 'ADMIN') && (
       <PiStudioImportPanel
         projectId={project.id}
         onDeployed={() => {
@@ -374,8 +375,14 @@ export default function ProjectDetail() {
           }).catch(() => undefined);
         }}
       />
-      <PiReadinessScorecard projectId={project.id} />
-      <PiPaymentProxyPanel projectId={project.id} enabled={project.piProxyEnabled} />
+      )}
+      <PiReadinessScorecard
+        projectId={project.id}
+        canManage={canAdmin(project.role ?? 'ADMIN')}
+      />
+      {canAdmin(project.role ?? 'ADMIN') && (
+        <PiPaymentProxyPanel projectId={project.id} enabled={project.piProxyEnabled} />
+      )}
 
       {/* Live deployment */}
       {activeDeployment && (
@@ -456,8 +463,12 @@ export default function ProjectDetail() {
         </Card>
       )}
 
-      <CustomHttpsDomains projectId={project.id} />
-      <PiPortalSetupPanel projectId={project.id} />
+      {canAdmin(project.role ?? 'ADMIN') && (
+        <>
+          <CustomHttpsDomains projectId={project.id} />
+          <PiPortalSetupPanel projectId={project.id} />
+        </>
+      )}
 
       {activeDeployment && (
         <DeploymentLogsPanel
@@ -478,12 +489,21 @@ export default function ProjectDetail() {
           loading={historyLoading}
           error={historyError}
           rollingBackId={rollingBackId}
+          allowRollback={canDeploy(project.role ?? 'ADMIN')}
+          allowDeploy={canDeploy(project.role ?? 'ADMIN')}
           onRollback={handleRollback}
         />
       </div>
 
-      <SecurityIsolationPanel projectId={project.id} />
-      <UsageSpendCapsPanel projectId={project.id} projectName={project.name} />
+      <SecurityIsolationPanel
+        projectId={project.id}
+        canScan={canDeploy(project.role ?? 'ADMIN')}
+      />
+      <UsageSpendCapsPanel
+        projectId={project.id}
+        projectName={project.name}
+        canManage={canAdmin(project.role ?? 'ADMIN')}
+      />
 
       {/* Data & Portability */}
       <div>

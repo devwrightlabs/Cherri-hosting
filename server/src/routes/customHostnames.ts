@@ -19,6 +19,7 @@ import {
   provisionCustomHostname,
   refreshCustomHostnameStatus,
 } from '../services/domains/customHostnameService';
+import { assertProjectRole } from '../middleware/requireProjectRole';
 
 export const customHostnamesRouter = Router();
 customHostnamesRouter.use(piAuthMiddleware);
@@ -44,7 +45,10 @@ customHostnamesRouter.get(
   '/:id/custom-hostnames',
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
-      const result = await listCustomHostnames(getRouteParam(req.params.id), req.user!.id);
+      const projectId = getRouteParam(req.params.id);
+      const access = await assertProjectRole(req, res, projectId, 'VIEWER');
+      if (!access) return;
+      const result = await listCustomHostnames(projectId, req.user!.id);
       res.json(result);
     } catch (err) {
       sendError(res, err, 'Failed to list custom hostnames');
@@ -61,8 +65,11 @@ customHostnamesRouter.post(
       return;
     }
     try {
+      const projectId = getRouteParam(req.params.id);
+      const access = await assertProjectRole(req, res, projectId, 'ADMIN');
+      if (!access) return;
       const hostname = await provisionCustomHostname(
-        getRouteParam(req.params.id),
+        projectId,
         req.user!.id,
         parsed.data.hostname,
       );
@@ -77,8 +84,11 @@ customHostnamesRouter.post(
   '/:id/custom-hostnames/:hostnameId/refresh',
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
+      const projectId = getRouteParam(req.params.id);
+      const access = await assertProjectRole(req, res, projectId, 'ADMIN');
+      if (!access) return;
       const hostname = await refreshCustomHostnameStatus(
-        getRouteParam(req.params.id),
+        projectId,
         req.user!.id,
         getRouteParam(req.params.hostnameId),
       );
@@ -93,8 +103,11 @@ customHostnamesRouter.delete(
   '/:id/custom-hostnames/:hostnameId',
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
+      const projectId = getRouteParam(req.params.id);
+      const access = await assertProjectRole(req, res, projectId, 'ADMIN');
+      if (!access) return;
       await detachCustomHostname(
-        getRouteParam(req.params.id),
+        projectId,
         req.user!.id,
         getRouteParam(req.params.hostnameId),
       );
