@@ -5,15 +5,16 @@
 @layer base {
   :root {
     /* Devright Labs Governance Design System tokens (mirrors tailwind.config.js). */
-    --bg:         #0A0A0F;
-    --surface:    #1A1A24;
-    --surface-2:  #22222E;
-    --border:     #2a2f3a;
-    --text:       #FFFFFF;
-    --text-mut:   #A0A0B0;
-    --gold:       #F0C040;
-    --gold-dim:   #b88e20;
-    --live:       #10b981;
+    --bg:         #0C070A;
+    --surface:    #1A1016;
+    --surface-2:  #261820;
+    --border:     #4A3040;
+    --text:       #FFF6F4;
+    --text-mut:   #C4A8B0;
+    --gold:       #E8B15A;
+    --gold-dim:   #C4923E;
+    --live:       #3DDC97;
+    --cherry:     #E23B4A;
 
     /* Safe-area insets exposed as variables for layout math. */
     --sat: env(safe-area-inset-top);

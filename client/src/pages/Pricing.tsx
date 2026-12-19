@@ -259,6 +259,7 @@ export default function Pricing() {
     // The Pi SDK handshake below is intentionally identical to the legacy flow —
     // only the amount (a live quote) and the metadata (a quoteId locating the
     // server quote) change.
+    await window.Pi.authenticate(['username', 'payments'], () => undefined);
     window.Pi.createPayment(
       {
         amount,

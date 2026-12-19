@@ -63,11 +63,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // dialog is momentarily unavailable.
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        // Request "username" for identity and "payments" for Pi.createPayment().
-        // Pi.init() is fully awaited before this point (see PiSDKProvider),
-        // so the call order is guaranteed.
+        // Login requests username only. Payments scope is requested later by
+        // the payment flow. Pi.init() is fully awaited before this point.
         authResult = await window.Pi.authenticate(
-          ['username', 'payments'],
+          ['username'],
           handleIncompletePayment,
         );
         break;
@@ -79,17 +78,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (!authResult) throw new Error('Pi authentication failed');
 
-    const { accessToken, user: piUser } = authResult;
-
-    // Persist token so subsequent page loads skip re-auth.
-    localStorage.setItem('pi_access_token', accessToken);
-    setToken(accessToken);
+    // Keep ONLY the Pi accessToken. Ignore browser-supplied uid/username.
+    const { accessToken } = authResult;
 
     try {
-      // Backend validates the token by calling GET /v2/me on api.minepi.com
-      // with Authorization: Bearer <accessToken> before creating/updating the
-      // user record. No Pi server-side API key is required for this flow.
-      const res = await authApi.signIn(accessToken, piUser.username);
+      const res = await authApi.signIn(accessToken);
+      const sessionToken = (res.data as { sessionToken: string; user: User }).sessionToken;
+      localStorage.setItem('pi_access_token', sessionToken);
+      setToken(sessionToken);
       setUser((res.data as { user: User }).user);
     } finally {
       setIsLoading(false);
