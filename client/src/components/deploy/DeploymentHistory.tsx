@@ -16,6 +16,7 @@ interface DeploymentHistoryProps {
   error?: string;
   rollingBackId?: string | null;
   allowRollback?: boolean;
+  allowDeploy?: boolean;
   onRollback: (item: DeploymentHistoryItem) => Promise<void> | void;
 }
 
@@ -26,6 +27,7 @@ export default function DeploymentHistory({
   error,
   rollingBackId = null,
   allowRollback = true,
+  allowDeploy = true,
   onRollback,
 }: DeploymentHistoryProps) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -54,9 +56,11 @@ export default function DeploymentHistory({
         title="No versions yet"
         description="Publish this project once and every version will land here, ready to inspect or restore."
         action={
-          <Link to={`/deploy?projectId=${projectId}`}>
-            <Button>Deploy now</Button>
-          </Link>
+          allowDeploy ? (
+            <Link to={`/deploy?projectId=${projectId}`}>
+              <Button>Deploy now</Button>
+            </Link>
+          ) : undefined
         }
       />
     );

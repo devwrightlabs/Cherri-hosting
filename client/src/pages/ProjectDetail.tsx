@@ -376,7 +376,10 @@ export default function ProjectDetail() {
         }}
       />
       )}
-      <PiReadinessScorecard projectId={project.id} />
+      <PiReadinessScorecard
+        projectId={project.id}
+        canManage={canAdmin(project.role ?? 'ADMIN')}
+      />
       {canAdmin(project.role ?? 'ADMIN') && (
         <PiPaymentProxyPanel projectId={project.id} enabled={project.piProxyEnabled} />
       )}
@@ -487,6 +490,7 @@ export default function ProjectDetail() {
           error={historyError}
           rollingBackId={rollingBackId}
           allowRollback={canDeploy(project.role ?? 'ADMIN')}
+          allowDeploy={canDeploy(project.role ?? 'ADMIN')}
           onRollback={handleRollback}
         />
       </div>
