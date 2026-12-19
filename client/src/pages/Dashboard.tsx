@@ -85,13 +85,13 @@ export default function Dashboard() {
       <SystemStatusBanner />
 
       {projectsError && (
-        <div className="rounded-xl bg-red-500/10 border border-red-500/30 px-4 py-3 text-sm text-red-400 flex items-center justify-between gap-3">
-          <span>{projectsError}</span>
+        <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          <p>{projectsError} Your projects are still saved.</p>
           <button
-            className="shrink-0 inline-flex items-center min-h-[44px] px-2 text-xs font-medium underline"
+            className="mt-2 inline-flex min-h-[44px] items-center text-sm font-medium underline"
             onClick={loadProjects}
           >
-            Retry
+            Try again
           </button>
         </div>
       )}

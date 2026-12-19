@@ -7,6 +7,7 @@ import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import Skeleton from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
+import ErrorState from '../components/ui/ErrorState';
 import DeploymentCard from '../components/dashboard/DeploymentCard';
 import { Cloud, Database } from 'lucide-react';
 import { useToast } from '../components/ui/Toast';
@@ -173,20 +174,10 @@ export default function ProjectDetail() {
   if (error || !project) {
     return (
       <AppShell>
-        <EmptyState
-          icon={
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 8v4M12 16h.01" />
-            </svg>
-          }
-          title="Project not found"
-          description={error || 'This project may have been removed.'}
-          action={
-            <Link to="/projects">
-              <Button variant="secondary">Back to projects</Button>
-            </Link>
-          }
+        <ErrorState
+          title="Could not load this project"
+          message={error || 'This project may have been removed.'}
+          onRetry={() => window.location.reload()}
         />
       </AppShell>
     );

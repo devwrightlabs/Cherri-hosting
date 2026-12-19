@@ -173,8 +173,14 @@ const allowedOrigins = (process.env.ALLOWED_ORIGIN ?? '')
 if (!allowedOrigins.includes('http://localhost:5000')) {
   allowedOrigins.push('http://localhost:5000');
 }
+if (!allowedOrigins.includes('http://127.0.0.1:5000')) {
+  allowedOrigins.push('http://127.0.0.1:5000');
+}
 if (!allowedOrigins.includes('http://localhost:5173')) {
   allowedOrigins.push('http://localhost:5173');
+}
+if (!allowedOrigins.includes('http://127.0.0.1:5173')) {
+  allowedOrigins.push('http://127.0.0.1:5173');
 }
 
 app.use(
