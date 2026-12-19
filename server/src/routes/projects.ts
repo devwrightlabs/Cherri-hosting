@@ -15,6 +15,14 @@ import {
 } from '../services/exportService';
 import { deleteProjectFully, DeletionError } from '../services/deletionService';
 import { withLiveUrl } from '../utils/gateway';
+import { allocateTenantIsolation } from '../services/isolation/tenantIsolation';
+import { projectQuotaMiddleware } from '../middleware/projectQuota';
+import { accessibleProjectsWhere, resolveProjectAccess } from '../services/projectAccess';
+import { assertProjectRole } from '../middleware/requireProjectRole';
+import { requireProjectRole } from '../middleware/requireProjectRole';
+import { projectAnalyticsHandler } from './analytics';
+import { membersRouter } from './members';
+import { projectBackupsRouter } from './projectBackups';
 import {
   getProjectUsageSnapshot,
   updateProjectSpendCap,
@@ -33,6 +41,10 @@ import {
 export const projectsRouter = Router();
 projectsRouter.use(piAuthMiddleware);
 
+projectsRouter.use('/:id/members', membersRouter);
+projectsRouter.use('/:id/backups', projectBackupsRouter);
+projectsRouter.get('/:id/analytics', requireProjectRole('VIEWER'), projectAnalyticsHandler);
+
 const createProjectSchema = z.object({
   name: z.string().min(1).max(80),
   description: z.string().max(500).optional(),
@@ -46,7 +58,7 @@ const createProjectSchema = z.object({
 projectsRouter.get('/', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const projects = await prisma.project.findMany({
-      where: { userId: req.user!.id },
+      where: accessibleProjectsWhere(req.user!.id),
       orderBy: { updatedAt: 'desc' },
       include: {
         activeDeployment: {
@@ -119,7 +131,16 @@ projectsRouter.post('/', async (req: AuthenticatedRequest, res: Response): Promi
     const project = await prisma.project.create({
       data: { ...parsed.data, userId: req.user!.id },
     });
-    res.status(201).json({ project: toPublicProject(project) });
+    const keys = allocateTenantIsolation(project.id);
+    const isolated = await prisma.project.update({
+      where: { id: project.id },
+      data: {
+        d1Namespace: keys.d1Namespace,
+        r2Prefix: keys.r2Prefix,
+        workerIsolationKey: keys.workerIsolationKey,
+      },
+    });
+    res.status(201).json({ project: toPublicProject(isolated) });
   } catch (err) {
     logger.error('Failed to create project', { error: err });
     res.status(500).json({ error: 'Failed to create project' });
@@ -231,8 +252,11 @@ projectsRouter.get(
   '/:id/deployments/history',
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
+      const projectId = getRouteParam(req.params.id);
+      const access = await assertProjectRole(req, res, projectId, 'VIEWER');
+      if (!access) return;
       const history = await listDeploymentHistory(
-        getRouteParam(req.params.id),
+        projectId,
         req.user!.id,
       );
       res.json(history);
@@ -255,8 +279,11 @@ projectsRouter.post(
   '/:id/deployments/:deploymentId/rollback',
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
+      const projectId = getRouteParam(req.params.id);
+      const access = await assertProjectRole(req, res, projectId, 'DEPLOYER');
+      if (!access) return;
       const result = await rollbackDeployment({
-        projectId: getRouteParam(req.params.id),
+        projectId,
         deploymentId: getRouteParam(req.params.deploymentId),
         userId: req.user!.id,
       });
@@ -278,10 +305,15 @@ projectsRouter.post(
 /**
  * GET /api/projects/:id — get a single project with all deployments.
  */
-projectsRouter.get('/:id', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+projectsRouter.get('/:id', projectQuotaMiddleware, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
+    const access = await resolveProjectAccess(getRouteParam(req.params.id), req.user!.id);
+    if (!access) {
+      res.status(404).json({ error: 'Project not found' });
+      return;
+    }
     const project = await prisma.project.findFirst({
-      where: { id: getRouteParam(req.params.id), userId: req.user!.id },
+      where: { id: access.projectId },
       include: {
         deployments: {
           orderBy: { createdAt: 'desc' },
@@ -327,7 +359,11 @@ projectsRouter.get('/:id', async (req: AuthenticatedRequest, res: Response): Pro
     }
     // Live URLs derived at read time — see gateway.ts.
     res.json({
-      project: toPublicProject({ ...project, deployments: project.deployments.map(withLiveUrl) }),
+      project: {
+        ...toPublicProject({ ...project, deployments: project.deployments.map(withLiveUrl) }),
+        role: access.role,
+        isOwner: access.isOwner,
+      },
     });
   } catch (err) {
     logger.error('Failed to get project', { error: err });
@@ -341,7 +377,7 @@ projectsRouter.get('/:id', async (req: AuthenticatedRequest, res: Response): Pro
  * When `customDomain` is being set (non-empty), enforces the per-tier domain
  * mapping limit before persisting.
  */
-projectsRouter.patch('/:id', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+projectsRouter.patch('/:id', projectQuotaMiddleware, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const parsed = createProjectSchema.partial().safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid request body', details: parsed.error.flatten() });
@@ -349,8 +385,16 @@ projectsRouter.patch('/:id', async (req: AuthenticatedRequest, res: Response): P
   }
 
   try {
+    const access = await assertProjectRole(
+      req,
+      res,
+      getRouteParam(req.params.id),
+      'ADMIN',
+    );
+    if (!access) return;
+
     const existing = await prisma.project.findFirst({
-      where: { id: getRouteParam(req.params.id), userId: req.user!.id },
+      where: { id: access.projectId },
     });
     if (!existing) {
       res.status(404).json({ error: 'Project not found' });
@@ -360,7 +404,7 @@ projectsRouter.patch('/:id', async (req: AuthenticatedRequest, res: Response): P
     // Domain-mapping limit check: only when setting a non-empty domain.
     if (parsed.data.customDomain && parsed.data.customDomain.trim() !== '') {
       const user = await prisma.user.findUnique({
-        where: { id: req.user!.id },
+        where: { id: access.ownerId },
         select: { tier: true },
       });
       const domainLimit = TIER_DOMAIN_LIMITS[user?.tier ?? 'FREE'] ?? 1;
@@ -368,7 +412,7 @@ projectsRouter.patch('/:id', async (req: AuthenticatedRequest, res: Response): P
       if (domainLimit !== -1) {
         const alreadyMapped = await prisma.project.count({
           where: {
-            userId: req.user!.id,
+            userId: access.ownerId,
             customDomain: { not: null },
             id: { not: getRouteParam(req.params.id) },
           },
@@ -407,7 +451,9 @@ projectsRouter.get(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const projectId = getRouteParam(req.params.id);
     try {
-      const info = await getSiteExportInfo(projectId, req.user!.id);
+      const access = await assertProjectRole(req, res, projectId, 'VIEWER');
+      if (!access) return;
+      const info = await getSiteExportInfo(projectId, access.ownerId);
 
       // Default (no archive): hand back the CID + links — this alone is the export.
       if (req.query.archive !== '1' && req.query.archive !== 'true') {
@@ -454,7 +500,9 @@ projectsRouter.get(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const projectId = getRouteParam(req.params.id);
     try {
-      const dump = await getDbExport(projectId, req.user!.id);
+      const access = await assertProjectRole(req, res, projectId, 'ADMIN');
+      if (!access) return;
+      const dump = await getDbExport(projectId, access.ownerId);
       res.setHeader('Content-Type', dump.contentType);
       res.setHeader('Content-Disposition', `attachment; filename="${dump.filename}"`);
       res.send(dump.buffer);
@@ -486,7 +534,9 @@ projectsRouter.get(
 projectsRouter.delete('/:id', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const projectId = getRouteParam(req.params.id);
   try {
-    const result = await deleteProjectFully(projectId, req.user!.id);
+    const access = await assertProjectRole(req, res, projectId, 'ADMIN');
+    if (!access) return;
+    const result = await deleteProjectFully(projectId, access.ownerId);
     if (result.status === 'DELETED') {
       res.status(204).send();
       return;
