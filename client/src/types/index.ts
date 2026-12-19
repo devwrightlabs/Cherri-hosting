@@ -39,6 +39,77 @@ export interface Project {
   /** Present only when the project has a provisioned backend. */
   backendService?: BackendBackupStatus | null;
   _count?: { deployments: number };
+  /** Caller's role on this project: VIEWER | DEPLOYER | ADMIN. Owner is ADMIN. */
+  role?: 'VIEWER' | 'DEPLOYER' | 'ADMIN';
+  isOwner?: boolean;
+}
+
+export type ProjectRole = 'VIEWER' | 'DEPLOYER' | 'ADMIN';
+export type AnalyticsRange = '24h' | '7d' | '30d';
+
+export interface AnalyticsBucket {
+  t: string;
+  requests: number;
+  bandwidthBytes: number;
+  errors: number;
+  p95LatencyMs: number | null;
+  uptimePercent: number | null;
+}
+
+export interface AnalyticsSnapshot {
+  range: AnalyticsRange;
+  empty: boolean;
+  hasTraffic: boolean;
+  hasUptime: boolean;
+  totalRequests: number;
+  bandwidthBytes: number;
+  bandwidthQuotaBytes: number;
+  bandwidthUsedPercent: number;
+  uptimePercent: number | null;
+  p95LatencyMs: number | null;
+  statusBreakdown: { '2xx': number; '4xx': number; '5xx': number; other: number };
+  series: AnalyticsBucket[];
+  uptimeStrip: Array<{
+    t: string;
+    status: 'up' | 'down' | 'degraded' | 'unknown';
+    uptimePercent: number | null;
+  }>;
+  projectCount?: number;
+}
+
+export interface ProjectMemberRow {
+  id: string;
+  userId: string | null;
+  piUsername: string;
+  role: ProjectRole;
+  status: 'PENDING' | 'ACTIVE' | 'REVOKED';
+  invitedBy?: string;
+  createdAt?: string;
+  isOwner?: boolean;
+}
+
+export interface ProjectInviteRow {
+  id: string;
+  token: string;
+  piUsername: string;
+  role: ProjectRole;
+  status: string;
+  expiresAt: string;
+  createdAt: string;
+  memberId?: string | null;
+}
+
+export interface ProjectBackupRow {
+  id: string;
+  projectId: string;
+  deploymentId: string | null;
+  label: string;
+  trigger: 'AUTO' | 'MANUAL' | string;
+  sizeBytes: string;
+  checksum: string | null;
+  status: string;
+  failureReason: string | null;
+  createdAt: string;
 }
 
 /** Post-pin live-link verification result. VERIFIED = the gateway actually

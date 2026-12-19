@@ -216,6 +216,16 @@ export async function deleteProjectFully(
   // Everything confirmed gone → hard-delete the rows. Deployments have no cascade
   // so they go first; deleting the Project cascades BackendService -> backups,
   // snapshots, and usage samples.
+  try {
+    const { purgeProjectBackupFiles } = await import('./projectBackupService');
+    await purgeProjectBackupFiles(projectId);
+  } catch (err) {
+    logger.warn('Deletion: project snapshot files could not be purged', {
+      projectId,
+      error: (err as Error).message,
+    });
+  }
+
   await prisma.$transaction(async (tx) => {
     await tx.deployment.deleteMany({ where: { projectId } });
     await tx.project.delete({ where: { id: projectId } });

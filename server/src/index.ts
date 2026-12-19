@@ -36,6 +36,9 @@ import {
 import { startRailwayActionReconciler } from './services/railwayActionReconciler';
 import { watchdogRouter } from './routes/watchdog';
 import { startWatchdog } from './services/watchdogService';
+import { analyticsRouter } from './routes/analytics';
+import { invitesRouter } from './routes/members';
+import { startProjectBackupReconciler } from './services/projectBackupReconciler';
 import { prisma } from './utils/prismaClient';
 
 // ---------------------------------------------------------------------------
@@ -200,7 +203,14 @@ const limiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Too many requests, please try again later.' },
 });
-app.use('/api', limiter);
+app.use('/api', (req, res, next) => {
+  // Public analytics beacons must not consume the signed-in API budget.
+  if (req.path === '/analytics/collect' || req.path === '/analytics/pixel.gif') {
+    next();
+    return;
+  }
+  limiter(req, res, next);
+});
 
 // Body parsing
 app.use(express.json({ limit: '10mb' }));
@@ -272,6 +282,8 @@ app.use('/api/operator/cost-control', operatorCostControlRouter);
 app.use('/api/operator/go-live', operatorGoLiveRouter);
 app.use('/api/watchdog', watchdogRouter);
 app.use('/api/domains', domainsRouter);
+app.use('/api/analytics', analyticsRouter);
+app.use('/api/invites', invitesRouter);
 
 // Sandboxed staging previews (public, guarded by an unguessable stageId).
 // Mounted outside `/api` so it bypasses the rate limiter — a single preview
@@ -341,6 +353,8 @@ const server = app.listen(PORT, () => {
   startRailwayActionReconciler();
   // Start the Cherri Watchdog uptime monitor. Self-skips when DB is absent.
   const watchdogHandle = startWatchdog();
+  // AUTO snapshots of live project deployments. Self-skips without a database.
+  startProjectBackupReconciler();
 });
 
 // ---------------------------------------------------------------------------

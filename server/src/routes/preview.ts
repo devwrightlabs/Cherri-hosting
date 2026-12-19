@@ -19,6 +19,7 @@ import nodePath from 'path';
 import { getStage } from '../services/stagingStore';
 import { getMimeType } from '../utils/deployFiles';
 import { getRouteParam } from '../utils/routeParams';
+import { recordTrafficEvent } from '../services/analyticsService';
 
 export const previewRouter = Router();
 
@@ -64,6 +65,15 @@ function handlePreview(req: Request, res: Response): void {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.send(file.buffer);
+
+  // Record a real preview hit so analytics can show traffic once events exist.
+  void recordTrafficEvent({
+    projectId: stage.projectId,
+    statusCode: 200,
+    bytesTransferred: file.buffer.length,
+    latencyMs: 0,
+    path: rel,
+  }).catch(() => undefined);
 }
 
 previewRouter.get('/:stageId', handlePreview);
