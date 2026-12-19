@@ -1,0 +1,75 @@
+:root {
+  --bg: #10141c;
+  --panel: #181e29;
+  --ink: #f3efe6;
+  --muted: #9aa3b5;
+  --line: #2a3344;
+  --gold: #e2b657;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Avenir Next", "Segoe UI", sans-serif;
+  line-height: 1.55;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 18px 22px;
+  border-bottom: 1px solid var(--line);
+}
+.mark {
+  margin: 0;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+nav { display: flex; gap: 16px; }
+nav a { color: var(--muted); text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
+
+main { max-width: 920px; margin: 0 auto; padding: 28px 22px 48px; }
+.hero { padding: 28px 0 40px; }
+.kicker { color: var(--gold); text-transform: uppercase; letter-spacing: 0.14em; font-size: 12px; margin: 0 0 12px; }
+h1 { font-family: Georgia, "Times New Roman", serif; font-size: clamp(34px, 7vw, 62px); line-height: 1.05; margin: 0 0 16px; font-weight: 500; }
+.lede, .about p, .contact p { color: var(--muted); max-width: 38rem; }
+h2 { font-family: Georgia, "Times New Roman", serif; font-weight: 500; font-size: 28px; }
+
+.projects { display: grid; gap: 14px; }
+.project {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 18px;
+}
+.project h3 { margin: 0 0 6px; }
+.project p { margin: 0; color: var(--muted); }
+.meta { color: var(--gold); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 8px; }
+
+.about, .contact { margin-top: 40px; }
+.cta {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 18px;
+  background: var(--gold);
+  color: #1a1408;
+  text-decoration: none;
+  border-radius: 12px;
+  font-weight: 700;
+}
+
+footer { padding: 20px 22px 36px; color: var(--muted); border-top: 1px solid var(--line); font-size: 13px; }
+
+@media (min-width: 760px) {
+  .projects { grid-template-columns: 1fr 1fr; }
+}
