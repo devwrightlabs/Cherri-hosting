@@ -7,7 +7,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "test": "tsx --test --test-concurrency=1 src/__tests__/*.test.ts",
+    "test": "tsx --test --test-concurrency=1 src/__tests__/*.test.ts ../workers/edge-router/src/__tests__/*.test.ts",
     "mainnet:check": "tsx scripts/mainnet-readiness.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev"
