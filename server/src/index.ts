@@ -9,6 +9,7 @@ import { requestIdMiddleware } from './middleware/requestId';
 import { centralErrorHandler } from './middleware/errorHandler';
 import { authRouter } from './routes/auth';
 import { projectsRouter } from './routes/projects';
+import { customHostnamesRouter } from './routes/customHostnames';
 import { deploymentsRouter } from './routes/deployments';
 import { previewRouter } from './routes/preview';
 // deployRouter removed — legacy POST /api/deploy superseded by staged pipeline
@@ -37,6 +38,7 @@ import { startRailwayActionReconciler } from './services/railwayActionReconciler
 import { watchdogRouter } from './routes/watchdog';
 import { startWatchdog } from './services/watchdogService';
 import { prisma } from './utils/prismaClient';
+import { logCloudflareSaasStartup } from './services/domains/cloudflareForSaas';
 
 // ---------------------------------------------------------------------------
 // Startup environment check (non-fatal by design)
@@ -82,6 +84,7 @@ if (!isRailwayConfigured()) {
       'continue running).',
   );
 }
+logCloudflareSaasStartup();
 
 // ---------------------------------------------------------------------------
 // Process-level safety nets — prevent the server from crashing silently.
@@ -257,6 +260,7 @@ app.get('/api/status', (_req, res) => {
 
 // Routes
 app.use('/api/auth', authRouter);
+app.use('/api/projects', customHostnamesRouter);
 app.use('/api/projects', projectsRouter);
 app.use('/api/deployments', deploymentsRouter);
 // Legacy POST /api/deploy route removed — superseded by the staged

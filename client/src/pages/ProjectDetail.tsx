@@ -8,6 +8,7 @@ import Button from '../components/ui/Button';
 import Skeleton from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
 import DeploymentCard from '../components/dashboard/DeploymentCard';
+import CustomHttpsDomains from '../components/dashboard/CustomHttpsDomains';
 import { useToast } from '../components/ui/Toast';
 import { projectsApi, deploymentsApi, statusApi } from '../lib/api';
 import { Project, Deployment } from '../types';
@@ -272,6 +273,8 @@ export default function ProjectDetail() {
           </div>
         </Card>
       )}
+
+      <CustomHttpsDomains projectId={project.id} />
 
       {/* Deployment history */}
       <div>
