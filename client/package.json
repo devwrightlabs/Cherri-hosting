@@ -7,7 +7,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/lib/analyticsCharts.test.ts"
+    "test": "tsx --test src/lib/analyticsCharts.test.ts src/__tests__/*.test.ts"
   },
   "dependencies": {
     "axios": "^1.7.9",

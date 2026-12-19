@@ -51,6 +51,10 @@ coverage/
 server/data/
 data/project-backups/
 
+# Local Cloudflare preview adapter bundles
+.hosted-sites/
+server/.hosted-sites/
+
 # Docker
 docker-compose.override.yml
 *.bak

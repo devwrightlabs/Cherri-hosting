@@ -6,8 +6,10 @@ interface StorageBarProps {
 }
 
 export default function StorageBar({ used, limit }: StorageBarProps) {
-  const u = Number.isFinite(used) ? (used as number) : 0;
-  const l = Number.isFinite(limit) ? (limit as number) : 0;
+  const usedNumber = Number(used);
+  const limitNumber = Number(limit);
+  const u = Number.isFinite(usedNumber) ? usedNumber : 0;
+  const l = Number.isFinite(limitNumber) ? limitNumber : 0;
   const percent = l > 0 ? Math.min((u / l) * 100, 100) : 0;
   const isWarning = percent > 80;
   const isDanger = percent > 95;
