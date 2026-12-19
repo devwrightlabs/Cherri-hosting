@@ -193,6 +193,73 @@ export interface PiProxyEnableResult {
   note: string;
 }
 
+export type EnvScope = 'production' | 'preview' | 'all';
+
+export interface ProjectEnvVar {
+  id: string;
+  key: string;
+  value: string;
+  isSecret: boolean;
+  scope: EnvScope;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const projectEnvApi = {
+  list: (projectId: string) =>
+    apiClient.get<{ vars: ProjectEnvVar[] }>(`/projects/${projectId}/env`),
+  save: (
+    projectId: string,
+    data: { key: string; value: string; isSecret: boolean; scope: EnvScope },
+  ) => apiClient.post<{ variable: ProjectEnvVar }>(`/projects/${projectId}/env`, data),
+  reveal: (projectId: string, varId: string) =>
+    apiClient.post<{ variable: ProjectEnvVar }>(`/projects/${projectId}/env/${varId}/reveal`),
+  remove: (projectId: string, varId: string) =>
+    apiClient.delete(`/projects/${projectId}/env/${varId}`),
+};
+
+export type DomainKind = 'pi' | 'pinet' | 'custom';
+export type DomainPropagationStatus = 'verified' | 'pending' | 'misconfigured' | 'unset';
+export type DnsRecordMatch = 'match' | 'missing' | 'mismatch' | 'unchecked';
+export type TlsState = 'ready' | 'not_ready' | 'unknown' | 'unchecked';
+
+export interface RequiredDnsRecord {
+  type: 'CNAME' | 'A' | 'TXT';
+  host: string;
+  value: string;
+  purpose: string;
+}
+
+export interface ObservedDnsRecord {
+  type: 'CNAME' | 'A' | 'TXT';
+  host: string;
+  expected: string;
+  observed: string[];
+  match: DnsRecordMatch;
+}
+
+export interface DomainStatusResult {
+  hostname: string | null;
+  kind: DomainKind | null;
+  status: DomainPropagationStatus;
+  lastCheckedAt: string | null;
+  requiredRecords: RequiredDnsRecord[];
+  observedRecords: ObservedDnsRecord[];
+  tls: { state: TlsState; detail: string };
+  troubleshooting: string[];
+  checkIncomplete: boolean;
+  incompleteReason: string | null;
+  cid: string | null;
+  gatewayHost: string;
+}
+
+export const projectDomainsApi = {
+  status: (projectId: string) =>
+    apiClient.get<DomainStatusResult>(`/projects/${projectId}/domains/status`),
+  check: (projectId: string, hostname?: string) =>
+    apiClient.post<DomainStatusResult>(`/projects/${projectId}/domains/check`, hostname ? { hostname } : {}),
+};
+
 // Deployments
 export interface DomainTarget {
   cid: string;
