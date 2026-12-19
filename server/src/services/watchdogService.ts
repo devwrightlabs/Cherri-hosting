@@ -251,7 +251,13 @@ export async function getWatchdogSummary(userId: string): Promise<unknown> {
   try {
     // Get all deployments for user's projects
     const projects = await (db as any).project.findMany({
-      where: { userId, lifecycleStatus: 'ACTIVE' },
+      where: {
+        lifecycleStatus: 'ACTIVE',
+        OR: [
+          { userId },
+          { members: { some: { userId, status: 'ACTIVE' } } },
+        ],
+      },
       select: { id: true, name: true },
     });
     const projectIds = projects.map((p: { id: string }) => p.id);
@@ -313,9 +319,14 @@ export async function getDeploymentIncidents(
     // Verify ownership
     const dep = await (db as any).deployment.findFirst({
       where: { id: deploymentId },
-      select: { id: true, project: { select: { userId: true } } },
+      select: { id: true, projectId: true, project: { select: { userId: true } } },
     });
-    if (!dep || dep.project.userId !== userId) {
+    if (!dep) {
+      return { error: 'not_found', incidents: [] };
+    }
+    const { resolveProjectAccess } = await import('./projectAccess');
+    const access = await resolveProjectAccess(dep.projectId, userId);
+    if (!access) {
       return { error: 'not_found', incidents: [] };
     }
 
@@ -356,9 +367,14 @@ export async function manualRecheck(
     // Verify ownership
     const dep = await (db as any).deployment.findFirst({
       where: { id: deploymentId, status: 'ACTIVE' },
-      select: { id: true, gateway: true, project: { select: { userId: true } } },
+      select: { id: true, gateway: true, projectId: true, project: { select: { userId: true } } },
     });
-    if (!dep || dep.project.userId !== userId) {
+    if (!dep) {
+      return { error: 'not_found' };
+    }
+    const { resolveProjectAccess, roleAtLeast } = await import('./projectAccess');
+    const access = await resolveProjectAccess(dep.projectId, userId);
+    if (!access || !roleAtLeast(access.role, 'DEPLOYER')) {
       return { error: 'not_found' };
     }
     if (!dep.gateway) {

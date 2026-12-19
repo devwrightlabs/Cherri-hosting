@@ -23,7 +23,8 @@ import {
 } from '../services/safety/contentReviewService';
 import { prismaContentReviewStore, type ReviewRecord } from '../services/safety/contentReviewStore';
 import { reviewHoldStore } from '../services/safety/reviewHoldStore';
-import { publishClearedDeployment } from './deployments';
+import { gatePreDeployScan, publishClearedDeployment } from './deployments';
+import { filesFromSingle } from '../services/security/scanReports';
 
 const listQuerySchema = z.object({
   status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(),
@@ -81,6 +82,27 @@ function sendReviewError(res: Response, err: unknown): void {
 }
 
 const productionPublish: ClearedPublisher = async (bundle) => {
+  const filesToScan =
+    bundle.pinFiles && bundle.pinFiles.length > 0
+      ? bundle.pinFiles
+      : filesFromSingle(bundle.singleFile);
+  if (filesToScan.length > 0) {
+    const gated = await gatePreDeployScan({
+      projectId: bundle.projectId,
+      files: filesToScan,
+      trigger: 'DEPLOY',
+      deploymentId: bundle.deploymentId,
+    });
+    if (gated.blocked) {
+      const reasons = gated.report.findings
+        .filter((f) => f.severity === 'high' || f.severity === 'critical')
+        .map((f) => `${f.ruleId} in ${f.file}: ${f.message}`)
+        .join(' ');
+      throw new Error(
+        `Your deployment was blocked by the pre-deploy security scan. ${reasons} Review the Security panel on this project for the matched snippets and how to fix them.`,
+      );
+    }
+  }
   const published = await publishClearedDeployment({
     deploymentId: bundle.deploymentId,
     projectId: bundle.projectId,

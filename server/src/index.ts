@@ -10,6 +10,8 @@ import { centralErrorHandler } from './middleware/errorHandler';
 import { authRouter } from './routes/auth';
 import { fullstackTemplatesRouter } from './routes/fullstackTemplates';
 import { projectsRouter } from './routes/projects';
+import { projectIsolationRouter } from './routes/projectIsolation';
+import { customHostnamesRouter } from './routes/customHostnames';
 import { templatesRouter } from './routes/templates';
 import { projectEnvRouter } from './routes/projectEnv';
 import { projectDomainsRouter } from './routes/projectDomains';
@@ -49,7 +51,11 @@ import { piStudioRouter } from './routes/piStudio';
 import { piPaymentProxyRouter } from './routes/piPaymentProxy';
 import { piUsageRouter } from './routes/piUsage';
 import { startWatchdog } from './services/watchdogService';
+import { analyticsRouter } from './routes/analytics';
+import { invitesRouter } from './routes/members';
+import { startProjectBackupReconciler } from './services/projectBackupReconciler';
 import { prisma } from './utils/prismaClient';
+import { logCloudflareSaasStartup } from './services/domains/cloudflareForSaas';
 
 // ---------------------------------------------------------------------------
 // Startup environment check (non-fatal by design)
@@ -108,6 +114,7 @@ if (!isRailwayConfigured()) {
       'continue running).',
   );
 }
+logCloudflareSaasStartup();
 
 // ---------------------------------------------------------------------------
 // Process-level safety nets — prevent the server from crashing silently.
@@ -248,8 +255,11 @@ const limiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Too many requests, please try again later.' },
   skip: (req) =>
-    req.method === 'GET' &&
-    /\/api\/deployments\/[^/]+\/logs(?:\/(?:download|stream))?$/.test(req.path),
+    // Public analytics beacons must not consume the signed-in API budget.
+    req.path === '/analytics/collect' ||
+    req.path === '/analytics/pixel.gif' ||
+    (req.method === 'GET' &&
+      /\/api\/deployments\/[^/]+\/logs(?:\/(?:download|stream))?$/.test(req.path)),
 });
 const hostedAppLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -320,6 +330,8 @@ app.get('/api/status', (_req, res) => {
 
 // Routes
 app.use('/api/auth', authRouter);
+app.use('/api/projects', projectIsolationRouter);
+app.use('/api/projects', customHostnamesRouter);
 app.use('/api/templates', fullstackTemplatesRouter);
 app.use('/api/projects', projectsRouter);
 app.use('/api/projects', piPortalRouter);
@@ -346,6 +358,8 @@ app.use('/api/operator/go-live', operatorGoLiveRouter);
 app.use('/api/operator/review', operatorReviewRouter);
 app.use('/api/watchdog', watchdogRouter);
 app.use('/api/domains', domainsRouter);
+app.use('/api/analytics', analyticsRouter);
+app.use('/api/invites', invitesRouter);
 
 // Sandboxed staging previews (public, guarded by an unguessable stageId).
 // Mounted outside `/api` so it bypasses the rate limiter — a single preview
@@ -419,6 +433,8 @@ const server = app.listen(PORT, () => {
   startRailwayActionReconciler();
   // Start the Cherri Watchdog uptime monitor. Self-skips when DB is absent.
   const watchdogHandle = startWatchdog();
+  // AUTO snapshots of live project deployments. Self-skips without a database.
+  startProjectBackupReconciler();
 });
 
 // ---------------------------------------------------------------------------
