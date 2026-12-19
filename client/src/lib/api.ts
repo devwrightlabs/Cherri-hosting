@@ -109,6 +109,26 @@ export const projectsApi = {
     ),
   removeCustomHostname: (id: string, hostnameId: string) =>
     apiClient.delete(`/projects/${id}/custom-hostnames/${hostnameId}`),
+  importPiStudio: (id: string, file: File, onUploadProgress?: (percent: number) => void) => {
+    const formData = new FormData();
+    formData.append('file', file, file.name);
+    return apiClient.post<PiStudioImportResult>(`/projects/${id}/import/pi-studio`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 180000,
+      onUploadProgress: onUploadProgress
+        ? (event) => {
+            if (event.total) onUploadProgress(Math.round((event.loaded / event.total) * 100));
+          }
+        : undefined,
+    });
+  },
+  piReadiness: (id: string) => apiClient.get<PiReadinessResponse>(`/projects/${id}/pi-readiness`),
+  updatePiConfig: (id: string, data: PiConfigUpdate) =>
+    apiClient.patch(`/projects/${id}/pi-config`, data),
+  enablePiProxy: (
+    id: string,
+    data: { piApiKey: string; paymentPolicy: PiPaymentPolicy },
+  ) => apiClient.post<PiProxyEnableResult>(`/projects/${id}/pi-proxy/enable`, data),
   deploymentHistory: (id: string) =>
     apiClient.get<DeploymentHistoryPayload>(`/projects/${id}/deployments/history`),
   rollbackDeployment: (projectId: string, deploymentId: string) =>
@@ -122,6 +142,84 @@ export interface DnsRecordInstruction {
   name: string;
   value: string;
   purpose: string;
+}
+
+export interface AutoFixCheck {
+  id: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface AutoFixPatch {
+  id: string;
+  applied: boolean;
+  detail: string;
+}
+
+export interface PiStudioImportResult {
+  stageId: string;
+  previewPath: string;
+  entryPoint: string;
+  fileCount: number;
+  totalBytes: number;
+  summary: { checks: AutoFixCheck[]; fixes: AutoFixPatch[] };
+}
+
+export interface ScoreItem {
+  id: string;
+  passed: boolean;
+  label: string;
+  detail: string;
+}
+
+export interface OrganicUsage {
+  visits30d: number;
+  visits365d: number;
+  authSignIns30d: number;
+  authSignIns365d: number;
+  completedTransactions30d: number;
+  completedTransactions365d: number;
+  activeDays30d: number;
+  activeDays365d: number;
+  empty: boolean;
+  emptyState: string;
+}
+
+export interface PiReadinessScorecard {
+  score: number;
+  technical: ScoreItem[];
+  organic: OrganicUsage;
+  checklist: ScoreItem[];
+}
+
+export interface PiReadinessResponse {
+  projectId: string;
+  customDomain: string | null;
+  liveUrl: string | null;
+  scorecard: PiReadinessScorecard;
+}
+
+export interface PiPaymentPolicy {
+  allowedAmounts?: number[];
+  maxAmount?: number;
+  requiredMemoPrefix?: string;
+}
+
+export interface PiConfigUpdate {
+  piValidationKey?: string | null;
+  piPrivacyUrl?: string | null;
+  piTermsUrl?: string | null;
+  piDomainVerified?: boolean;
+  piSmokeTestPassed?: boolean;
+  paymentPolicy?: PiPaymentPolicy | null;
+}
+
+export interface PiProxyEnableResult {
+  enabled: boolean;
+  proxyKey: string;
+  approveUrl: string;
+  completeUrl: string;
+  note: string;
 }
 
 export type EnvScope = 'production' | 'preview' | 'all';

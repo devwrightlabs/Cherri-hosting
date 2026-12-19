@@ -14,6 +14,7 @@ import { deploymentStatusLabel } from '../lib/statusLabels';
 import QuickDeploy from '../components/dashboard/QuickDeploy';
 import DomainGateway from '../components/dashboard/DomainGateway';
 import WatchdogWidget from '../components/dashboard/WatchdogWidget';
+import PiReadinessScorecard from '../components/pi/PiReadinessScorecard';
 import Skeleton from '../components/ui/Skeleton';
 import SystemStatusBanner from '../components/SystemStatusBanner';
 import { useToast } from '../components/ui/Toast';
@@ -232,6 +233,7 @@ export default function Dashboard() {
       </section>
 
       <DomainGateway projects={projects} />
+      {projects[0] && <PiReadinessScorecard projectId={projects[0].id} compact />}
       <WatchdogWidget />
 
       <section className="animate-fade-in" style={{ animationDelay: '150ms' }}>
