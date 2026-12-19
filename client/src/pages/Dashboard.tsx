@@ -102,6 +102,16 @@ export default function Dashboard() {
         subtitle="Deploy static sites to Cloudflare Edge, then open the live preview."
       />
 
+      <Link to="/analytics" className="block">
+        <Card className="flex items-center justify-between min-h-[44px]">
+          <div>
+            <p className="text-sm font-semibold text-ink">Analytics</p>
+            <p className="text-xs text-ink-mut mt-0.5">Requests, uptime, and bandwidth</p>
+          </div>
+          <span className="text-ink-mut text-sm">Open</span>
+        </Card>
+      </Link>
+
       {/* Focal strip — latest deploy */}
       <section className="rounded-[22px] border border-cherry-500/30 bg-gradient-to-br from-surface-900 via-surface-900 to-surface-800 p-5 shadow-gold-sm animate-fade-up">
         {isLoading ? (
@@ -190,6 +200,19 @@ export default function Dashboard() {
           )}
         </section>
       )}
+
+      <Link to="/starters" className="block">
+        <Card className="border-gold/30 hover:border-gold/50">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[11px] uppercase tracking-wider font-semibold text-gold">Full-Stack Pi Starters</p>
+              <h2 className="text-lg font-bold text-ink font-display mt-1">Create a Pi app from a starter</h2>
+              <p className="text-ink-mut text-sm mt-1">Storefront, booking, community, or merchant checkout.</p>
+            </div>
+            <span className="shrink-0 min-h-[44px] inline-flex items-center text-sm font-semibold text-gold">Open</span>
+          </div>
+        </Card>
+      </Link>
 
       <section>
         <Link to="/templates" className="block">

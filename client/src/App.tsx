@@ -11,8 +11,11 @@ import Pricing from './pages/Pricing';
 import Account from './pages/Account';
 import Billing from './pages/Billing';
 import ProjectDetail from './pages/ProjectDetail';
+import Analytics from './pages/Analytics';
+import InviteAccept from './pages/InviteAccept';
 import DeploymentLogs from './pages/DeploymentLogs';
 import { SupportList, SupportDetail } from './pages/Support';
+import FullstackStarters from './pages/FullstackStarters';
 import { TermsPage, PrivacyPage, RefundsPage } from './pages/Legal';
 import ProtectedRoute from './components/ProtectedRoute';
 
@@ -55,6 +58,22 @@ const router = createBrowserRouter([
     ),
   },
   {
+    path: '/analytics',
+    element: (
+      <ProtectedRoute>
+        <Analytics />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/invites/:token',
+    element: (
+      <ProtectedRoute>
+        <InviteAccept />
+      </ProtectedRoute>
+    ),
+  },
+  {
     path: '/projects/:id',
     element: (
       <ProtectedRoute>
@@ -67,6 +86,14 @@ const router = createBrowserRouter([
     element: (
       <ProtectedRoute>
         <DeploymentLogs />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/starters',
+    element: (
+      <ProtectedRoute>
+        <FullstackStarters />
       </ProtectedRoute>
     ),
   },
