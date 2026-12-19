@@ -9,6 +9,24 @@ function read(rel: string): string {
   return fs.readFileSync(path.join(root, rel), 'utf8');
 }
 
+test('phone shell stays within a 430px column', () => {
+  const files = [
+    'src/components/AppShell.tsx',
+    'src/components/TopBar.tsx',
+    'src/components/BottomTabBar.tsx',
+    'src/pages/Landing.tsx',
+    'src/pages/Pricing.tsx',
+    'src/pages/Legal.tsx',
+  ];
+  for (const file of files) {
+    const src = read(file);
+    assert.match(src, /max-w-\[430px\]/);
+    assert.equal(src.includes('max-w-screen-sm'), false, `${file} still uses max-w-screen-sm`);
+  }
+  assert.match(read('src/components/AppShell.tsx'), /overflow-x-hidden/);
+  assert.match(read('src/components/AppShell.tsx'), /px-4/);
+});
+
 test('viewport uses cover fit and the slate theme color', () => {
   const html = read('index.html');
   assert.match(html, /viewport-fit=cover/);

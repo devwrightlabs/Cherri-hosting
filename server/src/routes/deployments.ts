@@ -2002,9 +2002,8 @@ const VALIDATION_KEY_FORMAT_MESSAGE =
  * POST /api/deployments/stages/:stageId/pi-sdk — inject the Pi SDK script tag
  * + Pi.init() into the staged site's entry HTML <head>. Detect-before-inject:
  * if the site already loads the SDK or calls Pi.init anywhere, nothing is
- * injected (never double-inject / double-init). The `sandbox` flag follows the
- * caller's explicit env choice for THEIR app — this is client-side SDK config
- * for the user's site, not a Cherri payment operation.
+ * injected (never double-inject / double-init). Pi.init is written with
+ * version 2.0 and no sandbox flag so Pi Browser can detect the environment.
  */
 deploymentsRouter.post(
   '/stages/:stageId/pi-sdk',

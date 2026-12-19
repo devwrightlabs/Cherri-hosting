@@ -18,6 +18,7 @@ test('Pi.init is called with version 2.0 and no sandbox flag', () => {
   const src = read('providers/PiSDKProvider.tsx');
   assert.match(src, /Pi!\.init\(\{ version: '2.0' \}\)/);
   assert.equal(src.includes('sandbox:'), false);
+  assert.match(src, /Pi\.init\(\{ version: '2.0' \}\)/);
 });
 
 test('login keeps only the Pi accessToken and does not post uid or username', () => {

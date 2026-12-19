@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { UserPlus, Users } from 'lucide-react';
+import { Copy, UserPlus, Users } from 'lucide-react';
 import Card from '../ui/Card';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
@@ -59,7 +59,11 @@ export default function TeamPanel({
     if (!username.trim()) return;
     setSaving(true);
     try {
-      await projectsApi.inviteMember(projectId, username.trim(), inviteRole);
+      const res = await projectsApi.inviteMember(projectId, username.trim(), inviteRole);
+      const created = (res.data as { invite?: ProjectInviteRow }).invite;
+      if (created) {
+        setInvites((prev) => [created, ...prev.filter((row) => row.id !== created.id)]);
+      }
       success(`Invite sent to ${username.trim()}`);
       setUsername('');
       load();
@@ -120,8 +124,18 @@ export default function TeamPanel({
     );
   }
 
+  async function copyInviteLink(token: string): Promise<void> {
+    const url = `${window.location.origin}/invites/${token}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      success('Invite link copied');
+    } catch {
+      toastError('Could not copy — select the link and copy it manually.');
+    }
+  }
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 mx-auto w-full max-w-[430px] overflow-x-hidden">
       {admin && (
         <Card>
           <p className="text-sm font-semibold text-ink mb-3">Invite by Pi username</p>
@@ -171,6 +185,37 @@ export default function TeamPanel({
               <Badge variant="premium">Admin</Badge>
             </div>
           </Card>
+        )}
+
+        {admin && invites.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-sm font-semibold text-ink">Pending invites</p>
+            {invites.map((invite) => (
+              <Card key={invite.id}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-ink truncate">{invite.piUsername}</p>
+                    <p className="text-xs text-ink-mut mt-0.5">
+                      {roleLabel(invite.role)} · Invite pending
+                    </p>
+                  </div>
+                  <Badge variant="warning" dot>
+                    Pending
+                  </Badge>
+                </div>
+                {invite.token && (
+                  <button
+                    type="button"
+                    onClick={() => void copyInviteLink(invite.token!)}
+                    className="mt-3 inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-xl border border-surface-600 bg-surface-800 px-3 text-xs font-medium text-ink"
+                  >
+                    <Copy size={16} aria-hidden="true" />
+                    Copy invite link
+                  </button>
+                )}
+              </Card>
+            ))}
+          </div>
         )}
 
         {members.length === 0 && invites.length === 0 ? (

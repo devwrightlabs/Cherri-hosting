@@ -100,7 +100,7 @@ export interface ProjectMemberRow {
 
 export interface ProjectInviteRow {
   id: string;
-  token: string;
+  token?: string;
   piUsername: string;
   role: ProjectRole;
   status: string;
