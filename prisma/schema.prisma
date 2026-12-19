@@ -54,7 +54,12 @@ model Project {
   updatedAt    DateTime     @updatedAt
   userId       String
   user         User         @relation(fields: [userId], references: [id])
-  deployments  Deployment[]
+  deployments  Deployment[] @relation("ProjectDeployments")
+  /// Currently live deployment for this project. Null until the first
+  /// successful publish. Rollback and new publishes update this pointer
+  /// atomically so the live site is never inferred from "newest ACTIVE row".
+  activeDeploymentId String?     @unique
+  activeDeployment   Deployment? @relation("ProjectActiveDeployment", fields: [activeDeploymentId], references: [id], onDelete: SetNull)
   backendService BackendService?
 
   @@index([userId])
@@ -93,12 +98,68 @@ model Deployment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   projectId String
-  project   Project  @relation(fields: [projectId], references: [id])
+  project   Project  @relation("ProjectDeployments", fields: [projectId], references: [id])
+  activeForProject Project? @relation("ProjectActiveDeployment")
 
-  watchdogChecks   WatchdogCheck[]
+  /// Monotonic version within the project: 1, 2, 3… displayed as v1, v2, v3.
+  version       Int      @default(1)
+  /// Short source note shown in history (folder upload, GitHub import, rollback).
+  sourceNote    String?
+  /// Hosting target label. Static sites publish to IPFS.
+  hostingTarget String   @default("IPFS")
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  durationMs    Int?
+  /// Rollback audit: the deployment that was live immediately before this
+  /// version was restored. Null when this row was never the target of a rollback.
+  rolledBackFromId String?
+  rolledBackBy     String?
+  rolledBackAt     DateTime?
+
+  watchdogChecks    WatchdogCheck[]
   watchdogIncidents WatchdogIncident[]
+  timelineSteps     DeploymentTimelineStep[]
+  logLines          DeploymentLogLine[]
 
+  @@unique([projectId, version])
   @@index([projectId])
+}
+
+/// One structured step on a deployment's build/publish timeline.
+model DeploymentTimelineStep {
+  id           String     @id @default(uuid())
+  deploymentId String
+  deployment   Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  /// queued | validating | building | uploading | publishing | live | failed
+  step         String
+  /// pending | running | succeeded | failed | skipped
+  status       String     @default("pending")
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  durationMs   Int?
+  detail       String?
+  sortOrder    Int
+  createdAt    DateTime   @default(now())
+
+  @@unique([deploymentId, step])
+  @@index([deploymentId, sortOrder])
+}
+
+/// One persisted log line for a deployment. `seq` is the polling cursor.
+model DeploymentLogLine {
+  id           String     @id @default(uuid())
+  deploymentId String
+  deployment   Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  seq          Int
+  /// info | warn | error
+  level        String     @default("info")
+  message      String
+  step         String?
+  createdAt    DateTime   @default(now())
+
+  @@unique([deploymentId, seq])
+  @@index([deploymentId, seq])
+  @@index([deploymentId, level])
 }
 
 /// A project's server-side backend (a service + Postgres database) provisioned

@@ -7,6 +7,7 @@ import StagePanel from '../components/deploy/StagePanel';
 import DeployDomainPanel from '../components/deploy/DeployDomainPanel';
 
 import BuildLogPanel from '../components/deploy/BuildLogPanel';
+import DeploymentLogsPanel from '../components/deploy/DeploymentLogsPanel';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import PageHeader from '../components/ui/PageHeader';
@@ -148,6 +149,7 @@ export default function Deploy() {
   const [isPinning, setIsPinning] = useState(false);
   const [deploymentStatus, setDeploymentStatus] = useState<DeploymentStatus | null>(null);
   const [liveDeployment, setLiveDeployment] = useState<Deployment | null>(null);
+  const [activeDeploymentId, setActiveDeploymentId] = useState<string | null>(null);
   const [deployStartedAt, setDeployStartedAt] = useState<number | null>(null);
 
   const [deployError, setDeployError] = useState<DeployError | null>(null);
@@ -401,6 +403,7 @@ export default function Deploy() {
     try {
       const d = await pinStaged(stageResult.stageId);
       setDeploymentStatus(d.status as DeploymentStatus);
+      setActiveDeploymentId(d.id);
       pollStatus(d.id);
     } catch (err: unknown) {
       setDeployError(extractDeployError(err));
@@ -437,6 +440,7 @@ export default function Deploy() {
     setStageProgress(0);
     setDeploymentStatus(null);
     setLiveDeployment(null);
+    setActiveDeploymentId(null);
     setDeployError(null);
     setDeployStartedAt(null);
     setBuildInfo(null);
@@ -713,6 +717,13 @@ export default function Deploy() {
               onReset={reset}
               customDomain={projects.find((p) => p.id === selectedProjectId)?.customDomain}
             />
+            {activeDeploymentId && (
+              <DeploymentLogsPanel
+                deploymentId={activeDeploymentId}
+                live={deploymentStatus !== 'ACTIVE' && deploymentStatus !== 'FAILED'}
+                title="Publish timeline"
+              />
+            )}
 
             {deploymentStatus === 'ACTIVE' && liveDeployment && (
               <DeployDomainPanel deployment={liveDeployment} />

@@ -1,5 +1,11 @@
 import axios from 'axios';
 import type { PiEnv } from './piEnv';
+import type {
+  Deployment,
+  DeploymentHistoryPayload,
+  DeploymentLogsPayload,
+  LogLevel,
+} from '../types';
 
 const BASE_URL = import.meta.env.VITE_API_URL ?? '';
 
@@ -92,6 +98,12 @@ export const projectsApi = {
       responseType: 'blob',
       timeout: 60000,
     }),
+  deploymentHistory: (id: string) =>
+    apiClient.get<DeploymentHistoryPayload>(`/projects/${id}/deployments/history`),
+  rollbackDeployment: (projectId: string, deploymentId: string) =>
+    apiClient.post<{ activeDeployment: Deployment; rolledBackFromId: string | null }>(
+      `/projects/${projectId}/deployments/${deploymentId}/rollback`,
+    ),
 };
 
 // Deployments
@@ -122,6 +134,18 @@ export const deploymentsApi = {
   // Exact .pi target values + a REAL gateway-serves-CID verification.
   domainTarget: (deploymentId: string) =>
     apiClient.get<DomainTarget>(`/deployments/${deploymentId}/domain-target`, {
+      timeout: 30000,
+    }),
+  logs: (
+    deploymentId: string,
+    params?: { level?: LogLevel; q?: string; cursor?: number; limit?: number },
+  ) =>
+    apiClient.get<DeploymentLogsPayload>(`/deployments/${deploymentId}/logs`, {
+      params,
+    }),
+  downloadLogs: (deploymentId: string) =>
+    apiClient.get(`/deployments/${deploymentId}/logs/download`, {
+      responseType: 'blob',
       timeout: 30000,
     }),
 };
