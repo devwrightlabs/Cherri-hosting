@@ -56,6 +56,14 @@ model Project {
   user         User         @relation(fields: [userId], references: [id])
   deployments  Deployment[]
   backendService BackendService?
+  scanReports  PreDeployScanReport[]
+  /// Deterministic Cloudflare D1 namespace assigned to this project. Isolation
+  /// keys are derived from the project id and never reused across tenants.
+  d1Namespace        String?
+  /// R2 object-key prefix for this project, always ending in `/`.
+  r2Prefix           String?
+  /// Worker isolation key bound to this project.
+  workerIsolationKey String?
 
   @@index([userId])
   @@index([lifecycleStatus])
@@ -606,4 +614,24 @@ model WatchdogIncident {
   reason       String
 
   @@index([deploymentId, openedAt])
+}
+
+/// Pre-deploy phishing / malware scan of an upload or pin bundle.
+/// status is PASS | WARN | BLOCKED. High/critical findings block publishing;
+/// medium findings are persisted as WARN for builder review.
+model PreDeployScanReport {
+  id           String   @id @default(uuid())
+  projectId    String
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deploymentId String?
+  /// PASS | WARN | BLOCKED
+  status       String
+  /// JSON array of { ruleId, severity, file, snippet, message, remediation }
+  findings     String   @default("[]")
+  filesScanned Int      @default(0)
+  /// UPLOAD | DEPLOY | MANUAL
+  trigger      String   @default("UPLOAD")
+  createdAt    DateTime @default(now())
+
+  @@index([projectId, createdAt])
 }
