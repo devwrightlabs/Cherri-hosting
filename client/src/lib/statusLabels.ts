@@ -4,6 +4,7 @@
 
 const DEPLOYMENT_STATUS_LABEL: Record<string, string> = {
   ACTIVE: 'Published',
+  SUPERSEDED: 'Previous',
   PENDING: 'Queued',
   UPLOADING: 'Uploading',
   PINNING: 'Publishing',

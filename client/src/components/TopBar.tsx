@@ -32,6 +32,14 @@ export default function TopBar({ right, title }: TopBarProps) {
           </span>
         )}
         <div className="ml-auto flex items-center gap-2">
+          {isAuthenticated && (
+            <Link
+              to="/templates"
+              className="min-h-[44px] px-2 inline-flex items-center text-xs font-semibold text-ink-mut hover:text-ink"
+            >
+              Templates
+            </Link>
+          )}
           {right}
           {isAuthenticated && <NotificationBell />}
         </div>
