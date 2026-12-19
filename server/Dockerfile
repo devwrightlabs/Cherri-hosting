@@ -9,6 +9,7 @@ COPY prisma ./prisma
 RUN npx prisma generate
 COPY tsconfig.json ./
 COPY src ./src
+COPY templates ./templates
 RUN npm run build
 
 # Production dependencies only
@@ -31,6 +32,7 @@ ENV NODE_ENV=production
 
 COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=builder --chown=node:node /app/dist ./dist
+COPY --chown=node:node templates ./templates
 COPY --chown=node:node prisma ./prisma
 COPY --chown=node:node package.json ./
 

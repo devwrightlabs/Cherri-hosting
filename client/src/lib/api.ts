@@ -1,5 +1,11 @@
 import axios from 'axios';
 import type { PiEnv } from './piEnv';
+import type {
+  Deployment,
+  DeploymentHistoryPayload,
+  DeploymentLogsPayload,
+  LogLevel,
+} from '../types';
 
 const BASE_URL = import.meta.env.VITE_API_URL ?? '';
 
@@ -97,7 +103,111 @@ export const projectsApi = {
   scans: (id: string) => apiClient.get<{ scans: PreDeployScanReport[] }>(`/projects/${id}/security/scans`),
   runScan: (id: string, stageId?: string) =>
     apiClient.post<{ scan: PreDeployScanReport }>(`/projects/${id}/security/scan`, stageId ? { stageId } : {}),
+  importPiStudio: (id: string, file: File, onUploadProgress?: (percent: number) => void) => {
+    const formData = new FormData();
+    formData.append('file', file, file.name);
+    return apiClient.post<PiStudioImportResult>(`/projects/${id}/import/pi-studio`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 180000,
+      onUploadProgress: onUploadProgress
+        ? (event) => {
+            if (event.total) onUploadProgress(Math.round((event.loaded / event.total) * 100));
+          }
+        : undefined,
+    });
+  },
+  piReadiness: (id: string) => apiClient.get<PiReadinessResponse>(`/projects/${id}/pi-readiness`),
+  updatePiConfig: (id: string, data: PiConfigUpdate) =>
+    apiClient.patch(`/projects/${id}/pi-config`, data),
+  enablePiProxy: (
+    id: string,
+    data: { piApiKey: string; paymentPolicy: PiPaymentPolicy },
+  ) => apiClient.post<PiProxyEnableResult>(`/projects/${id}/pi-proxy/enable`, data),
+  deploymentHistory: (id: string) =>
+    apiClient.get<DeploymentHistoryPayload>(`/projects/${id}/deployments/history`),
+  rollbackDeployment: (projectId: string, deploymentId: string) =>
+    apiClient.post<{ activeDeployment: Deployment; rolledBackFromId: string | null }>(
+      `/projects/${projectId}/deployments/${deploymentId}/rollback`,
+    ),
 };
+
+export interface AutoFixCheck {
+  id: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface AutoFixPatch {
+  id: string;
+  applied: boolean;
+  detail: string;
+}
+
+export interface PiStudioImportResult {
+  stageId: string;
+  previewPath: string;
+  entryPoint: string;
+  fileCount: number;
+  totalBytes: number;
+  summary: { checks: AutoFixCheck[]; fixes: AutoFixPatch[] };
+}
+
+export interface ScoreItem {
+  id: string;
+  passed: boolean;
+  label: string;
+  detail: string;
+}
+
+export interface OrganicUsage {
+  visits30d: number;
+  visits365d: number;
+  authSignIns30d: number;
+  authSignIns365d: number;
+  completedTransactions30d: number;
+  completedTransactions365d: number;
+  activeDays30d: number;
+  activeDays365d: number;
+  empty: boolean;
+  emptyState: string;
+}
+
+export interface PiReadinessScorecard {
+  score: number;
+  technical: ScoreItem[];
+  organic: OrganicUsage;
+  checklist: ScoreItem[];
+}
+
+export interface PiReadinessResponse {
+  projectId: string;
+  customDomain: string | null;
+  liveUrl: string | null;
+  scorecard: PiReadinessScorecard;
+}
+
+export interface PiPaymentPolicy {
+  allowedAmounts?: number[];
+  maxAmount?: number;
+  requiredMemoPrefix?: string;
+}
+
+export interface PiConfigUpdate {
+  piValidationKey?: string | null;
+  piPrivacyUrl?: string | null;
+  piTermsUrl?: string | null;
+  piDomainVerified?: boolean;
+  piSmokeTestPassed?: boolean;
+  paymentPolicy?: PiPaymentPolicy | null;
+}
+
+export interface PiProxyEnableResult {
+  enabled: boolean;
+  proxyKey: string;
+  approveUrl: string;
+  completeUrl: string;
+  note: string;
+}
 
 export type ScanStatus = 'PASS' | 'WARN' | 'BLOCKED';
 export type FindingSeverity = 'low' | 'medium' | 'high' | 'critical';
@@ -244,6 +354,18 @@ export const deploymentsApi = {
   // Exact .pi target values + a REAL gateway-serves-CID verification.
   domainTarget: (deploymentId: string) =>
     apiClient.get<DomainTarget>(`/deployments/${deploymentId}/domain-target`, {
+      timeout: 30000,
+    }),
+  logs: (
+    deploymentId: string,
+    params?: { level?: LogLevel; q?: string; cursor?: number; limit?: number },
+  ) =>
+    apiClient.get<DeploymentLogsPayload>(`/deployments/${deploymentId}/logs`, {
+      params,
+    }),
+  downloadLogs: (deploymentId: string) =>
+    apiClient.get(`/deployments/${deploymentId}/logs/download`, {
+      responseType: 'blob',
       timeout: 30000,
     }),
 };

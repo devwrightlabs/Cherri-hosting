@@ -17,6 +17,12 @@ import { deleteProjectFully, DeletionError } from '../services/deletionService';
 import { withLiveUrl } from '../utils/gateway';
 import { allocateTenantIsolation } from '../services/isolation/tenantIsolation';
 import { projectQuotaMiddleware } from '../middleware/projectQuota';
+import { toPublicProject } from '../utils/publicProject';
+import {
+  listDeploymentHistory,
+  rollbackDeployment,
+  DeploymentVersionError,
+} from '../services/deploymentVersionService';
 
 export const projectsRouter = Router();
 projectsRouter.use(piAuthMiddleware);
@@ -37,6 +43,19 @@ projectsRouter.get('/', async (req: AuthenticatedRequest, res: Response): Promis
       where: { userId: req.user!.id },
       orderBy: { updatedAt: 'desc' },
       include: {
+        activeDeployment: {
+          select: {
+            id: true,
+            cid: true,
+            gateway: true,
+            entryPath: true,
+            liveCheckStatus: true,
+            status: true,
+            createdAt: true,
+            size: true,
+            version: true,
+          },
+        },
         deployments: {
           orderBy: [{ isCurrent: 'desc' }, { createdAt: 'desc' }],
           take: 1,
@@ -56,15 +75,24 @@ projectsRouter.get('/', async (req: AuthenticatedRequest, res: Response): Promis
             status: true,
             createdAt: true,
             size: true,
+            version: true,
           },
         },
         _count: { select: { deployments: true } },
       },
     });
     // Live URLs are derived at read time (dedicated gateway when configured),
-    // so legacy rows get the working link too.
+    // so legacy rows get the working link too. After a rollback the live
+    // version is the active pointer, which may not be the newest row.
     res.json({
-      projects: projects.map((p) => ({ ...p, deployments: p.deployments.map(withLiveUrl) })),
+      projects: projects.map((p) => {
+        const live = p.activeDeployment ?? p.deployments[0] ?? null;
+        const { activeDeployment: _active, ...rest } = p;
+        return toPublicProject({
+          ...rest,
+          deployments: live ? [withLiveUrl(live)] : [],
+        });
+      }),
     });
   } catch (err) {
     logger.error('Failed to list projects', { error: err });
@@ -94,12 +122,63 @@ projectsRouter.post('/', async (req: AuthenticatedRequest, res: Response): Promi
         workerIsolationKey: keys.workerIsolationKey,
       },
     });
-    res.status(201).json({ project: isolated });
+    res.status(201).json({ project: toPublicProject(isolated) });
   } catch (err) {
     logger.error('Failed to create project', { error: err });
     res.status(500).json({ error: 'Failed to create project' });
   }
 });
+
+/**
+ * GET /api/projects/:id/deployments/history — ordered versions with live badge.
+ */
+projectsRouter.get(
+  '/:id/deployments/history',
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    try {
+      const history = await listDeploymentHistory(
+        getRouteParam(req.params.id),
+        req.user!.id,
+      );
+      res.json(history);
+    } catch (err) {
+      if (err instanceof DeploymentVersionError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      logger.error('Failed to list deployment history', { error: err });
+      res.status(500).json({ error: 'Failed to load deployment history.' });
+    }
+  },
+);
+
+/**
+ * POST /api/projects/:id/deployments/:deploymentId/rollback
+ * Instantly restore a prior published version. Pi Auth + owner check on server.
+ */
+projectsRouter.post(
+  '/:id/deployments/:deploymentId/rollback',
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    try {
+      const result = await rollbackDeployment({
+        projectId: getRouteParam(req.params.id),
+        deploymentId: getRouteParam(req.params.deploymentId),
+        userId: req.user!.id,
+      });
+      res.json({
+        activeDeployment: result.activeDeployment,
+        rolledBackFromId: result.rolledBackFromId,
+      });
+    } catch (err) {
+      if (err instanceof DeploymentVersionError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      logger.error('Failed to roll back deployment', { error: err });
+      res.status(500).json({ error: 'Failed to roll back this version.' });
+    }
+  },
+);
 
 /**
  * GET /api/projects/:id — get a single project with all deployments.
@@ -129,6 +208,11 @@ projectsRouter.get('/:id', projectQuotaMiddleware, async (req: AuthenticatedRequ
             status: true,
             size: true,
             createdAt: true,
+            version: true,
+            sourceNote: true,
+            durationMs: true,
+            rolledBackFromId: true,
+            rolledBackAt: true,
           },
         },
         // Operator-safe backup status only — NEVER expose Railway ids/domains.
@@ -147,7 +231,9 @@ projectsRouter.get('/:id', projectQuotaMiddleware, async (req: AuthenticatedRequ
       return;
     }
     // Live URLs derived at read time — see gateway.ts.
-    res.json({ project: { ...project, deployments: project.deployments.map(withLiveUrl) } });
+    res.json({
+      project: toPublicProject({ ...project, deployments: project.deployments.map(withLiveUrl) }),
+    });
   } catch (err) {
     logger.error('Failed to get project', { error: err });
     res.status(500).json({ error: 'Failed to get project' });
@@ -206,7 +292,7 @@ projectsRouter.patch('/:id', projectQuotaMiddleware, async (req: AuthenticatedRe
       where: { id: getRouteParam(req.params.id) },
       data: parsed.data,
     });
-    res.json({ project });
+    res.json({ project: toPublicProject(project) });
   } catch (err) {
     logger.error('Failed to update project', { error: err });
     res.status(500).json({ error: 'Failed to update project' });

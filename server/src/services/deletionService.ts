@@ -218,6 +218,10 @@ export async function deleteProjectFully(
   // snapshots, and usage samples.
   await prisma.$transaction(async (tx) => {
     await tx.preDeployScanReport.deleteMany({ where: { projectId } });
+    await tx.project.update({
+      where: { id: projectId },
+      data: { activeDeploymentId: null },
+    });
     await tx.deployment.deleteMany({ where: { projectId } });
     await tx.projectEnvVar.deleteMany({ where: { projectId } });
     await tx.projectEnvVarReveal.deleteMany({ where: { projectId } });
