@@ -1,10 +1,10 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
+import { Cloud, FolderKanban, Rocket } from 'lucide-react';
 import AppShell from '../components/AppShell';
 import Card from '../components/ui/Card';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
-import StatTile from '../components/ui/StatTile';
 import TierBadge from '../components/ui/TierBadge';
 import EmptyState from '../components/ui/EmptyState';
 import PageHeader from '../components/ui/PageHeader';
@@ -14,7 +14,6 @@ import { deploymentStatusLabel } from '../lib/statusLabels';
 import QuickDeploy from '../components/dashboard/QuickDeploy';
 import DomainGateway from '../components/dashboard/DomainGateway';
 import WatchdogWidget from '../components/dashboard/WatchdogWidget';
-import Spinner from '../components/ui/Spinner';
 import Skeleton from '../components/ui/Skeleton';
 import SystemStatusBanner from '../components/SystemStatusBanner';
 import { useToast } from '../components/ui/Toast';
@@ -70,14 +69,13 @@ export default function Dashboard() {
     .flatMap((p) => p.deployments ?? [])
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
-  const totalDeployments = projects.reduce(
-    (acc, p) => acc + (p._count?.deployments ?? p.deployments?.length ?? 0),
-    0,
-  );
-
-  const handleDeploySuccess = useCallback((_deployment: Deployment) => {
-    loadProjects();
-  }, [loadProjects]);
+  const latest =
+    allDeployments.find((d) => d.isCurrent && d.status === 'ACTIVE') ??
+    allDeployments[0];
+  const latestProject = latest
+    ? projects.find((p) => p.id === latest.projectId) ??
+      projects.find((p) => p.deployments?.some((d) => d.id === latest.id))
+    : undefined;
 
   const overSeventy =
     user && user.storageLimit > 0 && user.storageUsed / user.storageLimit > 0.7;
@@ -87,34 +85,94 @@ export default function Dashboard() {
       <SystemStatusBanner />
 
       {projectsError && (
-        <div className="rounded-xl bg-red-500/10 border border-red-500/30 px-4 py-3 text-sm text-red-400 flex items-center justify-between gap-3">
-          <span>{projectsError}</span>
+        <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          <p>{projectsError} Your projects are still saved.</p>
           <button
-            className="shrink-0 inline-flex items-center min-h-[44px] px-2 text-xs font-medium underline"
+            className="mt-2 inline-flex min-h-[44px] items-center text-sm font-medium underline"
             onClick={loadProjects}
           >
-            Retry
+            Try again
           </button>
         </div>
       )}
 
       <PageHeader
         title={`Welcome${user?.username ? `, ${user.username}` : ''}`}
-        subtitle="Deploy your static sites to the permanent web."
+        subtitle="Deploy static sites to Cloudflare Edge, then open the live preview."
       />
 
-      {/* Stat grid — two confident numbers */}
-      <div className="grid grid-cols-2 gap-4 animate-fade-in" style={{ animationDelay: '50ms' }}>
-        <StatTile label="Projects" value={projects.length} isLoading={isLoading} />
-        <StatTile label="Deployments" value={totalDeployments} isLoading={isLoading} />
-      </div>
+      {/* Focal strip — latest deploy */}
+      <section className="rounded-[22px] border border-cherry-500/30 bg-gradient-to-br from-surface-900 via-surface-900 to-surface-800 p-5 shadow-gold-sm animate-fade-up">
+        {isLoading ? (
+          <div className="space-y-3">
+            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-7 w-48" />
+            <Skeleton className="h-11 w-full" />
+          </div>
+        ) : latest ? (
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] uppercase tracking-wider font-semibold text-gold">
+                  Resume / latest deploy
+                </p>
+                <h2 className="text-xl font-bold text-ink font-display mt-1 truncate">
+                  {latestProject?.name ?? 'Latest project'}
+                </h2>
+                <p className="text-xs text-ink-mut mt-1">
+                  v{latest.versionNumber ?? 1} · {relativeTime(latest.createdAt)} ·{' '}
+                  {deploymentStatusLabel(latest.status)}
+                </p>
+              </div>
+              <span className="shrink-0 inline-flex items-center gap-1.5 rounded-full border border-cherry-500/30 bg-cherry-500/10 px-2.5 py-1 text-[11px] text-cherry-200">
+                <Cloud size={12} aria-hidden="true" />
+                Cloudflare Edge
+              </span>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+              {(latest.previewUrl || latest.gateway) && latest.status === 'ACTIVE' && (
+                <a
+                  href={latest.previewUrl || latest.gateway}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1"
+                >
+                  <Button className="w-full justify-center">Open live preview</Button>
+                </a>
+              )}
+              <Link to={latestProject ? `/deploy?projectId=${latestProject.id}` : '/deploy'} className="flex-1">
+                <Button variant="secondary" className="w-full justify-center" leftIcon={<Rocket size={16} />}>
+                  Deploy to Cloudflare
+                </Button>
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <p className="text-[11px] uppercase tracking-wider font-semibold text-gold">
+              Resume / latest deploy
+            </p>
+            <h2 className="text-xl font-bold text-ink font-display">No deploys yet</h2>
+            <p className="text-sm text-ink-mut leading-relaxed">
+              Create a project, then deploy a folder or ZIP to Cloudflare Edge.
+            </p>
+            <Link to="/deploy">
+              <Button className="w-full justify-center">Deploy to Cloudflare</Button>
+            </Link>
+          </div>
+        )}
+      </section>
 
-      {/* Plan & usage */}
+      {/* Hosting + storage overview */}
       {user && (
-        <Card>
-          <div className="flex items-center justify-between mb-5">
-            <h2 className="text-sm font-semibold text-ink">Plan &amp; usage</h2>
+        <section className="rounded-2xl border border-hairline bg-surface-900 p-5">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-semibold text-ink">Hosting and storage</h2>
             <TierBadge tier={user.tier ?? 'FREE'} />
+          </div>
+          <div className="flex items-center gap-2 text-xs text-ink-mut mb-4">
+            <Cloud size={14} className="text-cherry-300" aria-hidden="true" />
+            Default engine: Cloudflare Edge
           </div>
           <StorageBar used={user.storageUsed} limit={user.storageLimit} />
           {user.tier === 'FREE' && (
@@ -122,14 +180,14 @@ export default function Dashboard() {
               {overSeventy ? (
                 <p className="text-xs text-amber-400">You&apos;re close to your free limit.</p>
               ) : (
-                <p className="text-xs text-ink-mut">More storage &amp; Pi domains on paid plans.</p>
+                <p className="text-xs text-ink-mut">More storage on paid plans.</p>
               )}
               <Link to="/account" className="shrink-0">
                 <Button size="sm">Upgrade</Button>
               </Link>
             </div>
           )}
-        </Card>
+        </section>
       )}
 
       <section>
@@ -139,7 +197,7 @@ export default function Dashboard() {
               <div>
                 <h2 className="text-lg font-bold text-ink font-display leading-tight">Templates</h2>
                 <p className="text-ink-mut text-sm mt-0.5">
-                  Preview a starter site and stage it as a new project.
+                  Preview a starter site and deploy it to Cloudflare Edge.
                 </p>
               </div>
               <span className="text-cherry-400 text-sm font-semibold">Open</span>
@@ -153,37 +211,34 @@ export default function Dashboard() {
         <Card className="border-cherry-500/25 shadow-gold-sm">
           <div className="flex items-start gap-3 mb-5">
             <span className="shrink-0 flex items-center justify-center w-11 h-11 rounded-2xl bg-cherry-gradient text-surface-950 shadow-gold-sm">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 19V5M5 12l7-7 7 7" />
-              </svg>
+              <Rocket size={20} aria-hidden="true" />
             </span>
             <div className="min-w-0">
               <h2 className="text-lg font-bold text-ink font-display leading-tight">Quick deploy</h2>
               <p className="text-ink-mut text-sm mt-0.5">
-                Drop a <span className="font-mono text-ink">.zip</span> or a folder to publish in seconds.
+                Drop a <span className="font-mono text-ink">.zip</span> or a folder to publish to Cloudflare Edge.
               </p>
             </div>
           </div>
           {isLoading ? (
-            <div className="flex justify-center py-12">
-              <Spinner />
+            <div className="space-y-3">
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-12 w-full" />
             </div>
           ) : (
-            <QuickDeploy projects={projects} onDeploySuccess={handleDeploySuccess} />
+            <QuickDeploy projects={projects} onDeploySuccess={() => loadProjects()} />
           )}
         </Card>
       </section>
 
-      {/* Subscription + domain features */}
       <DomainGateway projects={projects} />
       <WatchdogWidget />
 
-      {/* Recent projects */}
       <section className="animate-fade-in" style={{ animationDelay: '150ms' }}>
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-bold text-ink font-display tracking-tight">Projects</h2>
           {projects.length > 0 && (
-            <Link to="/projects" className="text-ink-mut text-sm hover:text-ink transition-colors px-2 py-1">
+            <Link to="/projects" className="text-ink-mut text-sm hover:text-ink transition-colors px-2 py-1 min-h-[44px] inline-flex items-center">
               View all
             </Link>
           )}
@@ -192,19 +247,15 @@ export default function Dashboard() {
         {isLoading ? (
           <div className="space-y-3">
             {Array.from({ length: 2 }).map((_, i) => (
-              <Card key={i}>
+              <div key={i} className="rounded-2xl border border-hairline bg-surface-900 p-4">
                 <Skeleton className="h-5 w-32 mb-2.5" />
                 <Skeleton className="h-3 w-40" />
-              </Card>
+              </div>
             ))}
           </div>
         ) : projects.length === 0 ? (
           <EmptyState
-            icon={
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 8v13H3V8M1 3h22v5H1zM10 12h4" />
-              </svg>
-            }
+            icon={<FolderKanban size={26} aria-hidden="true" />}
             title="No projects yet"
             description="Start from a starter template, or create a project and drop your files into the deploy zone."
             action={
@@ -219,61 +270,52 @@ export default function Dashboard() {
             }
           />
         ) : (
-          <div className="space-y-3">
+          <ul className="divide-y divide-hairline rounded-2xl border border-hairline bg-surface-900 overflow-hidden">
             {projects.slice(0, 6).map((project) => {
               const latestDeploy = project.deployments?.[0];
               const count = project._count?.deployments ?? project.deployments?.length ?? 0;
               return (
-                <Link key={project.id} to={`/projects/${project.id}`} className="block">
-                  <Card className="hover:border-cherry-500/40 transition-colors">
-                    <div className="flex items-center gap-3">
-                      <span className={`shrink-0 w-2 h-2 rounded-full ${statusDotColor(latestDeploy?.status)}`} />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="font-semibold text-ink truncate">{project.name}</h3>
-                          {latestDeploy && (
-                            <Badge
-                              variant={
-                                latestDeploy.status === 'ACTIVE'
-                                  ? 'success'
-                                  : latestDeploy.status === 'FAILED'
-                                    ? 'error'
-                                    : 'warning'
-                              }
-                            >
-                              {deploymentStatusLabel(latestDeploy.status)}
-                            </Badge>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2 mt-1 text-xs text-ink-mut">
-                          <span className="font-mono">{count} deploy{count !== 1 ? 's' : ''}</span>
-                          {latestDeploy && (
-                            <>
-                              <span className="text-surface-600">·</span>
-                              <span>{relativeTime(latestDeploy.createdAt)}</span>
-                            </>
-                          )}
-                          {project.customDomain && (
-                            <>
-                              <span className="text-surface-600">·</span>
-                              <span className="font-mono text-cherry-300 truncate">{project.customDomain}</span>
-                            </>
-                          )}
-                        </div>
+                <li key={project.id}>
+                  <Link
+                    to={`/projects/${project.id}`}
+                    className="flex items-center gap-3 px-4 py-3.5 min-h-[56px] hover:bg-surface-800 transition-colors"
+                  >
+                    <span className={`shrink-0 w-2 h-2 rounded-full ${statusDotColor(latestDeploy?.status)}`} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-semibold text-ink truncate">{project.name}</h3>
+                        {latestDeploy && (
+                          <Badge
+                            variant={
+                              latestDeploy.status === 'ACTIVE'
+                                ? 'success'
+                                : latestDeploy.status === 'FAILED'
+                                  ? 'error'
+                                  : 'warning'
+                            }
+                          >
+                            {deploymentStatusLabel(latestDeploy.status)}
+                          </Badge>
+                        )}
                       </div>
-                      <svg className="shrink-0 text-ink-mut" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="m9 18 6-6-6-6" />
-                      </svg>
+                      <div className="flex items-center gap-2 mt-1 text-xs text-ink-mut">
+                        <span className="font-mono">{count} deploy{count !== 1 ? 's' : ''}</span>
+                        {latestDeploy && (
+                          <>
+                            <span className="text-surface-600">·</span>
+                            <span>{relativeTime(latestDeploy.createdAt)}</span>
+                          </>
+                        )}
+                      </div>
                     </div>
-                  </Card>
-                </Link>
+                  </Link>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
       </section>
 
-      {/* Deployment history */}
       {allDeployments.length > 0 && (
         <section>
           <h2 className="text-lg font-bold text-ink font-display mb-4 flex items-center gap-2.5">
@@ -285,14 +327,6 @@ export default function Dashboard() {
               <DeploymentCard key={d.id} deployment={d} />
             ))}
           </div>
-          {allDeployments.length > 10 && (
-            <p className="mt-5 text-center text-ink-mut text-sm">
-              Showing 10 of {allDeployments.length}.{' '}
-              <Link to="/projects" className="text-ink underline">
-                Browse projects →
-              </Link>
-            </p>
-          )}
         </section>
       )}
     </AppShell>

@@ -1,25 +1,19 @@
 import { apiClient } from '../lib/api';
+import {
+  templatePreviewPath,
+  type TemplateMeta,
+} from './templateGallery';
 
-export type TemplateCategory = 'commerce' | 'personal' | 'launch' | 'docs';
-
-export interface TemplatePreviewConfig {
-  entryPoint: string;
-  mobileWidth: number;
-  desktopWidth: number;
-  background: string;
-}
-
-export interface TemplateMeta {
-  id: string;
-  slug: string;
-  name: string;
-  category: TemplateCategory;
-  description: string;
-  tags: string[];
-  fileCount: number;
-  previewHtml: string;
-  previewConfig: TemplatePreviewConfig;
-}
+export type {
+  TemplateCategory,
+  TemplateMeta,
+  TemplatePreviewConfig,
+} from './templateGallery';
+export {
+  filterTemplates,
+  TEMPLATE_CATEGORIES,
+  templatePreviewPath,
+} from './templateGallery';
 
 export interface TemplateDeployResult {
   project: { id: string; name: string };
@@ -46,29 +40,14 @@ export interface TemplateDeployResult {
 
 export const templatesApi = {
   list: () => apiClient.get<{ templates: TemplateMeta[] }>('/templates'),
-  previewUrl: (id: string) => `/api/templates/${id}/preview`,
+  previewUrl: templatePreviewPath,
   deploy: (
     id: string,
     body: {
       name: string;
+      ipfsAddon?: boolean;
       pinToIpfs?: boolean;
       attestation?: { agreed: boolean; termsVersion: string };
     },
   ) => apiClient.post<TemplateDeployResult>(`/templates/${id}/deploy`, body),
 };
-
-export const TEMPLATE_CATEGORIES: Array<{ id: 'all' | TemplateCategory; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'commerce', label: 'Commerce' },
-  { id: 'personal', label: 'Personal' },
-  { id: 'launch', label: 'Launch' },
-  { id: 'docs', label: 'Docs' },
-];
-
-export function filterTemplates(
-  templates: TemplateMeta[],
-  category: 'all' | TemplateCategory,
-): TemplateMeta[] {
-  if (category === 'all') return templates;
-  return templates.filter((t) => t.category === category);
-}

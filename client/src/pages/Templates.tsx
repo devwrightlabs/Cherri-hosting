@@ -20,7 +20,8 @@ import Skeleton from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
 import { useToast } from '../components/ui/Toast';
 import { extractApiError } from '../lib/api';
-import { API_BASE } from '../lib/api';
+import { getDeployment } from '../api/deployApi';
+import { IPFS_ADDON_EXPLANATION, IPFS_ADDON_LABEL } from '../lib/hostingCopy';
 import {
   filterTemplates,
   TEMPLATE_CATEGORIES,
@@ -55,7 +56,9 @@ export default function Templates() {
   const [viewport, setViewport] = useState<'mobile' | 'desktop'>('mobile');
   const [deployTarget, setDeployTarget] = useState<TemplateMeta | null>(null);
   const [projectName, setProjectName] = useState('');
-  const [pinToIpfs, setPinToIpfs] = useState(false);
+  const [ipfsAddon, setIpfsAddon] = useState(false);
+  const [livePreviewUrl, setLivePreviewUrl] = useState('');
+  const [deployStatus, setDeployStatus] = useState('');
   const [agreed, setAgreed] = useState(false);
   const [deploying, setDeploying] = useState(false);
   const [deployError, setDeployError] = useState('');
@@ -84,10 +87,12 @@ export default function Templates() {
   const openDeploy = (template: TemplateMeta) => {
     setDeployTarget(template);
     setProjectName(template.name);
-    setPinToIpfs(false);
+    setIpfsAddon(false);
     setAgreed(false);
     setDeployError('');
     setDeployed(null);
+    setLivePreviewUrl('');
+    setDeployStatus('');
   };
 
   const handleDeploy = async () => {
@@ -97,8 +102,8 @@ export default function Templates() {
       setDeployError('Enter a project name.');
       return;
     }
-    if (pinToIpfs && !agreed) {
-      setDeployError('Agree to the Acceptable Use Policy before pinning to IPFS.');
+    if (!agreed) {
+      setDeployError('Agree to the Acceptable Use Policy before deploying.');
       return;
     }
     setDeploying(true);
@@ -106,11 +111,28 @@ export default function Templates() {
     try {
       const res = await templatesApi.deploy(deployTarget.id, {
         name,
-        pinToIpfs,
-        attestation: pinToIpfs ? { agreed: true, termsVersion: AUP_VERSION } : undefined,
+        ipfsAddon,
+        attestation: { agreed: true, termsVersion: AUP_VERSION },
       });
       setDeployed(res.data);
-      success(`${deployTarget.name} is staged`);
+      setDeployStatus(res.data.deployment?.status ?? 'PENDING');
+      success(`Deploying ${deployTarget.name} to Cloudflare Edge`);
+      if (res.data.deployment?.id) {
+        const started = Date.now();
+        while (Date.now() - started < 20_000) {
+          const current = await getDeployment(res.data.deployment.id);
+          setDeployStatus(current.status);
+          if (current.status === 'ACTIVE') {
+            setLivePreviewUrl(current.previewUrl || current.gateway || '');
+            break;
+          }
+          if (current.status === 'FAILED') {
+            setDeployError(current.failureReason || 'Cloudflare deploy failed. Open the project to retry.');
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 400));
+        }
+      }
     } catch (err) {
       setDeployError(extractApiError(err, 'Could not deploy this template. Try again.'));
     } finally {
@@ -123,7 +145,7 @@ export default function Templates() {
       <PageHeader
         eyebrow="Starter sites"
         title="Templates"
-        subtitle="Preview a starter site, name the project, and stage the real files in one step."
+        subtitle="Preview a starter site, name the project, and deploy it to Cloudflare Edge."
       />
 
       <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
@@ -314,26 +336,28 @@ export default function Templates() {
             {deployed ? (
               <div className="space-y-4">
                 <h2 className="text-2xl font-bold text-ink font-display tracking-tight">
-                  {deployTarget.name} is staged
+                  {deployStatus === 'ACTIVE'
+                    ? `${deployTarget.name} is live`
+                    : `Deploying ${deployTarget.name}`}
                 </h2>
                 <p className="text-sm text-ink-mut leading-relaxed">
-                  Project <span className="text-ink">{deployed.project.name}</span> now holds the
-                  template files. Preview them, then publish from the project when you are ready.
+                  Project <span className="text-ink">{deployed.project.name}</span> is publishing to
+                  Cloudflare Edge.
                 </p>
                 {deployed.hosting.ipfs.reason && (
                   <p className="text-xs text-ink-mut leading-relaxed">{deployed.hosting.ipfs.reason}</p>
                 )}
-                {deployed.deployment && (
-                  <p className="text-xs text-live">IPFS pin started. Watch the project for the live link.</p>
+                {deployError && <p className="text-sm text-red-400">{deployError}</p>}
+                {livePreviewUrl && (
+                  <a
+                    className="block text-sm text-cherry-400 underline min-h-[44px]"
+                    href={livePreviewUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open live preview
+                  </a>
                 )}
-                <a
-                  className="block text-sm text-cherry-400 underline min-h-[44px]"
-                  href={`${API_BASE}${deployed.stage.previewPath}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Open staged preview
-                </a>
                 <Button
                   className="w-full justify-center"
                   onClick={() => navigate(`/projects/${deployed.project.id}`)}
@@ -356,7 +380,7 @@ export default function Templates() {
                       Deploy {deployTarget.name}
                     </h2>
                     <p className="text-sm text-ink-mut mt-1">
-                      Creates a project and stages the template files.
+                      Creates a project and deploys the template to Cloudflare Edge.
                     </p>
                   </div>
                   <button
@@ -378,32 +402,30 @@ export default function Templates() {
                   <input
                     type="checkbox"
                     className="mt-1.5 w-5 h-5"
-                    checked={pinToIpfs}
-                    onChange={(e) => setPinToIpfs(e.target.checked)}
+                    checked={ipfsAddon}
+                    onChange={(e) => setIpfsAddon(e.target.checked)}
                   />
                   <span className="text-sm text-ink">
-                    Also pin to IPFS
+                    {IPFS_ADDON_LABEL}
                     <span className="block text-xs text-ink-mut mt-1">
-                      Optional. Staging succeeds even when Pinata is not configured.
+                      {IPFS_ADDON_EXPLANATION}
                     </span>
                   </span>
                 </label>
-                {pinToIpfs && (
-                  <label className="flex items-start gap-3 min-h-[44px] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      className="mt-1.5 w-5 h-5"
-                      checked={agreed}
-                      onChange={(e) => setAgreed(e.target.checked)}
-                    />
-                    <span className="text-sm text-ink">
-                      I agree to the Acceptable Use Policy
-                      <Link to="/support" className="block text-xs text-cherry-400 mt-1">
-                        Read the policy notes
-                      </Link>
-                    </span>
-                  </label>
-                )}
+                <label className="flex items-start gap-3 min-h-[44px] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="mt-1.5 w-5 h-5"
+                    checked={agreed}
+                    onChange={(e) => setAgreed(e.target.checked)}
+                  />
+                  <span className="text-sm text-ink">
+                    I agree to the Acceptable Use Policy
+                    <Link to="/terms" className="block text-xs text-cherry-400 mt-1">
+                      Read the Acceptable Use Policy
+                    </Link>
+                  </span>
+                </label>
                 {deployError && <p className="text-sm text-red-400">{deployError}</p>}
                 <Button
                   className="w-full justify-center"

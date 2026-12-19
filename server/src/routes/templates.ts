@@ -3,8 +3,9 @@
  *
  * GET  /api/templates              — public catalog
  * GET  /api/templates/:id/preview  — public live preview HTML
- * POST /api/templates/:id/deploy   — Pi Auth only; create a project and stage
- *                                    (and optionally pin) the template files.
+ * POST /api/templates/:id/deploy   — Pi Auth only; create a project and publish
+ *                                    the template files to Cloudflare Edge.
+ *                                    Optional IPFS add-on never blocks the deploy.
  */
 
 import { Router, Response, Request } from 'express';
@@ -13,9 +14,8 @@ import { piAuthMiddleware, AuthenticatedRequest } from '../middleware/piAuth';
 import { prisma } from '../utils/prismaClient';
 import { logger } from '../utils/logger';
 import { getRouteParam } from '../utils/routeParams';
-import { isPinataConfigured } from '../utils/integrations';
 import { resolveDeployable } from '../utils/deployFiles';
-import { createStage } from '../services/stagingStore';
+import { claimStage, createStage, releaseStage } from '../services/stagingStore';
 import {
   getTemplate,
   getTemplateFiles,
@@ -32,6 +32,7 @@ export const templatesRouter = Router();
 
 const deploySchema = z.object({
   name: z.string().trim().min(1).max(80),
+  ipfsAddon: z.boolean().optional(),
   pinToIpfs: z.boolean().optional(),
   attestation: z
     .object({
@@ -63,7 +64,6 @@ templatesRouter.get('/:id/preview', (req: Request, res: Response): void => {
       return;
     }
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.send(html);
   } catch (err) {
     logger.error('Failed to render template preview', { error: err });
@@ -100,21 +100,16 @@ templatesRouter.post(
       return;
     }
 
-    const pinRequested = parsed.data.pinToIpfs === true;
-    const pinataReady = isPinataConfigured();
-    let attestationData:
-      | { attestationAcceptedAt: Date; attestedTermsVersion: string }
-      | undefined;
-
-    if (pinRequested && pinataReady) {
-      try {
-        validateAttestationPayload(parsed.data.attestation);
-        attestationData = buildAttestationData();
-      } catch (attErr) {
-        res.status(400).json({ error: (attErr as Error).message });
-        return;
-      }
+    let attestationData: { attestationAcceptedAt: Date; attestedTermsVersion: string };
+    try {
+      validateAttestationPayload(parsed.data.attestation);
+      attestationData = buildAttestationData();
+    } catch (attErr) {
+      res.status(400).json({ error: (attErr as Error).message });
+      return;
     }
+
+    const ipfsAddon = parsed.data.ipfsAddon === true || parsed.data.pinToIpfs === true;
 
     try {
       const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
@@ -137,6 +132,7 @@ templatesRouter.post(
           name: parsed.data.name,
           description: `${template.name} starter template`,
           userId: user.id,
+          ipfsAddonEnabled: ipfsAddon,
         },
       });
 
@@ -150,35 +146,37 @@ templatesRouter.post(
         totalBytes: deployBytes,
       });
 
-      let deployment: { id: string; status: string } | null = null;
-      let ipfsReason: string | null = null;
-
-      if (pinRequested && pinataReady && attestationData) {
-        const created = await prisma.deployment.create({
-          data: {
-            projectId: project.id,
-            cid: '',
-            gateway: '',
-            size: BigInt(deployBytes),
-            status: 'PENDING',
-            ...attestationData,
-          },
-        });
-        void executePin({
-          deploymentId: created.id,
-          projectId: project.id,
-          userId: user.id,
-          projectName: project.name,
-          pinFiles: stage.files,
-          singleFile: null,
-          stageId: stage.id,
-        });
-        deployment = { id: created.id, status: created.status };
-      } else if (pinRequested && !pinataReady) {
-        ipfsReason = 'IPFS pin skipped because Pinata is not configured. The template is staged and ready to preview.';
-      } else if (!pinRequested) {
-        ipfsReason = 'IPFS pin was not requested. The template is staged and ready to preview.';
+      const claim = claimStage(stage.id, user.id);
+      if (!claim.ok) {
+        res.status(409).json({ error: 'This template deploy is already in progress.' });
+        return;
       }
+
+      const deployment = await prisma.deployment.create({
+        data: {
+          projectId: project.id,
+          cid: '',
+          gateway: '',
+          size: BigInt(deployBytes),
+          status: 'PENDING',
+          hostingTarget: ipfsAddon ? 'CLOUDFLARE_IPFS' : 'CLOUDFLARE',
+          ...attestationData,
+        },
+      });
+
+      void executePin({
+        deploymentId: deployment.id,
+        projectId: project.id,
+        userId: user.id,
+        projectName: project.name,
+        pinFiles: stage.files,
+        singleFile: null,
+        stageId: stage.id,
+        ipfsAddon,
+      }).catch((err: unknown) => {
+        releaseStage(stage.id);
+        logger.error('Template Cloudflare deploy failed', { error: err, templateId });
+      });
 
       res.status(201).json({
         project,
@@ -194,13 +192,15 @@ templatesRouter.post(
           primary: 'cloudflare',
           staged: true,
           ipfs: {
-            requested: pinRequested,
+            requested: ipfsAddon,
             pinned: false,
-            started: Boolean(deployment),
-            reason: ipfsReason,
+            started: ipfsAddon,
+            reason: ipfsAddon
+              ? null
+              : 'IPFS add-on was not requested. The site publishes to Cloudflare Edge.',
           },
         },
-        deployment,
+        deployment: { id: deployment.id, status: deployment.status },
       });
     } catch (err) {
       logger.error('Failed to deploy template', { error: err, templateId });

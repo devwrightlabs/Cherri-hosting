@@ -16,8 +16,6 @@ import {
 import { resolveDeployable } from '../utils/deployFiles';
 import { templatesRouter } from '../routes/templates';
 import { prisma } from '../utils/prismaClient';
-import { getStage } from '../services/stagingStore';
-
 const EXPECTED_IDS = [
   'pi-storefront',
   'portfolio',
@@ -154,17 +152,15 @@ test('POST /api/templates/:id/deploy validates the project name', async () => {
   }
 });
 
-test('POST /api/templates/:id/deploy requires AUP attestation before an IPFS pin', async () => {
+test('POST /api/templates/:id/deploy requires AUP attestation before publishing', async () => {
   if (!process.env.DATABASE_URL) {
     assert.fail('DATABASE_URL is required for template deploy tests');
   }
 
   const prevDev = process.env.CHERRI_DEV_AUTH;
   const prevNode = process.env.NODE_ENV;
-  const prevJwt = process.env.PINATA_JWT;
   process.env.CHERRI_DEV_AUTH = '1';
   process.env.NODE_ENV = 'test';
-  process.env.PINATA_JWT = 'test-pinata-jwt';
 
   try {
     await withServer(async (url) => {
@@ -174,7 +170,7 @@ test('POST /api/templates/:id/deploy requires AUP attestation before an IPFS pin
           'Content-Type': 'application/json',
           Authorization: 'Bearer dev:template_attest:template_attest',
         },
-        body: JSON.stringify({ name: 'Harbor Docs', pinToIpfs: true }),
+        body: JSON.stringify({ name: 'Harbor Docs' }),
       });
       assert.equal(res.status, 400);
       const body = (await res.json()) as { error: string };
@@ -185,12 +181,10 @@ test('POST /api/templates/:id/deploy requires AUP attestation before an IPFS pin
     else process.env.CHERRI_DEV_AUTH = prevDev;
     if (prevNode === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = prevNode;
-    if (prevJwt === undefined) delete process.env.PINATA_JWT;
-    else process.env.PINATA_JWT = prevJwt;
   }
 });
 
-test('POST /api/templates/:id/deploy creates a project and stages files without Pinata', async () => {
+test('POST /api/templates/:id/deploy publishes to Cloudflare without Pinata', async () => {
   if (!process.env.DATABASE_URL) {
     assert.fail('DATABASE_URL is required for template deploy tests');
   }
@@ -226,32 +220,41 @@ test('POST /api/templates/:id/deploy creates a project and stages files without 
           'Content-Type': 'application/json',
           Authorization: `Bearer dev:${piUserId}:tpluser`,
         },
-        body: JSON.stringify({ name: 'Keel Waitlist', pinToIpfs: true }),
+        body: JSON.stringify({
+          name: 'Keel Waitlist',
+          ipfsAddon: true,
+          attestation: { agreed: true, termsVersion: '1.0.0' },
+        }),
       });
       assert.equal(res.status, 201);
       const body = (await res.json()) as {
         project: { id: string; name: string };
         stage: { stageId: string; fileCount: number; previewPath: string };
         hosting: { staged: boolean; ipfs: { requested: boolean; started: boolean; reason: string | null } };
-        deployment: unknown;
+        deployment: { id: string; status: string } | null;
       };
       assert.equal(body.project.name, 'Keel Waitlist');
       assert.equal(body.hosting.staged, true);
       assert.equal(body.hosting.ipfs.requested, true);
-      assert.equal(body.hosting.ipfs.started, false);
-      assert.ok(body.hosting.ipfs.reason);
-      assert.equal(body.deployment, null);
+      assert.ok(body.deployment?.id);
       assert.ok(body.stage.fileCount >= 3);
-      assert.match(body.stage.previewPath, /^\/preview\//);
-
-      const stage = getStage(body.stage.stageId);
-      assert.ok(stage);
-      assert.equal(stage!.projectId, body.project.id);
-      assert.ok(stage!.files.some((f) => f.path === 'index.html'));
 
       const stored = await prisma.project.findUnique({ where: { id: body.project.id } });
       assert.ok(stored);
       assert.equal(stored!.name, 'Keel Waitlist');
+
+      let deployment = await prisma.deployment.findUnique({ where: { id: body.deployment!.id } });
+      const started = Date.now();
+      while (deployment && deployment.status !== 'ACTIVE' && deployment.status !== 'FAILED' && Date.now() - started < 8000) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        deployment = await prisma.deployment.findUnique({ where: { id: body.deployment!.id } });
+      }
+      assert.ok(deployment);
+      assert.equal(deployment!.status, 'ACTIVE');
+      assert.equal(deployment!.hostingTarget, 'CLOUDFLARE');
+      assert.ok(deployment!.previewUrl);
+      assert.equal(deployment!.ipfsPinned, false);
+      assert.ok(deployment!.ipfsAddonMessage);
     });
   } finally {
     if (prevDev === undefined) delete process.env.CHERRI_DEV_AUTH;

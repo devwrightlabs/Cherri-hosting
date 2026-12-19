@@ -5,15 +5,16 @@
 @layer base {
   :root {
     /* Devright Labs Governance Design System tokens (mirrors tailwind.config.js). */
-    --bg:         #0A0A0F;
-    --surface:    #1A1A24;
-    --surface-2:  #22222E;
-    --border:     #2a2f3a;
-    --text:       #FFFFFF;
-    --text-mut:   #A0A0B0;
-    --gold:       #F0C040;
-    --gold-dim:   #b88e20;
-    --live:       #10b981;
+    --bg:         #0F1117;
+    --surface:    #171A22;
+    --surface-2:  #1E2330;
+    --border:     #2A3142;
+    --text:       #F4F7F8;
+    --text-mut:   #A8B3C2;
+    --gold:       #0FB5AE;
+    --gold-dim:   #0C9A94;
+    --live:       #3DDC97;
+    --cherry:     #0FB5AE;
 
     /* Safe-area insets exposed as variables for layout math. */
     --sat: env(safe-area-inset-top);
@@ -201,7 +202,6 @@
   box-shadow: 0 0 28px rgba(240, 192, 64, 0.65);
 }
 
-/* Obsidian page background */
 body {
-  background-color: #0A0A0F;
+  background-color: #0F1117;
 }
