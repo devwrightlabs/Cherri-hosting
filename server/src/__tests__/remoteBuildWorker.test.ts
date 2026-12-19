@@ -114,11 +114,13 @@ test('worker refuses to start when app secrets are present and never echoes valu
   const found = findPresentAppSecrets({
     DATABASE_URL: secretDb,
     PI_API_KEY: secretPi,
+    CLOUDFLARE_API_TOKEN: 'cf-token-do-not-log',
+    R2_SECRET_ACCESS_KEY: 'r2-secret-do-not-log',
     PINATA_JWT: ' ',
     BUILD_WORKER_TOKEN: TOKEN,
     PATH: '/usr/bin',
   });
-  assert.deepEqual(found, ['DATABASE_URL', 'PI_API_KEY']);
+  assert.deepEqual(found, ['DATABASE_URL', 'PI_API_KEY', 'CLOUDFLARE_API_TOKEN', 'R2_SECRET_ACCESS_KEY']);
 
   assert.throws(
     () =>

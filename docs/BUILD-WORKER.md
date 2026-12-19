@@ -3,7 +3,8 @@
 Site builds run untrusted install and build scripts. Those commands run on a
 **separate worker process** that is not given the main app's secrets
 (`DATABASE_URL`, Pi API keys, Pinata credentials, `JWT_SECRET`, signing keys,
-and the rest of the denylist in `server/src/worker/isolation.ts`).
+Cloudflare and R2 credentials, and the rest of the denylist in
+`server/src/worker/isolation.ts`).
 
 The app sends source, then polls status, logs, and a zip of the built files.
 The worker never talks to the database and never pins or deploys. Preview and

@@ -23,8 +23,10 @@ import { operatorCostControlRouter } from './routes/operatorCostControl';
 import { operatorGoLiveRouter } from './routes/operatorGoLive';
 import domainsRouter from './routes/domains';
 import { logger } from './utils/logger';
-import { integrationStatus, isRailwayConfigured } from './utils/integrations';
+import { integrationStatus, isRailwayConfigured, isCloudflareConfigured } from './utils/integrations';
 import { selectBuildRunner } from './services/buildRunnerConfig';
+import { hostedSitesRouter } from './routes/hostedSites';
+import { piSecurityHeaders } from './middleware/securityHeaders';
 import { startBillingScheduler } from './services/billingScheduler';
 import { startBillingLifecycleReconciler } from './services/billingLifecycleReconciler';
 import { startDormancyReconciler } from './services/dormancyReconciler';
@@ -65,8 +67,15 @@ if (!status.pi) {
 if (!status.pinata) {
   console.warn(
     '[startup] Pinata credentials are not set (PINATA_JWT or PINATA_API_KEY + ' +
-      'PINATA_API_SECRET). IPFS deployments are disabled until configured ' +
-      '(the app will continue running).',
+      'PINATA_API_SECRET). The optional IPFS pinning add-on is unavailable; ' +
+      'Cloudflare Edge deploys continue to work.',
+  );
+}
+if (!isCloudflareConfigured()) {
+  console.warn(
+    '[startup] Cloudflare R2 credentials are not set (CLOUDFLARE_ACCOUNT_ID, ' +
+      'R2_BUCKET, and CLOUDFLARE_API_TOKEN or R2 access keys). Deploys use the local ' +
+      'R2 preview adapter until those keys are configured.',
   );
 }
 if (!status.pirc2) {
@@ -153,6 +162,11 @@ app.use(
     frameguard:                false,
   }),
 );
+app.use(piSecurityHeaders);
+app.use((_req, res, next) => {
+  res.removeHeader('X-Frame-Options');
+  next();
+});
 
 // CORS — allow the deployed origin and localhost for development.
 // In production the client is served by this same Express process (same-origin),
@@ -166,8 +180,14 @@ const allowedOrigins = (process.env.ALLOWED_ORIGIN ?? '')
 if (!allowedOrigins.includes('http://localhost:5000')) {
   allowedOrigins.push('http://localhost:5000');
 }
+if (!allowedOrigins.includes('http://127.0.0.1:5000')) {
+  allowedOrigins.push('http://127.0.0.1:5000');
+}
 if (!allowedOrigins.includes('http://localhost:5173')) {
   allowedOrigins.push('http://localhost:5173');
+}
+if (!allowedOrigins.includes('http://127.0.0.1:5173')) {
+  allowedOrigins.push('http://127.0.0.1:5173');
 }
 
 app.use(
@@ -284,6 +304,10 @@ app.use('/api/domains', domainsRouter);
 // Mounted outside `/api` so it bypasses the rate limiter — a single preview
 // pulls many asset requests — and registered before the SPA catch-all below.
 app.use('/preview', previewRouter);
+// Local Cloudflare preview adapter — versioned static hosting for deploys
+// when live Pages credentials are not configured. Mounted outside `/api` so
+// asset requests are not rate-limited.
+app.use('/hosted', hostedSitesRouter);
 
 // Domain verification file endpoint
 app.get('/.well-known/verification.txt', (_req, res) => {
