@@ -622,7 +622,9 @@ export const fullstackTemplatesApi = {
   scaffold: (slug: string, data: { name?: string }) =>
     apiClient.post<{
       project: { id: string; name: string };
-      stage: { stageId: string; previewPath: string };
+      template: { slug: string; name: string; files: FullstackFileManifestEntry[] };
+      stage: { stageId: string; previewPath: string; fileCount: number; totalBytes: number };
+      nextSteps: string[];
     }>(`/templates/fullstack/${slug}/scaffold`, data),
 };
 

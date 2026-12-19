@@ -838,8 +838,10 @@ model ProjectSpendCap {
   maxBandwidthBytes  BigInt?
   maxComputeRequests BigInt?
   maxStorageBytes    BigInt?
-  /// Remaining prepaid credits in integer micro-Pi.
+  /// Remaining prepaid mainnet credits in integer micro-Pi.
   creditBalancePi    BigInt    @default(0)
+  /// Test-Pi credits. Never applied to production spend-cap enforcement.
+  creditBalanceTestnetPi BigInt @default(0)
   /// THROTTLE | PAUSE | TOP_UP_REQUIRED
   capReachedAction   String    @default("PAUSE")
   capReachedAt       DateTime?

@@ -333,8 +333,11 @@ export async function checkProjectSpendCap(projectId: string): Promise<SpendCapC
   let capReachedAt = cap.capReachedAt;
   let reason: string | null = null;
 
-  const shouldEnforce = cap.hardCapEnabled && (reached100 || unpaidOverage);
-  if (shouldEnforce && cap.creditBalancePi <= 0n) {
+  // Unpaid overage is always enforced. Disabling hardCapEnabled must not let a
+  // leftover micro-Pi balance bypass a larger unpaid overage.
+  const blockForOverage = unpaidOverage && cap.creditBalancePi < overage;
+  const blockForHardCap = cap.hardCapEnabled && reached100 && cap.creditBalancePi <= 0n && !unpaidOverage;
+  if (blockForOverage || blockForHardCap) {
     allowed = false;
     action = (cap.capReachedAction as CapReachedAction) || 'PAUSE';
     reason =
@@ -361,7 +364,7 @@ export async function checkProjectSpendCap(projectId: string): Promise<SpendCapC
         invoiceId: capKey,
       });
     }
-  } else if (cap.capReachedAt && (cap.creditBalancePi > 0n || !shouldEnforce)) {
+  } else if (cap.capReachedAt && !blockForOverage && !blockForHardCap) {
     await prisma.projectSpendCap.update({
       where: { projectId },
       data: { capReachedAt: null },
@@ -652,6 +655,7 @@ export async function applyVerifiedCreditTopUp(input: {
   paidMicroPi: bigint;
   paymentId: string;
   txid: string;
+  ignoreExpiry?: boolean;
 }) {
   const intent = await prisma.creditTopUpIntent.findUnique({
     where: { id: input.intentId },
@@ -668,9 +672,10 @@ export async function applyVerifiedCreditTopUp(input: {
   if (intent.status === 'PAID') {
     if (intent.txid === input.txid || intent.paymentId === input.paymentId) {
       const cap = await prisma.projectSpendCap.findUnique({ where: { projectId: intent.projectId } });
+      const balance = intent.env === 'mainnet' ? cap?.creditBalancePi : cap?.creditBalanceTestnetPi;
       return {
         credited: false,
-        creditBalanceMicroPi: (cap?.creditBalancePi ?? 0n).toString(),
+        creditBalanceMicroPi: (balance ?? 0n).toString(),
         paymentId: intent.paymentId ?? input.paymentId,
         txid: intent.txid ?? input.txid,
         intentId: intent.id,
@@ -682,7 +687,7 @@ export async function applyVerifiedCreditTopUp(input: {
   if (intent.status !== 'PENDING') {
     throw new CreditTopUpError('This top-up is no longer payable.', 409);
   }
-  if (intent.expiresAt.getTime() < Date.now()) {
+  if (!input.ignoreExpiry && intent.expiresAt.getTime() < Date.now()) {
     await prisma.creditTopUpIntent.update({
       where: { id: intent.id },
       data: { status: 'EXPIRED' },
@@ -719,15 +724,21 @@ export async function applyVerifiedCreditTopUp(input: {
       throw new CreditTopUpError('This top-up could not be credited.', 409);
     }
 
+    const creditMainnet = intent.env === 'mainnet';
     const cap = await tx.projectSpendCap.upsert({
       where: { projectId: intent.projectId },
-      update: {
-        creditBalancePi: { increment: pack.creditsMicroPi },
-        capReachedAt: null,
-      },
+      update: creditMainnet
+        ? {
+            creditBalancePi: { increment: pack.creditsMicroPi },
+            capReachedAt: null,
+          }
+        : {
+            creditBalanceTestnetPi: { increment: pack.creditsMicroPi },
+          },
       create: {
         projectId: intent.projectId,
-        creditBalancePi: pack.creditsMicroPi,
+        creditBalancePi: creditMainnet ? pack.creditsMicroPi : 0n,
+        creditBalanceTestnetPi: creditMainnet ? 0n : pack.creditsMicroPi,
         hardCapEnabled: true,
         capReachedAction: 'PAUSE',
       },
@@ -735,7 +746,7 @@ export async function applyVerifiedCreditTopUp(input: {
 
     return {
       credited: true,
-      creditBalanceMicroPi: cap.creditBalancePi.toString(),
+      creditBalanceMicroPi: (creditMainnet ? cap.creditBalancePi : cap.creditBalanceTestnetPi).toString(),
       paymentId: input.paymentId,
       txid: input.txid,
       intentId: intent.id,

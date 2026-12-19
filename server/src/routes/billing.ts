@@ -118,6 +118,22 @@ billingRouter.post(
         res.status(404).json({ error: 'Top-up intent not found.' });
         return;
       }
+      if (intent.env !== env) {
+        res.status(400).json({ error: 'Payment environment does not match this top-up.' });
+        return;
+      }
+      if (intent.status !== 'PENDING') {
+        res.status(409).json({ error: 'This top-up is no longer payable.' });
+        return;
+      }
+      if (intent.expiresAt.getTime() <= Date.now()) {
+        await prisma.creditTopUpIntent.update({
+          where: { id: intent.id },
+          data: { status: 'EXPIRED' },
+        });
+        res.status(400).json({ error: 'This top-up expired. Start a new one.' });
+        return;
+      }
       const pack = getCreditPack(intent.packKey);
       if (!pack) {
         res.status(400).json({ error: 'Unknown credit pack.' });
@@ -172,13 +188,18 @@ billingRouter.post(
         where: { txid: parsed.data.txid },
       });
       if (existing) {
+        if (existing.userId !== req.user!.id) {
+          res.status(403).json({ error: 'This payment belongs to a different account.' });
+          return;
+        }
         const cap = await prisma.projectSpendCap.findUnique({
           where: { projectId: existing.projectId },
         });
+        const balance = existing.env === 'mainnet' ? cap?.creditBalancePi : cap?.creditBalanceTestnetPi;
         res.json({
           success: true,
           credited: false,
-          creditBalanceMicroPi: (cap?.creditBalancePi ?? 0n).toString(),
+          creditBalanceMicroPi: (balance ?? 0n).toString(),
         });
         return;
       }
@@ -196,6 +217,26 @@ billingRouter.post(
       const intent = await prisma.creditTopUpIntent.findUnique({ where: { id: intentId } });
       if (!intent || intent.userId !== req.user!.id) {
         res.status(404).json({ error: 'Top-up intent not found.' });
+        return;
+      }
+      if (intent.env !== env) {
+        res.status(400).json({ error: 'Payment environment does not match this top-up.' });
+        return;
+      }
+      if (intent.status !== 'PENDING' && intent.status !== 'PAID') {
+        res.status(409).json({ error: 'This top-up is no longer payable.' });
+        return;
+      }
+      if (
+        intent.status === 'PENDING' &&
+        intent.expiresAt.getTime() <= Date.now() &&
+        !pre.status.developer_approved
+      ) {
+        await prisma.creditTopUpIntent.update({
+          where: { id: intent.id },
+          data: { status: 'EXPIRED' },
+        });
+        res.status(400).json({ error: 'This top-up expired. Start a new one.' });
         return;
       }
       const pack = getCreditPack(intent.packKey);
@@ -226,6 +267,7 @@ billingRouter.post(
         paidMicroPi,
         paymentId: parsed.data.paymentId,
         txid: parsed.data.txid,
+        ignoreExpiry: true,
       });
       res.json({ success: true, ...result });
     } catch (err) {
