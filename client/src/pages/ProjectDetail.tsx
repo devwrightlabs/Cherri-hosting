@@ -7,6 +7,7 @@ import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import Skeleton from '../components/ui/Skeleton';
 import ErrorState from '../components/ui/ErrorState';
+import CustomHttpsDomains from '../components/dashboard/CustomHttpsDomains';
 import PiPortalSetupPanel from '../components/project/PiPortalSetupPanel';
 import PiStudioImportPanel from '../components/pi/PiStudioImportPanel';
 import PiReadinessScorecard from '../components/pi/PiReadinessScorecard';
@@ -20,6 +21,7 @@ import { Project, Deployment, AnalyticsRange, AnalyticsSnapshot, DeploymentHisto
 import AnalyticsView from '../components/analytics/AnalyticsView';
 import TeamPanel from '../components/project/TeamPanel';
 import BackupsPanel from '../components/project/BackupsPanel';
+import UsageSpendCapsPanel from '../components/billing/UsageSpendCapsPanel';
 import EnvVarsPanel from '../components/project/EnvVarsPanel';
 import DomainsDnsPanel from '../components/project/DomainsDnsPanel';
 import { canAdmin, canDeploy } from '../lib/analyticsCharts';
@@ -453,6 +455,7 @@ export default function ProjectDetail() {
         </Card>
       )}
 
+      <CustomHttpsDomains projectId={project.id} />
       <PiPortalSetupPanel projectId={project.id} />
 
       {activeDeployment && (
@@ -477,6 +480,8 @@ export default function ProjectDetail() {
           onRollback={handleRollback}
         />
       </div>
+
+      <UsageSpendCapsPanel projectId={project.id} projectName={project.name} />
 
       {/* Data & Portability */}
       <div>

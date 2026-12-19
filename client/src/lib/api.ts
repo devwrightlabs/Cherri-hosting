@@ -73,6 +73,67 @@ export interface SiteExportInfo {
   gatewayUrls: string[];
 }
 
+export interface ProjectUsage {
+  projectId: string;
+  periodStart: string;
+  periodEnd: string;
+  bandwidthBytes: string;
+  computeRequests: string;
+  storageBytes: string;
+  estimatedCostMicroUsd: string;
+  included: {
+    bandwidthBytes: string;
+    computeRequests: string;
+    storageBytes: string;
+  };
+  percentOfIncluded: { bandwidth: number; compute: number; storage: number };
+  creditBalanceMicroPi: string;
+  creditBalancePi: string;
+  hardCap: {
+    enabled: boolean;
+    maxBandwidthBytes: string;
+    maxComputeRequests: string;
+    maxStorageBytes: string;
+    capReachedAction: string;
+    capReachedAt: string | null;
+    warning80: boolean;
+    reached100: boolean;
+    allowed: boolean;
+    action: string | null;
+    reason: string | null;
+  };
+}
+
+export interface CreditPack {
+  key: string;
+  label: string;
+  featured: boolean;
+  pricePi: number;
+  priceMicroPi: string;
+  creditsMicroPi: string;
+  creditsPi: number;
+  grants: {
+    bandwidthBytes: string;
+    computeRequests: string;
+    storageBytes: string;
+  };
+  summary: string;
+}
+
+export interface CreditTopUpIntent {
+  id: string;
+  projectId: string;
+  packKey: string;
+  pricePi: number;
+  priceMicroPi: string;
+  creditsMicroPi: string;
+  status: string;
+  paymentId: string | null;
+  env: string;
+  expiresAt: string;
+  pack: CreditPack | null;
+}
+
 export const projectsApi = {
   list: () => apiClient.get('/projects'),
   get: (id: string) => apiClient.get(`/projects/${id}`),
@@ -81,6 +142,21 @@ export const projectsApi = {
   update: (id: string, data: { name?: string; description?: string; customDomain?: string; ipfsAddonEnabled?: boolean }) =>
     apiClient.patch(`/projects/${id}`, data),
   delete: (id: string) => apiClient.delete(`/projects/${id}`),
+  usage: (id: string) => apiClient.get<{ usage: ProjectUsage }>(`/projects/${id}/usage`),
+  updateSpendCap: (
+    id: string,
+    data: {
+      hardCapEnabled?: boolean;
+      maxBandwidthBytes?: string;
+      maxComputeRequests?: string;
+      maxStorageBytes?: string;
+      capReachedAction?: 'THROTTLE' | 'PAUSE';
+    },
+  ) => apiClient.put<{ usage: ProjectUsage }>(`/projects/${id}/spend-cap`, data),
+  createCreditTopUp: (
+    id: string,
+    data: { packKey: string; idempotencyKey?: string; env?: PiEnv },
+  ) => apiClient.post<{ intent: CreditTopUpIntent }>(`/projects/${id}/credits/top-up`, data),
   // The CID + public gateway links — the inherent no-lock-in guarantee.
   exportSiteInfo: (id: string) =>
     apiClient.get<SiteExportInfo>(`/projects/${id}/export/site`),
@@ -118,6 +194,16 @@ export const projectsApi = {
     }),
   restoreBackup: (id: string, backupId: string) =>
     apiClient.post(`/projects/${id}/backups/${backupId}/restore`),
+  listCustomHostnames: (id: string) =>
+    apiClient.get<CustomHostnameListResponse>(`/projects/${id}/custom-hostnames`),
+  addCustomHostname: (id: string, hostname: string) =>
+    apiClient.post<{ hostname: CustomHostname }>(`/projects/${id}/custom-hostnames`, { hostname }),
+  refreshCustomHostname: (id: string, hostnameId: string) =>
+    apiClient.post<{ hostname: CustomHostname }>(
+      `/projects/${id}/custom-hostnames/${hostnameId}/refresh`,
+    ),
+  removeCustomHostname: (id: string, hostnameId: string) =>
+    apiClient.delete(`/projects/${id}/custom-hostnames/${hostnameId}`),
   importPiStudio: (id: string, file: File, onUploadProgress?: (percent: number) => void) => {
     const formData = new FormData();
     formData.append('file', file, file.name);
@@ -155,6 +241,13 @@ export const invitesApi = {
   pending: () => apiClient.get('/invites/pending'),
   accept: (token: string) => apiClient.post(`/invites/${token}/accept`),
 };
+
+export interface DnsRecordInstruction {
+  type: 'CNAME' | 'TXT';
+  name: string;
+  value: string;
+  purpose: string;
+}
 
 export interface AutoFixCheck {
   id: string;
@@ -269,6 +362,43 @@ export interface RequiredDnsRecord {
   host: string;
   value: string;
   purpose: string;
+}
+
+export interface HostnameStepState {
+  key: 'cname' | 'txt' | 'tls';
+  label: string;
+  state: 'pending' | 'complete' | 'error';
+  detail: string;
+}
+
+export interface CustomHostname {
+  id: string;
+  hostname: string;
+  status: string;
+  sslStatus: string | null;
+  verificationTxtName: string | null;
+  verificationTxtValue: string | null;
+  cnameTarget: string | null;
+  validationErrors: string[];
+  lastSyncedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  httpsActive: boolean;
+  dnsRecords: DnsRecordInstruction[];
+  steps: HostnameStepState[];
+  troubleshooting: string[];
+}
+
+export interface CustomHostnameListResponse {
+  configured: boolean;
+  configuration: {
+    configured: boolean;
+    missing: string[];
+    fallbackOrigin: string | null;
+    sslMethod: 'txt' | 'http';
+    message: string | null;
+  };
+  hostnames: CustomHostname[];
 }
 
 export interface ObservedDnsRecord {
@@ -401,6 +531,11 @@ export const billingApi = {
   // Authed: mint a fresh priced quote for one plan, fetched at tap time.
   quote: (plan: string, env: PiEnv) =>
     apiClient.post<{ quote: BillingQuote }>('/billing/quote', { plan, env }),
+  creditPacks: () => apiClient.get<{ packs: CreditPack[] }>('/billing/credit-packs'),
+  approveCreditPayment: (paymentId: string, env: PiEnv) =>
+    apiClient.post('/billing/credits/payments/approve', { paymentId, env }),
+  completeCreditPayment: (paymentId: string, txid: string, env: PiEnv) =>
+    apiClient.post('/billing/credits/payments/complete', { paymentId, txid, env }),
 };
 
 // Payments (incomplete payment recovery)
@@ -541,6 +676,36 @@ export const notificationsApi = {
  * Extract a human-readable error message from an Axios error response.
  * Falls back to `fallback` when the response has no structured error field.
  */
+export interface FullstackFileManifestEntry {
+  path: string;
+  bytes: number;
+}
+
+export interface FullstackTemplateCard {
+  slug: string;
+  name: string;
+  summary: string;
+  tables: string[];
+  badges: string[];
+  schemaPreview: string;
+  files: FullstackFileManifestEntry[];
+}
+
+export const fullstackTemplatesApi = {
+  list: () => apiClient.get<{ templates: FullstackTemplateCard[] }>('/templates/fullstack'),
+  preview: (slug: string) =>
+    apiClient.get<string>(`/templates/fullstack/${slug}/preview`, {
+      responseType: 'text',
+      headers: { Accept: 'text/html' },
+      transformResponse: [(data) => data],
+    }),
+  scaffold: (slug: string, data: { name?: string }) =>
+    apiClient.post<{
+      project: { id: string; name: string };
+      stage: { stageId: string; previewPath: string };
+    }>(`/templates/fullstack/${slug}/scaffold`, data),
+};
+
 export function extractApiError(err: unknown, fallback: string): string {
   if (err && typeof err === 'object' && 'response' in err) {
     const data = (err as { response?: { data?: unknown } }).response?.data;

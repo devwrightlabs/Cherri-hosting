@@ -8,7 +8,9 @@ import { rateLimit } from 'express-rate-limit';
 import { requestIdMiddleware } from './middleware/requestId';
 import { centralErrorHandler } from './middleware/errorHandler';
 import { authRouter } from './routes/auth';
+import { fullstackTemplatesRouter } from './routes/fullstackTemplates';
 import { projectsRouter } from './routes/projects';
+import { customHostnamesRouter } from './routes/customHostnames';
 import { templatesRouter } from './routes/templates';
 import { projectEnvRouter } from './routes/projectEnv';
 import { projectDomainsRouter } from './routes/projectDomains';
@@ -51,6 +53,7 @@ import { analyticsRouter } from './routes/analytics';
 import { invitesRouter } from './routes/members';
 import { startProjectBackupReconciler } from './services/projectBackupReconciler';
 import { prisma } from './utils/prismaClient';
+import { logCloudflareSaasStartup } from './services/domains/cloudflareForSaas';
 
 // ---------------------------------------------------------------------------
 // Startup environment check (non-fatal by design)
@@ -109,6 +112,7 @@ if (!isRailwayConfigured()) {
       'continue running).',
   );
 }
+logCloudflareSaasStartup();
 
 // ---------------------------------------------------------------------------
 // Process-level safety nets — prevent the server from crashing silently.
@@ -324,6 +328,8 @@ app.get('/api/status', (_req, res) => {
 
 // Routes
 app.use('/api/auth', authRouter);
+app.use('/api/projects', customHostnamesRouter);
+app.use('/api/templates', fullstackTemplatesRouter);
 app.use('/api/projects', projectsRouter);
 app.use('/api/projects', piPortalRouter);
 app.use('/api/projects', piStudioRouter);

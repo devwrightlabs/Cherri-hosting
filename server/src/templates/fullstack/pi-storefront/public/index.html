@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Pi Storefront</title>
+    <script src="https://sdk.minepi.com/pi-sdk.js"></script>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    
+    <main class="app">
+      <div class="top">
+        <div>
+          <div class="brand">Pi Storefront</div>
+          <div class="muted" id="who">Sign in with Pi to check out</div>
+        </div>
+        <button class="btn" id="signin">Sign in with Pi</button>
+      </div>
+      <p id="status" class="muted"></p>
+      <section class="grid" id="catalog"></section>
+      <section class="card" style="margin-top:16px">
+        <div class="row">
+          <h2>Cart</h2>
+          <span class="price" id="cart-total">0 π</span>
+        </div>
+        <div id="cart" class="muted">Your cart is empty.</div>
+        <button class="btn" id="checkout" style="width:100%;margin-top:12px">Pay with Pi</button>
+      </section>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

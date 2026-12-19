@@ -201,6 +201,19 @@ export default function Dashboard() {
         </section>
       )}
 
+      <Link to="/starters" className="block">
+        <Card className="border-gold/30 hover:border-gold/50">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[11px] uppercase tracking-wider font-semibold text-gold">Full-Stack Pi Starters</p>
+              <h2 className="text-lg font-bold text-ink font-display mt-1">Create a Pi app from a starter</h2>
+              <p className="text-ink-mut text-sm mt-1">Storefront, booking, community, or merchant checkout.</p>
+            </div>
+            <span className="shrink-0 min-h-[44px] inline-flex items-center text-sm font-semibold text-gold">Open</span>
+          </div>
+        </Card>
+      </Link>
+
       <section>
         <Link to="/templates" className="block">
           <Card className="hover:border-cherry-500/40 transition-colors">
