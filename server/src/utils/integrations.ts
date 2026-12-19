@@ -30,16 +30,20 @@ export function isPinataConfigured(): boolean {
 }
 
 /**
- * True when live Cloudflare Pages credentials are configured. When false,
- * CloudflareHostingProvider still deploys using the local preview adapter so
+ * True when live Cloudflare R2 hosting credentials are configured. When false,
+ * CloudflareHostingProvider still deploys using the local R2 adapter so
  * core boot, health checks, and deploys succeed with zero Pinata spend.
+ * A shared Pages project is no longer required (and is no longer the deploy target).
  */
 export function isCloudflareConfigured(): boolean {
-  return Boolean(
-    process.env.CLOUDFLARE_ACCOUNT_ID?.trim() &&
-      process.env.CLOUDFLARE_API_TOKEN?.trim() &&
-      process.env.CLOUDFLARE_PAGES_PROJECT?.trim(),
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  const bucket = process.env.R2_BUCKET?.trim();
+  if (!accountId || !bucket) return false;
+  const r2Keys = Boolean(
+    (process.env.R2_ACCESS_KEY_ID?.trim() || process.env.AWS_ACCESS_KEY_ID?.trim()) &&
+      (process.env.R2_SECRET_ACCESS_KEY?.trim() || process.env.AWS_SECRET_ACCESS_KEY?.trim()),
   );
+  return r2Keys || Boolean(process.env.CLOUDFLARE_API_TOKEN?.trim());
 }
 
 /** True when a database connection string is configured. */

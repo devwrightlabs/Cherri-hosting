@@ -72,9 +72,9 @@ if (!status.pinata) {
 }
 if (!isCloudflareConfigured()) {
   console.warn(
-    '[startup] Cloudflare Pages credentials are not set (CLOUDFLARE_ACCOUNT_ID, ' +
-      'CLOUDFLARE_API_TOKEN, CLOUDFLARE_PAGES_PROJECT). Deploys use the local ' +
-      'Cloudflare preview adapter until those keys are configured.',
+    '[startup] Cloudflare R2 credentials are not set (CLOUDFLARE_ACCOUNT_ID, ' +
+      'R2_BUCKET, and CLOUDFLARE_API_TOKEN or R2 access keys). Deploys use the local ' +
+      'R2 preview adapter until those keys are configured.',
   );
 }
 if (!status.pirc2) {

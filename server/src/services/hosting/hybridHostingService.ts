@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { isPinataConfigured } from '../../utils/integrations';
 import { CloudflareHostingProvider } from './cloudflareHostingProvider';
 import { PinataIpfsProvider } from './pinataIpfsProvider';
@@ -27,7 +28,14 @@ export class HybridHostingService {
     options: HybridDeployOptions,
   ): Promise<HybridDeployResult> {
     const versionNumber = this.deps.versions.nextVersionNumber(bundle.projectId);
-    const cf = await this.deps.cloudflare.deploy(bundle, { versionNumber });
+    const deployId =
+      options.deployId ||
+      bundle.deployId ||
+      `dep_${crypto.randomUUID()}`;
+    const cf = await this.deps.cloudflare.deploy(
+      { ...bundle, deployId },
+      { versionNumber, deployId },
+    );
 
     let cid = '';
     let ipfsPinned = false;
@@ -61,6 +69,7 @@ export class HybridHostingService {
       cid,
       isCurrent: true,
       createdAt: new Date().toISOString(),
+      deployId,
     };
     this.deps.versions.record(stored);
 
@@ -74,6 +83,7 @@ export class HybridHostingService {
       cid,
       ipfsPinned,
       ipfsAddonMessage,
+      r2Prefix: cf.r2Prefix,
     };
   }
 

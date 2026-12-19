@@ -2,7 +2,7 @@
 
 ## 2026-12-19 — Cloudflare-first hybrid hosting
 
-**Decision:** Cloudflare Pages / Workers / D1 (optional R2) is the default hosting engine for deploys, instant previews, and rollbacks. Pinata IPFS remains fully supported as an opt-in per-project / per-deploy add-on.
+**Decision:** Cloudflare R2 prefixes plus an edge-router Worker are the default hosting engine for deploys, instant previews, and rollbacks. Pinata IPFS remains fully supported as an opt-in per-project / per-deploy add-on. A single shared Pages project is rejected because it overwrites other tenants.
 
 **Why:** Default deploys should work on Cloudflare's free tier with zero upfront Railway or Pinata spend. Instant preview URLs and one-click rollback are native to Pages/Workers versioning. IPFS pinning is valuable for content-addressed permanence, but requiring Pinata blocked boot, health, and deploys whenever keys were missing.
 

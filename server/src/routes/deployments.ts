@@ -710,8 +710,8 @@ async function executePin(opts: {
         pinata: new PinataIpfsProvider(),
         versions,
       }).deploy(
-        { projectId, projectName, files: filesToPin },
-        { ipfsAddon },
+        { projectId, projectName, files: filesToPin, deployId: deploymentId, slug: projectId },
+        { ipfsAddon, deployId: deploymentId },
       );
 
       pinResult = { cid: hosted.cid, size: hosted.size };
@@ -748,6 +748,8 @@ async function executePin(opts: {
         {
           projectId,
           projectName,
+          deployId: deploymentId,
+          slug: projectId,
           files: [
             {
               path: singleFile.name,
@@ -756,7 +758,7 @@ async function executePin(opts: {
             },
           ],
         },
-        { ipfsAddon },
+        { ipfsAddon, deployId: deploymentId },
       );
       pinResult = { cid: hosted.cid, size: hosted.size };
       previewUrl = hosted.previewUrl;
@@ -1257,6 +1259,12 @@ deploymentsRouter.post(
         });
         return;
       }
+
+      // Paid full-stack tenants each get an isolated D1 database. Missing
+      // Cloudflare credentials stub the metadata locally; we never share a DB
+      // across projects and never claim a live D1 id that was not created.
+      const { provisionTenantD1 } = await import('../services/hosting/tenantD1');
+      await provisionTenantD1(projectId);
 
       // Honest integration availability: no provider token → unavailable, not faked.
       if (!isRailwayConfigured()) {
@@ -1979,8 +1987,9 @@ deploymentsRouter.post(
       await cloudflare.rollback({
         projectId: target.projectId,
         versionNumber: target.versionNumber,
-        cloudflareDeploymentId: target.cloudflareDeploymentId ?? '',
+        cloudflareDeploymentId: target.cloudflareDeploymentId ?? target.id,
         previewUrl: target.previewUrl || target.gateway,
+        slug: target.projectId,
       });
 
       await prisma.deployment.updateMany({

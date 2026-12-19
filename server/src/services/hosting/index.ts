@@ -6,6 +6,8 @@ export {
   createDefaultHybridHostingService,
 } from './hybridHostingService';
 export { InMemoryVersionStore } from './versionStore';
+export { provisionTenantD1, getTenantD1 } from './tenantD1';
+export { serveEdgeRequest } from './edgeRouter';
 export type {
   DeployBundle,
   HybridDeployResult,

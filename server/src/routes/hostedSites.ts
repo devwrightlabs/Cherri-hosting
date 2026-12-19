@@ -5,6 +5,7 @@ import {
   readCurrentPointer,
   resolveHostedFile,
 } from '../services/hosting/localBundleStore';
+import { serveEdgeRequest } from '../services/hosting/edgeRouter';
 import { getMimeType } from '../utils/deployFiles';
 
 export const hostedSitesRouter = Router();
@@ -26,11 +27,12 @@ function serve(projectId: string, versionNumber: number, rest: string, res: Resp
 }
 
 /**
- * Instant local previews for CloudflareHostingProvider when live Pages
- * credentials are not configured. Versioned URLs stay stable after rollback;
- * `/hosted/:projectId/current/*` always serves the current version.
+ * Instant local previews for CloudflareHostingProvider.
+ * Versioned URLs stay stable after rollback.
+ * `/hosted/:slug` and `/hosted/:slug/*` serve the project's active R2 deploy.
+ * `/hosted/:projectId/current/*` always serves the current versioned local copy.
  */
-hostedSitesRouter.use((req: Request, res: Response) => {
+hostedSitesRouter.use(async (req: Request, res: Response) => {
   const parts = req.path.split('/').filter(Boolean);
   const projectId = parts[0] ? decodeURIComponent(parts[0]) : '';
   if (!projectId) {
@@ -49,9 +51,18 @@ hostedSitesRouter.use((req: Request, res: Response) => {
   }
 
   const versionMatch = /^v(\d+)$/.exec(parts[1] ?? '');
-  if (!versionMatch) {
-    res.status(404).json({ error: 'Hosted version not found.' });
+  if (versionMatch) {
+    serve(projectId, Number(versionMatch[1]), parts.slice(2).join('/'), res);
     return;
   }
-  serve(projectId, Number(versionMatch[1]), parts.slice(2).join('/'), res);
+
+  const edge = await serveEdgeRequest({
+    hostname: req.hostname,
+    pathname: `/hosted/${projectId}/${parts.slice(1).join('/')}`,
+  });
+  for (const [key, value] of Object.entries(edge.headers)) {
+    res.setHeader(key, value);
+  }
+  res.removeHeader('X-Frame-Options');
+  res.status(edge.status).send(edge.body);
 });

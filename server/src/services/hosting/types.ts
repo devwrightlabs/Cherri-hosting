@@ -1,16 +1,20 @@
 import type { DeployFile } from '../../utils/deployFiles';
 
 export type HostingTarget = 'CLOUDFLARE' | 'CLOUDFLARE_IPFS';
-export type HostingMode = 'cloudflare-pages' | 'local-preview';
+export type HostingMode = 'cloudflare-r2' | 'local-preview';
 
 export interface DeployBundle {
   projectId: string;
   projectName: string;
   files: DeployFile[];
+  deployId?: string;
+  slug?: string;
+  customDomain?: string | null;
 }
 
 export interface CloudflareDeployOptions {
   versionNumber: number;
+  deployId?: string;
 }
 
 export interface CloudflareDeployResult {
@@ -20,6 +24,7 @@ export interface CloudflareDeployResult {
   previewUrl: string;
   cloudflareDeploymentId: string;
   size: number;
+  r2Prefix: string;
 }
 
 export interface CloudflareRollbackResult {
@@ -41,6 +46,7 @@ export type PinataPinFn = (
 
 export interface HybridDeployOptions {
   ipfsAddon: boolean;
+  deployId?: string;
 }
 
 export interface HybridDeployResult {
@@ -53,6 +59,7 @@ export interface HybridDeployResult {
   cid: string;
   ipfsPinned: boolean;
   ipfsAddonMessage: string | null;
+  r2Prefix?: string;
 }
 
 export interface StoredVersion {
@@ -64,6 +71,7 @@ export interface StoredVersion {
   cid: string;
   isCurrent: boolean;
   createdAt: string;
+  deployId?: string;
 }
 
 export interface VersionStore {

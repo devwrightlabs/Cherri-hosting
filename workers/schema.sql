@@ -58,3 +58,14 @@ CREATE TABLE IF NOT EXISTS deployment_versions (
 
 CREATE INDEX IF NOT EXISTS idx_deployments_project ON deployments(project_id, version_number);
 CREATE INDEX IF NOT EXISTS idx_versions_current ON deployment_versions(project_id, is_current);
+
+-- One isolated D1 database per paid full-stack tenant. Never shared.
+CREATE TABLE IF NOT EXISTS tenant_databases (
+  project_id TEXT PRIMARY KEY,
+  database_name TEXT NOT NULL UNIQUE,
+  database_id TEXT,
+  status TEXT NOT NULL DEFAULT 'STUBBED',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (project_id) REFERENCES projects(id)
+);

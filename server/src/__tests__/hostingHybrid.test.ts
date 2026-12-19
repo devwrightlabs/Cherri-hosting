@@ -29,6 +29,9 @@ const CF_KEYS = [
   'CLOUDFLARE_ACCOUNT_ID',
   'CLOUDFLARE_API_TOKEN',
   'CLOUDFLARE_PAGES_PROJECT',
+  'R2_BUCKET',
+  'R2_ACCESS_KEY_ID',
+  'R2_SECRET_ACCESS_KEY',
 ] as const;
 
 const savedEnv: Record<string, string | undefined> = {};
@@ -111,34 +114,36 @@ test('default Cloudflare hosting provider deploys end-to-end with no Pinata env 
   assert.match(written, /v1/);
 });
 
-test('Cloudflare live client is used when credentials are configured', async () => {
+test('Cloudflare R2 hosting is used when R2 credentials are configured', async () => {
   process.env.CLOUDFLARE_ACCOUNT_ID = 'acct_123';
   process.env.CLOUDFLARE_API_TOKEN = 'token_abc';
-  process.env.CLOUDFLARE_PAGES_PROJECT = 'cherri-sites';
+  process.env.R2_BUCKET = 'cherri-site-bundles';
   assert.equal(isCloudflareConfigured(), true);
 
-  const calls: string[] = [];
+  const puts: string[] = [];
   const provider = new CloudflareHostingProvider({
-    pagesClient: {
-      async deploy() {
-        calls.push('deploy');
-        return {
-          deploymentId: 'cf_dep_live_1',
-          previewUrl: 'https://v1.cherri-sites.pages.dev',
-        };
+    objectStore: {
+      async put(key: string) {
+        puts.push(key);
       },
-      async rollback(deploymentId: string) {
-        calls.push(`rollback:${deploymentId}`);
-        return { previewUrl: 'https://cherri-sites.pages.dev' };
+      async get() {
+        return null;
+      },
+      async exists() {
+        return false;
       },
     },
   });
 
-  const result = await provider.deploy(sampleBundle('live'), { versionNumber: 1 });
-  assert.deepEqual(calls, ['deploy']);
-  assert.equal(result.previewUrl, 'https://v1.cherri-sites.pages.dev');
-  assert.equal(result.cloudflareDeploymentId, 'cf_dep_live_1');
-  assert.equal(result.mode, 'cloudflare-pages');
+  const result = await provider.deploy(sampleBundle('live'), {
+    versionNumber: 1,
+    deployId: 'deploy-live-1',
+  });
+  assert.ok(puts.some((key) => key.startsWith('projects/proj_test/deploy-live-1/')));
+  assert.ok(puts.includes('projects/proj_test/active.json'));
+  assert.equal(result.cloudflareDeploymentId, 'deploy-live-1');
+  assert.equal(result.mode, 'cloudflare-r2');
+  assert.match(result.r2Prefix, /^projects\/proj_test\/deploy-live-1$/);
 });
 
 test('Pinata IPFS add-on is off by default and does not invoke Pinata', async () => {

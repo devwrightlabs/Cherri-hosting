@@ -60,6 +60,7 @@ model Project {
   deployments  Deployment[]
   versions     DeploymentVersion[]
   backendService BackendService?
+  tenantDatabase TenantDatabase?
 
   @@index([userId])
   @@index([lifecycleStatus])
@@ -136,6 +137,19 @@ model DeploymentVersion {
 
   @@unique([projectId, versionNumber])
   @@index([projectId, isCurrent])
+}
+
+/// One isolated D1 database per paid full-stack tenant. Never shared across projects.
+model TenantDatabase {
+  id           String   @id @default(uuid())
+  projectId    String   @unique
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  databaseName String   @unique
+  databaseId   String?
+  /// STUBBED when Cloudflare credentials are missing; PROVISIONED after a live D1 create.
+  status       String   @default("STUBBED")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 }
 
 /// A project's server-side backend (a service + Postgres database) provisioned
