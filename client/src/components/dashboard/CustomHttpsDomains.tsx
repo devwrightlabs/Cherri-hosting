@@ -3,6 +3,8 @@ import Card from '../ui/Card';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
+import Skeleton from '../ui/Skeleton';
+import ErrorState from '../ui/ErrorState';
 import { useToast } from '../ui/Toast';
 import {
   CustomHostname,
@@ -59,6 +61,7 @@ export default function CustomHttpsDomains({ projectId }: CustomHttpsDomainsProp
   const [configured, setConfigured] = useState(true);
   const [configMessage, setConfigMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [hostnameInput, setHostnameInput] = useState('');
   const [inlineError, setInlineError] = useState('');
   const [adding, setAdding] = useState(false);
@@ -67,16 +70,25 @@ export default function CustomHttpsDomains({ projectId }: CustomHttpsDomainsProp
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [confirmText, setConfirmText] = useState('');
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) {
+      setLoading(true);
+      setLoadError('');
+    }
     try {
       const { data } = await projectsApi.listCustomHostnames(projectId);
       setHostnames(data.hostnames);
       setConfigured(data.configured);
       setConfigMessage(data.configuration.message);
+      setLoadError('');
     } catch (err) {
-      toastError(extractApiError(err, 'Could not load custom domains right now.'));
+      const message = extractApiError(err, 'Could not load custom domains right now.');
+      if (!opts?.silent) {
+        setLoadError(message);
+        toastError(message);
+      }
     } finally {
-      setLoading(false);
+      if (!opts?.silent) setLoading(false);
     }
   }, [projectId, toastError]);
 
@@ -88,7 +100,7 @@ export default function CustomHttpsDomains({ projectId }: CustomHttpsDomainsProp
   useEffect(() => {
     if (!pending) return;
     const id = window.setInterval(() => {
-      void load();
+      void load({ silent: true });
     }, 20_000);
     return () => window.clearInterval(id);
   }, [pending, load]);
@@ -194,7 +206,19 @@ export default function CustomHttpsDomains({ projectId }: CustomHttpsDomainsProp
         </form>
 
         {loading ? (
-          <p className="text-xs text-ink-mut mt-4">Loading domains…</p>
+          <div className="mt-4 space-y-3" aria-busy="true" aria-label="Loading domains">
+            <Skeleton className="h-16 w-full" />
+            <Skeleton className="h-16 w-full" />
+            <Skeleton className="h-10 w-2/3" />
+          </div>
+        ) : loadError ? (
+          <div className="mt-4">
+            <ErrorState
+              title="Could not load custom domains"
+              message={loadError}
+              onRetry={() => void load()}
+            />
+          </div>
         ) : hostnames.length === 0 ? (
           <p className="text-xs text-ink-mut mt-4">No custom domain attached yet.</p>
         ) : (
@@ -264,11 +288,10 @@ export default function CustomHttpsDomains({ projectId }: CustomHttpsDomainsProp
                       </table>
                     </div>
                     {hostname.dnsRecords.map((record) => (
-                      <CopyField
-                        key={`copy-${record.type}-${record.name}-${record.value}`}
-                        label={`${record.type} ${record.name}`}
-                        value={record.value}
-                      />
+                      <div key={`copy-${record.type}-${record.name}-${record.value}`} className="space-y-2">
+                        <CopyField label="Name" value={record.name} />
+                        <CopyField label="Value" value={record.value} />
+                      </div>
                     ))}
                   </div>
                 )}
