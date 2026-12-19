@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cherri
+          POSTGRES_PASSWORD: cherri
+          POSTGRES_DB: cherri_hosting
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cherri -d cherri_hosting"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://cherri:cherri@127.0.0.1:5432/cherri_hosting
+      RAILWAY_API_TOKEN: ci-placeholder-token
+      RAILWAY_BACKEND_IMAGE: ghcr.io/cherri/backend:ci
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+            client/package-lock.json
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install server dependencies
+        run: npm ci
+        working-directory: server
+
+      - name: Install client dependencies
+        run: npm ci
+        working-directory: client
+
+      - name: Generate Prisma client
+        run: npx prisma generate --schema=prisma/schema.prisma
+
+      - name: Validate Prisma schema
+        run: npx prisma validate --schema=prisma/schema.prisma
+
+      - name: Apply Prisma migrations
+        run: npx prisma migrate deploy --schema=prisma/schema.prisma
+
+      - name: Server typecheck
+        run: npx tsc --noEmit
+        working-directory: server
+
+      - name: Client production build
+        run: npm run build
+        working-directory: client
+
+      - name: Client unit tests
+        run: npm test
+        working-directory: client
+
+      - name: Server unit tests
+        run: npm test
+        working-directory: server

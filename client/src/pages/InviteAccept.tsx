@@ -53,7 +53,7 @@ export default function InviteAccept() {
 
   return (
     <AppShell>
-      <div className="mx-auto w-full max-w-screen-sm overflow-x-hidden">
+      <div className="mx-auto w-full max-w-[430px] overflow-x-hidden">
         <Card>
           <h1 className="text-xl font-bold text-ink font-display">Project invite</h1>
           {isLoading ? (

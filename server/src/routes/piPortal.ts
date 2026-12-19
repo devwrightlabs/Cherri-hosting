@@ -21,6 +21,7 @@ import {
 } from '../services/hostedUrls';
 import { buildPinetManifest } from '../services/pinetManifest';
 import { liveUrlForCid } from '../utils/gateway';
+import { assertProjectRole } from '../middleware/requireProjectRole';
 
 export const piPortalRouter = Router();
 piPortalRouter.use(piAuthMiddleware);
@@ -35,9 +36,9 @@ function requestBase(req: AuthenticatedRequest): string {
   return publicBaseUrl(req.get('host') ?? undefined, proto);
 }
 
-async function loadOwnedProject(projectId: string, userId: string) {
+async function loadAccessibleProject(projectId: string) {
   return prisma.project.findFirst({
-    where: { id: projectId, userId, lifecycleStatus: { not: 'DELETED' } },
+    where: { id: projectId, lifecycleStatus: { not: 'DELETED' } },
     include: {
       deployments: {
         where: { status: 'ACTIVE' },
@@ -64,7 +65,9 @@ piPortalRouter.put(
 
     const projectId = getRouteParam(req.params.id);
     try {
-      const existing = await loadOwnedProject(projectId, req.user!.id);
+      const access = await assertProjectRole(req, res, projectId, 'ADMIN');
+      if (!access) return;
+      const existing = await loadAccessibleProject(projectId);
       if (!existing) {
         res.status(404).json({ error: 'Project not found' });
         return;
@@ -97,7 +100,9 @@ piPortalRouter.get(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const projectId = getRouteParam(req.params.id);
     try {
-      const project = await loadOwnedProject(projectId, req.user!.id);
+      const access = await assertProjectRole(req, res, projectId, 'ADMIN');
+      if (!access) return;
+      const project = await loadAccessibleProject(projectId);
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
         return;
@@ -123,7 +128,9 @@ piPortalRouter.get(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const projectId = getRouteParam(req.params.id);
     try {
-      const project = await loadOwnedProject(projectId, req.user!.id);
+      const access = await assertProjectRole(req, res, projectId, 'VIEWER');
+      if (!access) return;
+      const project = await loadAccessibleProject(projectId);
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
         return;

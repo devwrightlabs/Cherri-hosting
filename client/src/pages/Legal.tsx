@@ -6,7 +6,7 @@ function LegalShell({ title, children }: { title: string; children: ReactNode })
   return (
     <div className="min-h-[100dvh] bg-surface-950 overflow-x-hidden">
       <header className="safe-top sticky top-0 z-50 border-b border-hairline bg-surface-950/90 backdrop-blur-md">
-        <div className="mx-auto flex h-14 w-full max-w-screen-sm items-center justify-between px-4 sm:px-6">
+        <div className="mx-auto flex h-14 w-full max-w-[430px] items-center justify-between px-4">
           <Link to="/" className="flex min-h-[44px] items-center gap-2">
             <LogoMark size={26} />
             <span className="font-display text-[15px] font-bold text-ink">Cherri Hosting</span>
@@ -16,7 +16,7 @@ function LegalShell({ title, children }: { title: string; children: ReactNode })
           </Link>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-screen-sm px-4 py-8 sm:px-6">
+      <main className="mx-auto w-full max-w-[430px] min-w-0 px-4 py-8">
         <h1 className="font-display text-3xl font-bold text-ink">{title}</h1>
         <div className="mt-6 space-y-4 text-sm leading-relaxed text-ink-mut">{children}</div>
       </main>

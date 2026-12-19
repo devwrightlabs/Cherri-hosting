@@ -12,7 +12,7 @@ export default function ProtectedRoute({ children }: { children: React.ReactNode
   if (isLoading) {
     return (
       <div className="min-h-[100dvh] bg-surface-950 px-4 py-8">
-        <div className="mx-auto w-full max-w-screen-sm space-y-4">
+        <div className="mx-auto w-full max-w-[430px] space-y-4">
           <Skeleton className="h-8 w-40" />
           <Skeleton className="h-24 w-full" />
           <Skeleton className="h-40 w-full" />
@@ -24,7 +24,7 @@ export default function ProtectedRoute({ children }: { children: React.ReactNode
   if (!isAuthenticated && token) {
     return (
       <div className="min-h-[100dvh] bg-surface-950 px-4 py-8">
-        <div className="mx-auto w-full max-w-screen-sm">
+        <div className="mx-auto w-full max-w-[430px]">
           <ErrorState
             title="Could not restore your session"
             message="Cherri could not confirm your sign-in just now."

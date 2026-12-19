@@ -26,7 +26,10 @@ function formatCap(bytes: number): string {
   return `${Math.round(bytes / 1024)} KB`;
 }
 
-export default function SecurityIsolationPanel({ projectId, canScan = true }: SecurityIsolationPanelProps) {
+export default function SecurityIsolationPanel({
+  projectId,
+  canScan = true,
+}: SecurityIsolationPanelProps) {
   const [isolation, setIsolation] = useState<ProjectIsolationResponse | null>(null);
   const [scans, setScans] = useState<PreDeployScanReport[]>([]);
   const [loading, setLoading] = useState(true);

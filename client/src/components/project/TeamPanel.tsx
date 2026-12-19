@@ -135,7 +135,7 @@ export default function TeamPanel({
   }
 
   return (
-    <div className="space-y-4 mx-auto w-full max-w-screen-sm overflow-x-hidden">
+    <div className="space-y-4 mx-auto w-full max-w-[430px] overflow-x-hidden">
       {admin && (
         <Card>
           <p className="text-sm font-semibold text-ink mb-3">Invite by Pi username</p>
