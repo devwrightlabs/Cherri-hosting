@@ -175,6 +175,39 @@ export const projectsApi = {
       responseType: 'blob',
       timeout: 60000,
     }),
+  isolation: (id: string) => apiClient.get<ProjectIsolationResponse>(`/projects/${id}/isolation`),
+  scans: (id: string) => apiClient.get<{ scans: PreDeployScanReport[] }>(`/projects/${id}/security/scans`),
+  runScan: (id: string, stageId?: string) =>
+    apiClient.post<{ scan: PreDeployScanReport }>(`/projects/${id}/security/scan`, stageId ? { stageId } : {}),
+  analytics: (id: string, range: '24h' | '7d' | '30d') =>
+    apiClient.get(`/projects/${id}/analytics`, { params: { range } }),
+  members: (id: string) => apiClient.get(`/projects/${id}/members`),
+  inviteMember: (id: string, piUsername: string, role: string) =>
+    apiClient.post(`/projects/${id}/members/invite`, { piUsername, role }),
+  changeMemberRole: (id: string, memberId: string, role: string) =>
+    apiClient.patch(`/projects/${id}/members/${memberId}`, { role }),
+  revokeMember: (id: string, memberId: string) =>
+    apiClient.delete(`/projects/${id}/members/${memberId}`),
+  backups: (id: string) => apiClient.get(`/projects/${id}/backups`),
+  createBackup: (id: string, label?: string) =>
+    apiClient.post(`/projects/${id}/backups`, label ? { label } : {}),
+  downloadBackup: (id: string, backupId: string) =>
+    apiClient.get(`/projects/${id}/backups/${backupId}/download`, {
+      responseType: 'blob',
+      timeout: 60000,
+    }),
+  restoreBackup: (id: string, backupId: string) =>
+    apiClient.post(`/projects/${id}/backups/${backupId}/restore`),
+  listCustomHostnames: (id: string) =>
+    apiClient.get<CustomHostnameListResponse>(`/projects/${id}/custom-hostnames`),
+  addCustomHostname: (id: string, hostname: string) =>
+    apiClient.post<{ hostname: CustomHostname }>(`/projects/${id}/custom-hostnames`, { hostname }),
+  refreshCustomHostname: (id: string, hostnameId: string) =>
+    apiClient.post<{ hostname: CustomHostname }>(
+      `/projects/${id}/custom-hostnames/${hostnameId}/refresh`,
+    ),
+  removeCustomHostname: (id: string, hostnameId: string) =>
+    apiClient.delete(`/projects/${id}/custom-hostnames/${hostnameId}`),
   importPiStudio: (id: string, file: File, onUploadProgress?: (percent: number) => void) => {
     const formData = new FormData();
     formData.append('file', file, file.name);
@@ -202,6 +235,23 @@ export const projectsApi = {
       `/projects/${projectId}/deployments/${deploymentId}/rollback`,
     ),
 };
+
+export const analyticsApi = {
+  overview: (range: '24h' | '7d' | '30d') =>
+    apiClient.get('/analytics/overview', { params: { range } }),
+};
+
+export const invitesApi = {
+  pending: () => apiClient.get('/invites/pending'),
+  accept: (token: string) => apiClient.post(`/invites/${token}/accept`),
+};
+
+export interface DnsRecordInstruction {
+  type: 'CNAME' | 'TXT';
+  name: string;
+  value: string;
+  purpose: string;
+}
 
 export interface AutoFixCheck {
   id: string;
@@ -281,6 +331,54 @@ export interface PiProxyEnableResult {
   note: string;
 }
 
+export type ScanStatus = 'PASS' | 'WARN' | 'BLOCKED';
+export type FindingSeverity = 'low' | 'medium' | 'high' | 'critical';
+
+export interface PreDeployFinding {
+  ruleId: string;
+  severity: FindingSeverity;
+  file: string;
+  snippet: string;
+  message: string;
+  remediation: string;
+}
+
+export interface PreDeployScanReport {
+  id: string;
+  projectId: string;
+  deploymentId: string | null;
+  status: ScanStatus;
+  findings: PreDeployFinding[];
+  filesScanned: number;
+  trigger: string;
+  createdAt: string;
+}
+
+export interface ProjectIsolationResponse {
+  isolation: {
+    isolated: boolean;
+    d1Namespace: string;
+    r2Prefix: string;
+    workerIsolationKey: string;
+  };
+  quota: {
+    tier: string;
+    limits: {
+      requestsPerMinute: number;
+      dailyRequestCap: number;
+      burstLimit: number;
+      burstWindowMs: number;
+      payloadSizeCap: number;
+    };
+    usedThisMinute: number;
+    usedToday: number;
+    usedBurst: number;
+    remainingMinute: number;
+    remainingDay: number;
+    remainingBurst: number;
+  };
+}
+
 export type EnvScope = 'production' | 'preview' | 'all';
 
 export interface ProjectEnvVar {
@@ -316,6 +414,43 @@ export interface RequiredDnsRecord {
   host: string;
   value: string;
   purpose: string;
+}
+
+export interface HostnameStepState {
+  key: 'cname' | 'txt' | 'tls';
+  label: string;
+  state: 'pending' | 'complete' | 'error';
+  detail: string;
+}
+
+export interface CustomHostname {
+  id: string;
+  hostname: string;
+  status: string;
+  sslStatus: string | null;
+  verificationTxtName: string | null;
+  verificationTxtValue: string | null;
+  cnameTarget: string | null;
+  validationErrors: string[];
+  lastSyncedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  httpsActive: boolean;
+  dnsRecords: DnsRecordInstruction[];
+  steps: HostnameStepState[];
+  troubleshooting: string[];
+}
+
+export interface CustomHostnameListResponse {
+  configured: boolean;
+  configuration: {
+    configured: boolean;
+    missing: string[];
+    fallbackOrigin: string | null;
+    sslMethod: 'txt' | 'http';
+    message: string | null;
+  };
+  hostnames: CustomHostname[];
 }
 
 export interface ObservedDnsRecord {

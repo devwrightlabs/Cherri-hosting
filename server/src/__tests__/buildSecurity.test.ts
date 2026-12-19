@@ -175,17 +175,26 @@ test('resourceWrapper with no limits still exec-replaces cleanly', () => {
   assert.equal(w.args[1], 'exec "$@"');
 });
 
-test('build isolation is honest: never claims a container on this host', () => {
-  const iso = getBuildIsolation();
-  assert.equal(iso.runner, 'local-hardened');
-  assert.equal(iso.containerized, false);
-  assert.ok(iso.protections.length > 0);
-  assert.ok(iso.limitations.length > 0);
-  assert.equal(describeRemoteBuilder().available, false);
+test('build isolation is honest: the API process never claims a container', () => {
+  withEnv(
+    {
+      CHERRI_BUILD_WORKER: undefined,
+      BUILD_WORKER_URL: undefined,
+      BUILD_WORKER_SECRET: undefined,
+    },
+    () => {
+      const iso = getBuildIsolation();
+      assert.equal(iso.runner, 'local-hardened');
+      assert.equal(iso.containerized, false);
+      assert.ok(iso.protections.length > 0);
+      assert.ok(iso.limitations.length > 0);
+      assert.equal(describeRemoteBuilder().available, false);
 
-  const d = getBuildSecurityDisclosure();
-  assert.equal(d.containerized, false);
-  assert.equal(d.runner, 'local-hardened');
+      const d = getBuildSecurityDisclosure();
+      assert.equal(d.containerized, false);
+      assert.equal(d.runner, 'local-hardened');
+    },
+  );
 });
 
 test('per-app DB isolation: only a self-referencing Railway var ref is allowed', () => {
@@ -376,13 +385,23 @@ test('lockfile provenance: absent candidate and malformed lock prove nothing', (
 test('buildEnv is a clean whitelist: no host secrets leak in', () => {
   const marker = 'CHERRI_TEST_SECRET_MARKER';
   const env = withEnv(
-    { [marker]: 'super-secret', DATABASE_URL: 'postgres://cherri-master', PINATA_JWT: 'x' },
+    {
+      [marker]: 'super-secret',
+      DATABASE_URL: 'postgres://cherri-master',
+      PINATA_JWT: 'x',
+      PI_API_KEY: 'pi',
+      BUILD_WORKER_SECRET: 'ab'.repeat(32),
+      JWT_SECRET: 'jwt',
+    },
     () => buildEnv('/tmp/throwaway-home', false),
   );
   // Only the explicit whitelist is present — inherited secrets are absent.
   assert.equal(env[marker], undefined);
   assert.equal(env.DATABASE_URL, undefined);
   assert.equal(env.PINATA_JWT, undefined);
+  assert.equal(env.PI_API_KEY, undefined);
+  assert.equal(env.BUILD_WORKER_SECRET, undefined);
+  assert.equal(env.JWT_SECRET, undefined);
   // npm user/global config is redirected into the throwaway HOME (no real .npmrc).
   assert.ok(String(env.npm_config_userconfig).startsWith('/tmp/throwaway-home'));
   assert.ok(String(env.npm_config_globalconfig).startsWith('/tmp/throwaway-home'));

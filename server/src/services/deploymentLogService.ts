@@ -6,6 +6,7 @@
  * and a monotonic `seq` cursor so the UI can poll without re-fetching history.
  */
 import { prisma } from '../utils/prismaClient';
+import { resolveProjectAccess } from './projectAccess';
 
 export const TIMELINE_STEPS = [
   'queued',
@@ -329,10 +330,14 @@ export async function assertDeploymentOwner(
   projectId: string;
 }> {
   const deployment = await prisma.deployment.findFirst({
-    where: { id: deploymentId, project: { userId } },
+    where: { id: deploymentId },
     select: { id: true, version: true, status: true, projectId: true },
   });
   if (!deployment) {
+    throw new DeploymentLogError(404, 'Deployment not found');
+  }
+  const access = await resolveProjectAccess(deployment.projectId, userId);
+  if (!access) {
     throw new DeploymentLogError(404, 'Deployment not found');
   }
   return deployment;

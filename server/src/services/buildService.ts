@@ -7,17 +7,20 @@
  * unchanged). We NEVER fake build success — a failed build surfaces the real
  * error and logs and produces no stage.
  *
- * SECURITY (critical): building runs the user's untrusted code on our server.
- * Mitigations here:
+ * SECURITY (critical): building runs the user's untrusted code.
+ * Production dispatches the job to the isolated build worker (HMAC-signed
+ * HTTP). That worker's process must not hold Cherri secrets. The in-process
+ * runner remains for local development only, and production refuses it unless
+ * ALLOW_INPROCESS_BUILDS=true. Wherever the build runs:
  *   - The child process gets a SANITIZED env (PATH, a throwaway HOME, an npm
- *     cache dir, CI=true) and NOTHING else. Our secrets (PINATA_JWT,
- *     PINATA_API_KEY/SECRET, PI_API_KEY, DATABASE_URL, ...) are never exposed.
+ *     cache dir, CI=true) and NOTHING else. Secrets (PINATA_JWT,
+ *     PINATA_API_KEY/SECRET, PI_API_KEY, DATABASE_URL, BUILD_WORKER_SECRET)
+ *     are never placed in that env.
  *   - Work happens in an isolated temp dir that is always removed afterwards.
  *   - Each step has a wall-clock timeout; on expiry the whole process group is
  *     killed (SIGKILL) so npm's children can't linger.
  *   - Output is capped (file count + bytes); concurrency is 1 (a global queue).
- * Residual risk is disclosed to the user: `npm install`/build need outbound
- * network and CPU, and true container isolation is not possible on this host.
+ * A remote failure never falls back to running the build inside the API.
  */
 
 import { spawn } from 'child_process';
@@ -34,6 +37,7 @@ import {
   getBuildIsolation,
   getBuildSecurityDisclosure,
   getBuildSecurityPolicy,
+  getRemoteWorkerDisclosure,
   proveRegistryFromNpmLock,
   rebuildArgs,
   resourceWrapper,
@@ -42,6 +46,8 @@ import {
   type BuildSecurityDisclosure,
   type BuildSecurityPolicy,
 } from './buildSecurity';
+import { resolveBuildDrop, resolveBuildExecution } from './buildWorkerConfig';
+import { runRemoteBuild } from './remoteBuildClient';
 
 export type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';
 
@@ -99,7 +105,22 @@ export interface BuildJob {
   updatedAt: number;
 }
 
-interface InternalJob extends BuildJob {
+/**
+ * Mutable build session shared by the in-process runner and the worker.
+ * The worker never receives the finalizer or the user id.
+ */
+export interface BuildRunSession {
+  id: string;
+  packageManager: PackageManager;
+  status: BuildStatus;
+  error?: string;
+  security?: BuildSecurityDisclosure;
+  logLines: string[];
+  updatedAt: number;
+  files: DeployFile[];
+}
+
+interface InternalJob extends BuildJob, BuildRunSession {
   files: DeployFile[];
   finalize: BuildFinalizer;
   logLines: string[];
@@ -246,7 +267,7 @@ export function enqueueBuild(opts: {
   return publicJob(job);
 }
 
-function appendLog(job: InternalJob, chunk: string): void {
+function appendLog(job: BuildRunSession, chunk: string): void {
   const lines = chunk.split(/\r?\n/);
   for (const line of lines) {
     job.logLines.push(line);
@@ -257,7 +278,7 @@ function appendLog(job: InternalJob, chunk: string): void {
   job.updatedAt = Date.now();
 }
 
-function setStatus(job: InternalJob, status: BuildStatus): void {
+function setStatus(job: BuildRunSession, status: BuildStatus): void {
   job.status = status;
   job.updatedAt = Date.now();
 }
@@ -320,8 +341,25 @@ interface StepResult {
  * SIGKILL the whole tree (npm spawns children). Streams stdout+stderr to the
  * job log. Rejects only on spawn errors (e.g. ENOENT for a missing manager).
  */
+function spawnIdentity(): { uid?: number; gid?: number } {
+  const euid = typeof process.getuid === 'function' ? process.getuid() : undefined;
+  const drop = resolveBuildDrop(process.env, euid);
+  if (!drop) return {};
+  return { uid: drop.uid, gid: drop.gid };
+}
+
+async function chownTree(dir: string, uid: number, gid: number): Promise<void> {
+  await fsp.chown(dir, uid, gid);
+  const entries = await fsp.readdir(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) await chownTree(full, uid, gid);
+    else await fsp.chown(full, uid, gid);
+  }
+}
+
 function runStep(
-  job: InternalJob,
+  job: BuildRunSession,
   cmd: string,
   args: string[],
   cwd: string,
@@ -334,12 +372,14 @@ function runStep(
     // Apply best-effort OS resource caps via a shell wrapper that exec's the real
     // command in place, so the detached process-group SIGKILL below still works.
     const wrapped = resourceWrapper(cmd, args, limits);
+    const identity = spawnIdentity();
     const child = spawn(wrapped.cmd, wrapped.args, {
       cwd,
       env,
       shell: false,
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
+      ...identity,
     });
 
     let timedOut = false;
@@ -490,7 +530,7 @@ async function installedNameMatches(srcDir: string, name: string): Promise<boole
  * the policy will do with their scripts — never silently block or run them.
  */
 async function announceSecurityPolicy(
-  job: InternalJob,
+  job: BuildRunSession,
   policy: BuildSecurityPolicy,
   srcDir: string,
 ): Promise<void> {
@@ -541,7 +581,7 @@ async function announceSecurityPolicy(
  * consequence of a missing native binary).
  */
 async function maybeRebuildAllowlisted(
-  job: InternalJob,
+  job: BuildRunSession,
   srcDir: string,
   homeDir: string,
   policy: BuildSecurityPolicy,
@@ -630,7 +670,11 @@ async function maybeRebuildAllowlisted(
   }
 }
 
-async function runJob(job: InternalJob): Promise<void> {
+/**
+ * Install, build, and collect output. Does not touch the database or the
+ * route finalizer. Returns null when the session has already been failed.
+ */
+export async function executeUserBuild(job: BuildRunSession): Promise<BuildOutput | null> {
   const work = path.join(os.tmpdir(), `cherri-build-${job.id}`);
   const src = path.join(work, 'src');
   const home = path.join(work, 'home');
@@ -647,6 +691,11 @@ async function runJob(job: InternalJob): Promise<void> {
     await writeSource(src, job.files);
     // Free the in-memory source buffers now that they're on disk.
     job.files = [];
+
+    const identity = spawnIdentity();
+    if (identity.uid !== undefined && identity.gid !== undefined) {
+      await chownTree(work, identity.uid, identity.gid);
+    }
 
     const hasLockfile =
       job.packageManager === 'npm'
@@ -673,14 +722,16 @@ async function runJob(job: InternalJob): Promise<void> {
         policy.resources,
       );
     } catch (err) {
-      return fail(
-        job,
-        `Could not start ${job.packageManager}: ${(err as Error).message}`,
-      );
+      fail(job, `Could not start ${job.packageManager}: ${(err as Error).message}`);
+      return null;
     }
-    if (step.timedOut) return fail(job, 'Dependency install timed out.');
+    if (step.timedOut) {
+      fail(job, 'Dependency install timed out.');
+      return null;
+    }
     if (step.code !== 0) {
-      return fail(job, `Dependency install failed (exit ${step.code}).`);
+      fail(job, `Dependency install failed (exit ${step.code}).`);
+      return null;
     }
 
     // Re-enable only the vetted allowlist's native build scripts (balanced mode).
@@ -700,21 +751,27 @@ async function runJob(job: InternalJob): Promise<void> {
         policy.resources,
       );
     } catch (err) {
-      return fail(job, `Could not start the build: ${(err as Error).message}`);
+      fail(job, `Could not start the build: ${(err as Error).message}`);
+      return null;
     }
-    if (step.timedOut) return fail(job, 'Build timed out.');
+    if (step.timedOut) {
+      fail(job, 'Build timed out.');
+      return null;
+    }
     if (step.code !== 0) {
-      return fail(job, `Build failed (exit ${step.code}). See the log above.`);
+      fail(job, `Build failed (exit ${step.code}). See the log above.`);
+      return null;
     }
 
     // ── Collect output ──
     setStatus(job, 'COLLECTING');
     const outDir = await findOutputDir(src);
     if (!outDir) {
-      return fail(
+      fail(
         job,
         'Build finished but produced no recognisable output folder (looked for dist, build, out, _site). Check your build config.',
       );
+      return null;
     }
     appendLog(job, `\n=== Build succeeded — collecting ./${outDir} ===`);
 
@@ -722,33 +779,116 @@ async function runJob(job: InternalJob): Promise<void> {
     try {
       outputFiles = await collectOutput(src, outDir);
     } catch (err) {
-      return fail(job, (err as Error).message);
+      fail(job, (err as Error).message);
+      return null;
     }
     if (outputFiles.length === 0) {
-      return fail(job, `Build output folder ./${outDir} is empty.`);
+      fail(job, `Build output folder ./${outDir} is empty.`);
+      return null;
     }
 
-    // ── Finalize (storage quota + stage) in the route layer ──
-    const result = await job.finalize({
+    return {
       files: outputFiles,
       outputDir: outDir,
       packageManager: job.packageManager,
-    });
-    if (!result.ok) {
-      return fail(job, result.error);
-    }
-    job.stage = result.stage;
-    setStatus(job, 'DONE');
-    appendLog(job, `\n✓ Ready to preview and deploy.`);
+    };
   } catch (err) {
     logger.error('Build job crashed', { jobId: job.id, error: err });
     fail(job, 'The build server hit an unexpected error.');
+    return null;
   } finally {
     await fsp.rm(work, { recursive: true, force: true }).catch(() => {});
   }
 }
 
-function fail(job: InternalJob, message: string): void {
+async function runJob(job: InternalJob): Promise<void> {
+  const plan = resolveBuildExecution();
+  if (plan.mode === 'refused') {
+    job.security = getBuildSecurityDisclosure();
+    fail(job, plan.reason);
+    return;
+  }
+  if (plan.mode === 'remote') {
+    await runJobRemote(job, plan);
+    return;
+  }
+  if ((process.env.NODE_ENV ?? '').trim() === 'production') {
+    logger.warn('In-process builds are explicitly enabled in production', { jobId: job.id });
+    appendLog(job, plan.reason);
+  }
+  await finishLocal(job);
+}
+
+async function finishLocal(job: InternalJob): Promise<void> {
+  const output = await executeUserBuild(job);
+  if (!output) return;
+  try {
+    const result = await job.finalize(output);
+    if (!result.ok) {
+      fail(job, result.error);
+      return;
+    }
+    job.stage = result.stage;
+    setStatus(job, 'DONE');
+    appendLog(job, `\n✓ Ready to preview and deploy.`);
+  } catch (err) {
+    logger.error('Build finalizer crashed', { jobId: job.id, error: err });
+    fail(job, 'The build server hit an unexpected error.');
+  }
+}
+
+async function runJobRemote(
+  job: InternalJob,
+  plan: { baseUrl: string; secret: string; host: string },
+): Promise<void> {
+  job.security = getRemoteWorkerDisclosure();
+  appendLog(job, `Dispatching to the isolated build worker (${plan.host}).`);
+  const files = job.files;
+  job.files = [];
+  try {
+    const result = await runRemoteBuild({
+      baseUrl: plan.baseUrl,
+      secret: plan.secret,
+      jobId: job.id,
+      packageManager: job.packageManager,
+      files,
+      onLog: (logs) => {
+        job.logLines = [`Dispatching to the isolated build worker (${plan.host}).`, ...logs.split(/\r?\n/)];
+        job.updatedAt = Date.now();
+      },
+      onStatus: (status) => {
+        if (status !== 'DONE' && status !== 'FAILED') setStatus(job, status);
+      },
+    });
+    if (result.security) {
+      job.security = {
+        ...result.security,
+        runner: 'remote-worker',
+        containerized: true,
+      };
+    }
+    if (!result.ok) {
+      fail(job, result.error);
+      return;
+    }
+    const finalized = await job.finalize(result.output);
+    if (!finalized.ok) {
+      fail(job, finalized.error);
+      return;
+    }
+    job.stage = finalized.stage;
+    setStatus(job, 'DONE');
+    appendLog(job, `\n✓ Ready to preview and deploy.`);
+  } catch (err) {
+    logger.error('Remote build failed', { jobId: job.id, message: (err as Error).message });
+    fail(
+      job,
+      'The isolated build worker could not complete this build. It was not run inside the API server.',
+    );
+  }
+}
+
+function fail(job: BuildRunSession, message: string): void {
   job.error = message;
   setStatus(job, 'FAILED');
   appendLog(job, `\n✖ ${message}`);
