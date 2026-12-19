@@ -73,9 +73,28 @@ export function liveUrlForCid(cid: string, entryPath?: string | null): string {
  * dedicated-gateway URL when configured — including legacy rows whose stored
  * `gateway` column predates it. Rows without a CID pass through untouched.
  */
-export function withLiveUrl<T extends { cid: string | null; gateway?: string | null; entryPath?: string | null }>(
-  deployment: T,
-): T {
+export function withLiveUrl<
+  T extends {
+    cid: string | null;
+    gateway?: string | null;
+    previewUrl?: string | null;
+    entryPath?: string | null;
+    hostingTarget?: string | null;
+  },
+>(deployment: T): T {
+  // Cloudflare Edge is the default live URL. Prefer the stored preview URL so
+  // we never overwrite a Pages/local preview with an IPFS gateway link.
+  if (deployment.previewUrl) {
+    return { ...deployment, gateway: deployment.previewUrl };
+  }
+  if (
+    deployment.gateway &&
+    (deployment.hostingTarget === 'CLOUDFLARE' ||
+      deployment.hostingTarget === 'CLOUDFLARE_IPFS' ||
+      deployment.gateway.includes('/hosted/'))
+  ) {
+    return deployment;
+  }
   const cid = deployment.cid;
   if (!cid || !isValidCid(cid)) return deployment;
   return { ...deployment, gateway: liveUrlForCid(cid, deployment.entryPath ?? null) };

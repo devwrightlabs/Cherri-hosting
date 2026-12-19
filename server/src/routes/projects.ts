@@ -25,6 +25,7 @@ const createProjectSchema = z.object({
   name: z.string().min(1).max(80),
   description: z.string().max(500).optional(),
   customDomain: z.string().max(255).optional(),
+  ipfsAddonEnabled: z.boolean().optional(),
 });
 
 /**
@@ -37,12 +38,19 @@ projectsRouter.get('/', async (req: AuthenticatedRequest, res: Response): Promis
       orderBy: { updatedAt: 'desc' },
       include: {
         deployments: {
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ isCurrent: 'desc' }, { createdAt: 'desc' }],
           take: 1,
           select: {
             id: true,
+            projectId: true,
             cid: true,
             gateway: true,
+            previewUrl: true,
+            hostingTarget: true,
+            versionNumber: true,
+            isCurrent: true,
+            ipfsPinned: true,
+            ipfsAddonMessage: true,
             entryPath: true,
             liveCheckStatus: true,
             status: true,
@@ -107,6 +115,13 @@ projectsRouter.get('/:id', projectQuotaMiddleware, async (req: AuthenticatedRequ
             id: true,
             cid: true,
             gateway: true,
+            previewUrl: true,
+            hostingTarget: true,
+            versionNumber: true,
+            isCurrent: true,
+            ipfsPinned: true,
+            ipfsAddonMessage: true,
+            cloudflareDeploymentId: true,
             entryPath: true,
             liveCheckStatus: true,
             liveCheckDetail: true,
