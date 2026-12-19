@@ -10,6 +10,7 @@ import { centralErrorHandler } from './middleware/errorHandler';
 import { authRouter } from './routes/auth';
 import { fullstackTemplatesRouter } from './routes/fullstackTemplates';
 import { projectsRouter } from './routes/projects';
+import { customHostnamesRouter } from './routes/customHostnames';
 import { templatesRouter } from './routes/templates';
 import { projectEnvRouter } from './routes/projectEnv';
 import { projectDomainsRouter } from './routes/projectDomains';
@@ -49,6 +50,7 @@ import { piPaymentProxyRouter } from './routes/piPaymentProxy';
 import { piUsageRouter } from './routes/piUsage';
 import { startWatchdog } from './services/watchdogService';
 import { prisma } from './utils/prismaClient';
+import { logCloudflareSaasStartup } from './services/domains/cloudflareForSaas';
 
 // ---------------------------------------------------------------------------
 // Startup environment check (non-fatal by design)
@@ -107,6 +109,7 @@ if (!isRailwayConfigured()) {
       'continue running).',
   );
 }
+logCloudflareSaasStartup();
 
 // ---------------------------------------------------------------------------
 // Process-level safety nets — prevent the server from crashing silently.
@@ -319,6 +322,7 @@ app.get('/api/status', (_req, res) => {
 
 // Routes
 app.use('/api/auth', authRouter);
+app.use('/api/projects', customHostnamesRouter);
 app.use('/api/templates', fullstackTemplatesRouter);
 app.use('/api/projects', projectsRouter);
 app.use('/api/projects', piPortalRouter);
