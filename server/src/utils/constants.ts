@@ -171,6 +171,28 @@ export function maxUploadBytesForTier(tier: string): number {
   }
 }
 
+/** Bytes in one gibibyte, used for bandwidth quota math. */
+const GIB = 1024 * 1024 * 1024;
+
+/**
+ * Monthly bandwidth quota in bytes for a user tier. Analytics compares
+ * recorded TrafficEvent bytes against this quota — never a guessed usage.
+ */
+export function bandwidthQuotaBytesForTier(tier: string): number {
+  switch (tier) {
+    case 'TIER4':
+    case 'TIER3':
+      return 2000 * GIB;
+    case 'TIER2':
+    case 'PREMIUM':
+      return 500 * GIB;
+    case 'TIER1':
+      return 100 * GIB;
+    default:
+      return 10 * GIB;
+  }
+}
+
 /** Default PiRC2 billing interval: 30 days per cycle. */
 export const PREMIUM_BILLING_INTERVAL_DAYS = 30;
 

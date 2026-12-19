@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Pi Booking</title>
+    <script src="https://sdk.minepi.com/pi-sdk.js"></script>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    
+    <main class="app">
+      <div class="top">
+        <div>
+          <div class="brand">Pi Booking</div>
+          <div class="muted" id="who">Sign in with Pi to reserve a slot</div>
+        </div>
+        <button class="btn" id="signin">Sign in with Pi</button>
+      </div>
+      <p id="status" class="muted"></p>
+      <section class="card">
+        <h2>Service</h2>
+        <select id="service"></select>
+        <h2 style="margin-top:16px">Date</h2>
+        <input id="date" type="date" />
+      </section>
+      <section class="grid" id="slots" style="margin-top:12px"></section>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

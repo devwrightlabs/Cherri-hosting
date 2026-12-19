@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
 import { piAuthMiddleware, AuthenticatedRequest } from '../middleware/piAuth';
+import { assertProjectRole } from '../middleware/requireProjectRole';
 import { getRouteParam } from '../utils/routeParams';
 import { logger } from '../utils/logger';
 import {
@@ -46,7 +47,9 @@ function handleEnvError(err: unknown, res: Response, fallback: string): void {
 projectEnvRouter.get('/:id/env', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   noStore(res);
   try {
-    const vars = await listProjectEnvVars(getRouteParam(req.params.id), req.user!.id);
+    const access = await assertProjectRole(req, res, getRouteParam(req.params.id), 'ADMIN');
+    if (!access) return;
+    const vars = await listProjectEnvVars(access.projectId, access.ownerId);
     res.json({ vars });
   } catch (err) {
     handleEnvError(err, res, 'Failed to list environment variables');
@@ -64,9 +67,11 @@ projectEnvRouter.post('/:id/env', async (req: AuthenticatedRequest, res: Respons
     return;
   }
   try {
+    const access = await assertProjectRole(req, res, getRouteParam(req.params.id), 'ADMIN');
+    if (!access) return;
     const variable = await upsertProjectEnvVar(
-      getRouteParam(req.params.id),
-      req.user!.id,
+      access.projectId,
+      access.ownerId,
       parsed.data,
     );
     res.status(200).json({ variable });
@@ -84,9 +89,11 @@ projectEnvRouter.post(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     noStore(res);
     try {
+      const access = await assertProjectRole(req, res, getRouteParam(req.params.id), 'ADMIN');
+      if (!access) return;
       const revealed = await revealProjectEnvVar(
-        getRouteParam(req.params.id),
-        req.user!.id,
+        access.projectId,
+        access.ownerId,
         getRouteParam(req.params.varId),
       );
       res.json({ variable: revealed });
@@ -104,9 +111,11 @@ projectEnvRouter.delete(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     noStore(res);
     try {
+      const access = await assertProjectRole(req, res, getRouteParam(req.params.id), 'ADMIN');
+      if (!access) return;
       await deleteProjectEnvVar(
-        getRouteParam(req.params.id),
-        req.user!.id,
+        access.projectId,
+        access.ownerId,
         getRouteParam(req.params.varId),
       );
       res.status(204).send();

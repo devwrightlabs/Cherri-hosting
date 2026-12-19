@@ -12,6 +12,21 @@ import {
 import { computePiOwed } from '../utils/piPricing';
 import { getPiUsdPrice } from '../services/piPriceService';
 import { createQuote, UnknownPlanError } from '../services/quoteService';
+import {
+  listSerializedCreditPacks,
+  bindTopUpPayment,
+  applyVerifiedCreditTopUp,
+  paymentAmountToMicroPi,
+  CreditTopUpError,
+} from '../services/billing/usageMetering';
+import { getCreditPack } from '../config/creditPacks';
+import {
+  getPayment,
+  approvePayment,
+  completePayment,
+  verifyPayment,
+} from '../services/piPaymentService';
+import { prisma } from '../utils/prismaClient';
 
 export const billingRouter = Router();
 
@@ -63,6 +78,172 @@ billingRouter.get('/pricing', async (_req: AuthenticatedRequest, res: Response):
 });
 
 billingRouter.use(piAuthMiddleware);
+
+/**
+ * GET /api/billing/credit-packs — Pi credit top-up catalog (190 Pi featured).
+ */
+billingRouter.get('/credit-packs', (_req: AuthenticatedRequest, res: Response): void => {
+  res.json({ packs: listSerializedCreditPacks() });
+});
+
+/**
+ * POST /api/billing/credits/payments/approve
+ * Bind a Pi payment to a server-created top-up intent and approve it.
+ * Amount is verified against the catalog pack stored on the intent.
+ */
+billingRouter.post(
+  '/credits/payments/approve',
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const schema = z.object({
+      paymentId: z.string().min(1),
+      env: z.enum(['testnet', 'mainnet']).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'paymentId is required' });
+      return;
+    }
+    try {
+      const env = normalizePiEnv(parsed.data.env);
+      const payment = await getPayment(parsed.data.paymentId, env);
+      if (payment.user_uid !== req.user!.piUserId) {
+        res.status(403).json({ error: 'This payment belongs to a different account.' });
+        return;
+      }
+      const intentId = typeof payment.metadata?.topUpIntentId === 'string' ? payment.metadata.topUpIntentId : null;
+      if (!intentId) {
+        res.status(400).json({ error: 'Payment is not a credit top-up.' });
+        return;
+      }
+      const intent = await prisma.creditTopUpIntent.findUnique({ where: { id: intentId } });
+      if (!intent || intent.userId !== req.user!.id) {
+        res.status(404).json({ error: 'Top-up intent not found.' });
+        return;
+      }
+      const pack = getCreditPack(intent.packKey);
+      if (!pack) {
+        res.status(400).json({ error: 'Unknown credit pack.' });
+        return;
+      }
+      const paidMicroPi = paymentAmountToMicroPi(payment.amount);
+      if (paidMicroPi !== pack.priceMicroPi) {
+        res.status(400).json({ error: 'Payment amount does not match the catalog pack price.' });
+        return;
+      }
+      await bindTopUpPayment(intent.id, req.user!.id, parsed.data.paymentId);
+      if (!payment.status.developer_approved) {
+        await approvePayment(parsed.data.paymentId, env);
+      }
+      res.json({ success: true, intentId: intent.id, pricePi: pack.pricePi });
+    } catch (err) {
+      if (err instanceof IntegrationUnavailableError) {
+        res.status(503).json({ error: err.message, integration: err.integration });
+        return;
+      }
+      if (err instanceof CreditTopUpError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      logger.error('Failed to approve credit top-up payment', { error: err });
+      res.status(500).json({ error: 'Failed to approve credit top-up payment' });
+    }
+  },
+);
+
+/**
+ * POST /api/billing/credits/payments/complete
+ * Complete a Pi payment and credit the project from the catalog pack.
+ * Idempotent on txid. Client-supplied amounts are ignored.
+ */
+billingRouter.post(
+  '/credits/payments/complete',
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const schema = z.object({
+      paymentId: z.string().min(1),
+      txid: z.string().min(1),
+      env: z.enum(['testnet', 'mainnet']).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'paymentId and txid are required' });
+      return;
+    }
+    try {
+      const env = normalizePiEnv(parsed.data.env);
+      const existing = await prisma.creditTopUpIntent.findUnique({
+        where: { txid: parsed.data.txid },
+      });
+      if (existing) {
+        const cap = await prisma.projectSpendCap.findUnique({
+          where: { projectId: existing.projectId },
+        });
+        res.json({
+          success: true,
+          credited: false,
+          creditBalanceMicroPi: (cap?.creditBalancePi ?? 0n).toString(),
+        });
+        return;
+      }
+
+      const pre = await getPayment(parsed.data.paymentId, env);
+      if (pre.user_uid !== req.user!.piUserId) {
+        res.status(403).json({ error: 'This payment belongs to a different account.' });
+        return;
+      }
+      const intentId = typeof pre.metadata?.topUpIntentId === 'string' ? pre.metadata.topUpIntentId : null;
+      if (!intentId) {
+        res.status(400).json({ error: 'Payment is not a credit top-up.' });
+        return;
+      }
+      const intent = await prisma.creditTopUpIntent.findUnique({ where: { id: intentId } });
+      if (!intent || intent.userId !== req.user!.id) {
+        res.status(404).json({ error: 'Top-up intent not found.' });
+        return;
+      }
+      const pack = getCreditPack(intent.packKey);
+      if (!pack) {
+        res.status(400).json({ error: 'Unknown credit pack.' });
+        return;
+      }
+      if (paymentAmountToMicroPi(pre.amount) !== pack.priceMicroPi) {
+        res.status(400).json({ error: 'Payment amount does not match the catalog pack price.' });
+        return;
+      }
+
+      const completed = await completePayment(parsed.data.paymentId, parsed.data.txid, env);
+      const verified = await verifyPayment(parsed.data.paymentId, env);
+      if (!verified) {
+        res.status(400).json({ error: 'Payment could not be verified on-chain' });
+        return;
+      }
+      if (completed.user_uid !== req.user!.piUserId) {
+        res.status(403).json({ error: 'This payment belongs to a different account.' });
+        return;
+      }
+      const paidMicroPi = paymentAmountToMicroPi(completed.amount);
+      const result = await applyVerifiedCreditTopUp({
+        intentId: intent.id,
+        userId: req.user!.id,
+        payerPiUserId: req.user!.piUserId,
+        paidMicroPi,
+        paymentId: parsed.data.paymentId,
+        txid: parsed.data.txid,
+      });
+      res.json({ success: true, ...result });
+    } catch (err) {
+      if (err instanceof IntegrationUnavailableError) {
+        res.status(503).json({ error: err.message, integration: err.integration });
+        return;
+      }
+      if (err instanceof CreditTopUpError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      logger.error('Failed to complete credit top-up payment', { error: err });
+      res.status(500).json({ error: 'Failed to complete credit top-up payment' });
+    }
+  },
+);
 
 /**
  * GET /api/billing/catalog — the dollar pricing catalog (display only).
