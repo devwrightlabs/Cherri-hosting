@@ -7,6 +7,7 @@ import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import Skeleton from '../components/ui/Skeleton';
 import ErrorState from '../components/ui/ErrorState';
+import CustomHttpsDomains from '../components/dashboard/CustomHttpsDomains';
 import PiPortalSetupPanel from '../components/project/PiPortalSetupPanel';
 import PiStudioImportPanel from '../components/pi/PiStudioImportPanel';
 import PiReadinessScorecard from '../components/pi/PiReadinessScorecard';
@@ -458,7 +459,12 @@ export default function ProjectDetail() {
         </Card>
       )}
 
-      {canAdmin(project.role ?? 'ADMIN') && <PiPortalSetupPanel projectId={project.id} />}
+      {canAdmin(project.role ?? 'ADMIN') && (
+        <>
+          <CustomHttpsDomains projectId={project.id} />
+          <PiPortalSetupPanel projectId={project.id} />
+        </>
+      )}
 
       {activeDeployment && (
         <DeploymentLogsPanel
