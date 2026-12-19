@@ -7,7 +7,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "../server/node_modules/.bin/tsx --test src/__tests__/*.test.ts src/lib/customHostname.test.ts"
+    "test": "tsx --test src/__tests__/*.test.ts src/lib/*.test.ts"
   },
   "dependencies": {
     "axios": "^1.7.9",
@@ -30,6 +30,7 @@
     "autoprefixer": "^10.4.20",
     "postcss": "^8.5.1",
     "tailwindcss": "^3.4.17",
+    "tsx": "^4.23.16",
     "typescript": "^5.7.3",
     "vite": "^6.0.7"
   }

@@ -10,6 +10,8 @@ import { centralErrorHandler } from './middleware/errorHandler';
 import { authRouter } from './routes/auth';
 import { projectsRouter } from './routes/projects';
 import { customHostnamesRouter } from './routes/customHostnames';
+import { projectEnvRouter } from './routes/projectEnv';
+import { projectDomainsRouter } from './routes/projectDomains';
 import { deploymentsRouter } from './routes/deployments';
 import { previewRouter } from './routes/preview';
 // deployRouter removed — legacy POST /api/deploy superseded by staged pipeline
@@ -84,6 +86,12 @@ if (!status.pirc2) {
     '[startup] PiRC2 is not configured (PIRC2_CONTRACT_ID, SOROBAN_RPC_URL, ' +
       'PIRC2_NETWORK_PASSPHRASE). Recurring subscriptions are disabled until ' +
       'configured (the app will continue running).',
+  );
+}
+if (!process.env.ENV_ENCRYPTION_KEY && process.env.NODE_ENV === 'production') {
+  console.warn(
+    '[startup] ENV_ENCRYPTION_KEY is not set. Project environment variables cannot ' +
+      'be stored until a 32-byte key is configured.',
   );
 }
 if (!isRailwayConfigured()) {
@@ -282,6 +290,8 @@ app.get('/api/status', (_req, res) => {
 app.use('/api/auth', authRouter);
 app.use('/api/projects', customHostnamesRouter);
 app.use('/api/projects', projectsRouter);
+app.use('/api/projects', projectEnvRouter);
+app.use('/api/projects', projectDomainsRouter);
 app.use('/api/deployments', deploymentsRouter);
 // Legacy POST /api/deploy route removed — superseded by the staged
 // upload→pin pipeline at POST /api/projects/:id/stage and POST /api/projects/:id/pin.
