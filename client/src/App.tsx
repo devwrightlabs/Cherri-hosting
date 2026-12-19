@@ -6,12 +6,14 @@ import Landing from './pages/Landing';
 import Dashboard from './pages/Dashboard';
 import Projects from './pages/Projects';
 import Deploy from './pages/Deploy';
+import Templates from './pages/Templates';
 import Pricing from './pages/Pricing';
 import Account from './pages/Account';
 import Billing from './pages/Billing';
 import ProjectDetail from './pages/ProjectDetail';
 import Analytics from './pages/Analytics';
 import InviteAccept from './pages/InviteAccept';
+import DeploymentLogs from './pages/DeploymentLogs';
 import { SupportList, SupportDetail } from './pages/Support';
 import { TermsPage, PrivacyPage, RefundsPage } from './pages/Legal';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -79,10 +81,26 @@ const router = createBrowserRouter([
     ),
   },
   {
+    path: '/projects/:id/deployments/:deploymentId',
+    element: (
+      <ProtectedRoute>
+        <DeploymentLogs />
+      </ProtectedRoute>
+    ),
+  },
+  {
     path: '/deploy',
     element: (
       <ProtectedRoute>
         <Deploy />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/templates',
+    element: (
+      <ProtectedRoute>
+        <Templates />
       </ProtectedRoute>
     ),
   },

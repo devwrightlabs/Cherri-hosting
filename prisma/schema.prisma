@@ -46,6 +46,28 @@ model Project {
   /// Optional Pinata IPFS pinning add-on. Off by default; Cloudflare Edge is
   /// the default hosting engine for deploys, previews, and rollbacks.
   ipfsAddonEnabled Boolean @default(false)
+  /// Pi Developer Portal domain-validation key. Written to validation-key.txt
+  /// on import/deploy when set. Never a secret in the cryptographic sense, but
+  /// it is app-specific and is only returned to the project owner.
+  piValidationKey      String?
+  /// AES-256-GCM ciphertext of the project's Pi Platform API key. NEVER
+  /// returned to the browser or written into IPFS files.
+  piApiKeyEncrypted    String?
+  /// SHA-256 hex of the per-project payment-proxy key. The raw key is shown
+  /// once at enable time and is never stored in plaintext.
+  piProxyKeyHash       String?
+  /// JSON payment policy: { allowedAmounts?: number[], maxAmount?: number,
+  /// requiredMemoPrefix?: string }. Approve is refused until a policy exists.
+  piPaymentPolicyJson  String?
+  piPrivacyUrl         String?
+  piTermsUrl           String?
+  /// Owner-attested develop.pi checklist flags. Cherri cannot verify Pi's
+  /// portal, so these stay false until the owner marks them.
+  piDomainVerified     Boolean  @default(false)
+  piSmokeTestPassed    Boolean  @default(false)
+  /// Last imported/fixed bundle scan used by the readiness scorecard when a
+  /// live gateway fetch is unavailable. JSON of BundleScan.
+  piLastBundleScanJson String?
   /// App-deletion lifecycle (Phase 10). ACTIVE | DELETING | DELETED. A delete
   /// first marks DELETING, tears down provider resources + IPFS pins + private
   /// backups, and only marks DELETED after every teardown step is confirmed. If
@@ -60,8 +82,13 @@ model Project {
   updatedAt    DateTime     @updatedAt
   userId       String
   user         User         @relation(fields: [userId], references: [id])
-  deployments  Deployment[]
+  deployments  Deployment[] @relation("ProjectDeployments")
   versions     DeploymentVersion[]
+  /// Currently live deployment for this project. Null until the first
+  /// successful publish. Rollback and new publishes update this pointer
+  /// atomically so the live site is never inferred from "newest ACTIVE row".
+  activeDeploymentId String?     @unique
+  activeDeployment   Deployment? @relation("ProjectActiveDeployment", fields: [activeDeploymentId], references: [id], onDelete: SetNull)
   backendService BackendService?
   members      ProjectMember[]
   invites      ProjectInvite[]
@@ -72,9 +99,50 @@ model Project {
   envVarReveals ProjectEnvVarReveal[]
   domainCheck  ProjectDomainCheck?
   tenantDatabase TenantDatabase?
+  piProxyPayments PiProxyPayment[]
+  piOrganicEvents PiOrganicEvent[]
+  /// When the owner last saved the Pi validation key through Path A.
+  piValidationKeyUpdatedAt DateTime?
 
   @@index([userId])
   @@index([lifecycleStatus])
+}
+
+/// Idempotent ledger for hosted-app Pi U2A payments proxied by Cherri.
+/// The project's Pi API key is never stored here and never sent to the browser.
+model PiProxyPayment {
+  id        String   @id @default(uuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  paymentId String
+  amount    Decimal  @db.Decimal(18, 8)
+  memo      String   @default("")
+  /// APPROVED | COMPLETED | FAILED
+  status    String
+  txid      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, paymentId])
+  @@index([projectId, createdAt])
+}
+
+/// Append-only organic-usage events for the .pi readiness scorecard.
+/// Counts are derived only from rows that were actually recorded — never
+/// estimated or fabricated. Empty tables produce honest zeroes.
+model PiOrganicEvent {
+  id        String   @id @default(uuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// VISIT | AUTH | TRANSACTION
+  kind      String
+  occurredAt DateTime @default(now())
+  /// Where the event was recorded (e.g. PI_BROWSER_BEACON, APP_STUDIO_AUTH,
+  /// PAYMENT_PROXY). Never guessed.
+  source    String
+
+  @@index([projectId, kind, occurredAt])
+  @@index([projectId, occurredAt])
 }
 
 /// Per-project environment variable. Values are stored only as AES-256-GCM
@@ -175,13 +243,30 @@ model Deployment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   projectId String
-  project   Project  @relation(fields: [projectId], references: [id])
+  project   Project  @relation("ProjectDeployments", fields: [projectId], references: [id])
+  activeForProject Project? @relation("ProjectActiveDeployment")
 
-  watchdogChecks   WatchdogCheck[]
+  /// Alias of versionNumber kept for log/history queries. Always stored in lockstep.
+  version       Int      @default(1)
+  /// Short source note shown in history (folder upload, GitHub import, rollback).
+  sourceNote    String?
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  durationMs    Int?
+  /// Rollback audit: the deployment that was live immediately before this
+  /// version was restored. Null when this row was never the target of a rollback.
+  rolledBackFromId String?
+  rolledBackBy     String?
+  rolledBackAt     DateTime?
+
+  watchdogChecks    WatchdogCheck[]
   watchdogIncidents WatchdogIncident[]
   trafficEvents    TrafficEvent[]
   projectBackups   ProjectBackup[]
+  timelineSteps     DeploymentTimelineStep[]
+  logLines          DeploymentLogLine[]
 
+  @@unique([projectId, version])
   @@index([projectId])
   @@index([projectId, versionNumber])
 }
@@ -215,6 +300,43 @@ model TenantDatabase {
   status       String   @default("STUBBED")
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+}
+
+/// One structured step on a deployment's build/publish timeline.
+model DeploymentTimelineStep {
+  id           String     @id @default(uuid())
+  deploymentId String
+  deployment   Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  /// queued | validating | building | uploading | publishing | live | failed
+  step         String
+  /// pending | running | succeeded | failed | skipped
+  status       String     @default("pending")
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  durationMs   Int?
+  detail       String?
+  sortOrder    Int
+  createdAt    DateTime   @default(now())
+
+  @@unique([deploymentId, step])
+  @@index([deploymentId, sortOrder])
+}
+
+/// One persisted log line for a deployment. `seq` is the polling cursor.
+model DeploymentLogLine {
+  id           String     @id @default(uuid())
+  deploymentId String
+  deployment   Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  seq          Int
+  /// info | warn | error
+  level        String     @default("info")
+  message      String
+  step         String?
+  createdAt    DateTime   @default(now())
+
+  @@unique([deploymentId, seq])
+  @@index([deploymentId, seq])
+  @@index([deploymentId, level])
 }
 
 /// A project's server-side backend (a service + Postgres database) provisioned
@@ -811,6 +933,62 @@ model WatchdogCheck {
   checkedAt      DateTime   @default(now())
 
   @@index([deploymentId, checkedAt])
+}
+
+/// Partner-provisioned site created through `/api/v1/provider/*`.
+/// Path A and Path B share the same hosting engine: a provider site is a
+/// first-class hosted target (validation-key, CSP, PiNet manifest, DomainDriver)
+/// that can later be linked to a user Project without rewriting deploy logic.
+model ProviderSite {
+  id                   String   @id @default(uuid())
+  name                 String
+  /// FREE | FULL_STACK
+  tier                 String   @default("FREE")
+  /// static | node | python
+  runtime              String   @default("static")
+  /// PROVISIONING | ACTIVE | FAILED | TORN_DOWN
+  status               String   @default("PROVISIONING")
+  liveUrl              String?
+  previewUrl           String?
+  activeDeploymentId   String?
+  domain               String?
+  /// UNATTACHED | PENDING | VERIFIED | FAILED | PENDING_CORE_TEAM
+  domainStatus         String   @default("UNATTACHED")
+  domainDetail         String?
+  piValidationKey      String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  deployments          ProviderDeployment[]
+
+  @@index([status])
+}
+
+model ProviderDeployment {
+  id         String       @id @default(uuid())
+  siteId     String
+  site       ProviderSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  /// PENDING | ACTIVE | SUPERSEDED | ROLLED_BACK | FAILED
+  status     String       @default("PENDING")
+  liveUrl    String?
+  previewUrl String?
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  @@index([siteId, createdAt])
+}
+
+/// Idempotent partner writes. The same Idempotency-Key + route returns the
+/// original status and body instead of creating a second site.
+model ProviderIdempotencyRecord {
+  id              String   @id @default(uuid())
+  idempotencyKey  String
+  method          String
+  path            String
+  responseStatus  Int
+  responseBody    String
+  createdAt       DateTime @default(now())
+
+  @@unique([idempotencyKey, method, path])
 }
 
 /// Watchdog: an open/closed availability incident for a deployment.
