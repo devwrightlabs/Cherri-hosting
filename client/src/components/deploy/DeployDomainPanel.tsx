@@ -77,7 +77,7 @@ export default function DeployDomainPanel({ deployment, projectId }: DeployDomai
     }
   };
 
-  const dnslink = `dnslink=/ipfs/${deployment.cid}`;
+  const dnslink = deployment.cid ? `dnslink=/ipfs/${deployment.cid}` : '';
   const entered = domain.trim().length > 0;
 
   const handleVerify = async () => {
@@ -101,7 +101,7 @@ export default function DeployDomainPanel({ deployment, projectId }: DeployDomai
     <div className="rounded-xl bg-surface-800 border border-hairline p-4">
       <h3 className="text-sm font-semibold text-ink">Your hosted link</h3>
       <p className="text-ink-mut text-xs mt-1 leading-relaxed">
-        This permanent link is your site, live on IPFS. Paste it into the Pi Developer Portal
+        This is your site’s hosted link. Paste it into the Pi Developer Portal
         to register your app, or use it below to point an existing <span className="font-mono">.pi</span> domain
         here.
       </p>
@@ -140,6 +140,7 @@ export default function DeployDomainPanel({ deployment, projectId }: DeployDomai
         )}
         <CopyRow label="Site address (gateway)" value={deployment.gateway} />
 
+        {deployment.cid && (
         <div className="border-t border-hairline pt-3 space-y-2">
           <Button
             size="lg"
@@ -174,6 +175,7 @@ export default function DeployDomainPanel({ deployment, projectId }: DeployDomai
 
           {verifyError && <p className="text-red-400 text-xs">{verifyError}</p>}
         </div>
+        )}
       </div>
 
       <div className="mt-4 pt-4 border-t border-hairline">
@@ -197,10 +199,15 @@ export default function DeployDomainPanel({ deployment, projectId }: DeployDomai
           className="mt-3 w-full min-h-[48px] bg-surface-900 border border-surface-600 rounded-xl px-4 text-ink text-sm font-mono placeholder:text-ink-mut placeholder:font-sans focus:outline-none focus:border-cherry-500/50 focus:ring-2 focus:ring-cherry-500 focus:ring-offset-2 focus:ring-offset-surface-950 transition-colors"
         />
 
-        {entered && (
+        {entered && dnslink && (
           <div className="mt-3">
             <CopyRow label="DNSLink TXT value" value={dnslink} />
           </div>
+        )}
+        {entered && !dnslink && (
+          <p className="text-ink-mut text-xs mt-3 leading-relaxed">
+            A DNSLink value appears after this project is pinned to IPFS. The hosted link above already serves the site.
+          </p>
         )}
       </div>
     </div>

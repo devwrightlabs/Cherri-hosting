@@ -7,6 +7,7 @@ import PageHeader from '../components/ui/PageHeader';
 import TierBadge from '../components/ui/TierBadge';
 import StorageBar from '../components/dashboard/StorageBar';
 import Skeleton from '../components/ui/Skeleton';
+import ErrorState from '../components/ui/ErrorState';
 import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../providers/AuthProvider';
 import { subscriptionStatusLabel } from '../lib/statusLabels';
@@ -39,8 +40,11 @@ export default function Account() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [subData, setSubData] = useState<SubData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
-  useEffect(() => {
+  const loadAccount = () => {
+    setIsLoading(true);
+    setLoadError('');
     Promise.all([authApi.me(), subscriptionsApi.current()])
       .then(([meRes, subRes]) => {
         const p = (meRes.data as { user: UserProfile }).user;
@@ -48,9 +52,15 @@ export default function Account() {
         setSubData(subRes.data as SubData);
       })
       .catch((err) => {
-        toastError(extractApiError(err, 'Could not load your account. Please refresh.'));
+        const msg = extractApiError(err, 'Could not load your account.');
+        setLoadError(msg);
+        toastError(msg);
       })
       .finally(() => setIsLoading(false));
+  };
+
+  useEffect(() => {
+    loadAccount();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -62,6 +72,10 @@ export default function Account() {
   return (
     <AppShell>
       <PageHeader title="Account" subtitle="Your plan, usage, and profile." className="animate-fade-in" />
+
+      {loadError && !isLoading && (
+        <ErrorState title="Could not load your account" message={loadError} onRetry={loadAccount} />
+      )}
 
       {/* Prominent plan + usage card */}
       <Card className="animate-fade-in" style={{ animationDelay: '50ms' }}>

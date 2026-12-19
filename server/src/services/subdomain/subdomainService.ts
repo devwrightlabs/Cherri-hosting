@@ -18,6 +18,7 @@ import {
   slugFromName,
 } from '../domain/hostnames';
 import { SubdomainError } from './errors';
+import { publishSlugRoute, removeSlugRoute } from '../domain/hostIndex';
 
 export interface SubdomainView {
   slug: string;
@@ -128,8 +129,9 @@ export async function claimSubdomain(input: {
   const requested = input.slug !== undefined ? normalizeSlug(input.slug) : undefined;
   if (requested !== undefined) assertSlug(requested);
 
+  let previousSlug: string | null = null;
   try {
-    return await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       const project = await tx.project.findFirst({
         where: { id: input.projectId, userId: input.userId },
         select: { id: true, name: true },
@@ -155,6 +157,7 @@ export async function claimSubdomain(input: {
       if (!requested) assertSlug(slug);
 
       if (existing) {
+        previousSlug = existing.slug;
         const oldHost = pinetHostname(existing.slug);
         const updated = await tx.hostedSubdomain.update({
           where: { id: existing.id },
@@ -183,6 +186,11 @@ export async function claimSubdomain(input: {
       });
       return { subdomain: viewOf(created), created: true };
     });
+    if (previousSlug && previousSlug !== result.subdomain.slug) {
+      await removeSlugRoute(previousSlug);
+    }
+    await publishSlugRoute(input.projectId, result.subdomain.slug);
+    return result;
   } catch (err) {
     if (isUniqueConflict(err)) {
       throw new SubdomainError('TAKEN', 'That subdomain is already reserved.');
@@ -224,6 +232,7 @@ export async function releaseSubdomain(projectId: string, userId: string): Promi
   if (!row || row.userId !== userId) {
     throw new SubdomainError('NOT_FOUND', 'This project has no subdomain yet.');
   }
+  await removeSlugRoute(row.slug);
   await prisma.$transaction([
     prisma.domainRoute.deleteMany({
       where: { projectId, kind: 'PINET', hostname: pinetHostname(row.slug) },

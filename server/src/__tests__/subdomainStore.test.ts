@@ -10,6 +10,8 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 
 import { prisma } from '../utils/prismaClient';
+import { createObjectStore } from '../services/hosting/r2ObjectStore';
+import { hostIndexKey, slugIndexKey } from '../services/hosting/r2Keys';
 import { SubdomainError } from '../services/subdomain/errors';
 import {
   checkSlugAvailability,
@@ -87,6 +89,13 @@ test('claim persists a unique slug and the PiNet hostname', async () => {
     assert.equal(route?.kind, 'PINET');
     assert.equal(route?.projectId, a.projectId);
     assert.equal(route?.dnsProvider, 'NONE');
+    const store = createObjectStore();
+    const slugIndex = await store.get(slugIndexKey(name));
+    assert.ok(slugIndex);
+    assert.equal(JSON.parse(slugIndex.body.toString('utf8')).projectId, a.projectId);
+    const hostIndex = await store.get(hostIndexKey(`${name}.pinet.com`));
+    assert.ok(hostIndex);
+    assert.equal(JSON.parse(hostIndex.body.toString('utf8')).projectId, a.projectId);
     assert.equal(route?.verificationStatus, 'UNCHECKED');
   } finally {
     await cleanup(a.userId, a.projectId);
@@ -167,6 +176,8 @@ test('release frees the slug for someone else', async () => {
     await claimSubdomain({ userId: a.userId, projectId: a.projectId, slug: name });
     await releaseSubdomain(a.projectId, a.userId);
     assert.equal((await checkSlugAvailability(name)).available, true);
+    assert.equal(await createObjectStore().get(slugIndexKey(name)), null);
+    assert.equal(await createObjectStore().get(hostIndexKey(`${name}.pinet.com`)), null);
     const claimed = await claimSubdomain({ userId: b.userId, projectId: b.projectId, slug: name });
     assert.equal(claimed.subdomain.projectId, b.projectId);
     await assert.rejects(

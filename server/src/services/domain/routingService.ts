@@ -30,6 +30,7 @@ import {
 } from './hostnames';
 import { suggestSlugForProject } from '../subdomain/subdomainService';
 import { SubdomainError } from '../subdomain/errors';
+import { hostingSlugForProject, publishHostRoute, removeHostRoute } from './hostIndex';
 
 const defaultProvider = new CloudflareDomainProvider();
 
@@ -108,10 +109,10 @@ async function ownedProject(projectId: string, userId: string) {
       hostedSubdomain: true,
       domainRoutes: { orderBy: { createdAt: 'asc' } },
       deployments: {
-        where: { status: 'ACTIVE', cid: { not: '' } },
-        orderBy: { createdAt: 'desc' },
+        where: { status: 'ACTIVE' },
+        orderBy: [{ isCurrent: 'desc' }, { createdAt: 'desc' }],
         take: 1,
-        select: { cid: true, gateway: true, entryPath: true },
+        select: { cid: true, gateway: true, previewUrl: true, entryPath: true },
       },
     },
   });
@@ -124,7 +125,10 @@ export async function getProjectRouting(projectId: string, userId: string): Prom
   const deployment = project.deployments[0] ?? null;
   const cid = deployment?.cid && isValidCid(deployment.cid) ? deployment.cid : null;
   const cfg = readCloudflareConfig();
-  const gatewayUrl = cid ? liveUrlForCid(cid, deployment?.entryPath) : null;
+  const gatewayUrl =
+    deployment?.previewUrl ||
+    deployment?.gateway ||
+    (cid ? liveUrlForCid(cid, deployment?.entryPath) : null);
 
   return {
     projectId,
@@ -166,7 +170,7 @@ export async function saveBinding(input: {
     );
   }
 
-  return prisma.$transaction(async (tx) => {
+  const binding = await prisma.$transaction(async (tx) => {
     const project = await tx.project.findFirst({
       where: { id: input.projectId, userId: input.userId },
       select: { id: true },
@@ -182,11 +186,11 @@ export async function saveBinding(input: {
     }
 
     const deployment = await tx.deployment.findFirst({
-      where: { projectId: project.id, status: 'ACTIVE', cid: { not: '' } },
+      where: { projectId: project.id, status: 'ACTIVE' },
       orderBy: { createdAt: 'desc' },
       select: { cid: true },
     });
-    const cid = deployment?.cid || null;
+    const cid = deployment?.cid && isValidCid(deployment.cid) ? deployment.cid : null;
     const dnslink = cid ? dnslinkForCid(cid) : null;
 
     if (!existing) {
@@ -232,6 +236,8 @@ export async function saveBinding(input: {
     await tx.project.update({ where: { id: project.id }, data: { customDomain: hostname } });
     return toBinding(updated);
   });
+  await publishHostRoute(input.projectId, binding.hostname, await hostingSlugForProject(input.projectId));
+  return binding;
 }
 
 export async function removeBinding(id: string, userId: string): Promise<void> {
@@ -250,6 +256,7 @@ export async function removeBinding(id: string, userId: string): Promise<void> {
       await tx.project.update({ where: { id: row.projectId }, data: { customDomain: null } });
     }
   });
+  await removeHostRoute(row.hostname);
 }
 
 export async function verifyBinding(

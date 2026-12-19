@@ -5,13 +5,14 @@ import DropZone from '../components/deploy/DropZone';
 import DeployReveal from '../components/deploy/DeployReveal';
 import StagePanel from '../components/deploy/StagePanel';
 import DeployDomainPanel from '../components/deploy/DeployDomainPanel';
+import HostingEnginePanel from '../components/deploy/HostingEnginePanel';
 
 import BuildLogPanel from '../components/deploy/BuildLogPanel';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import PageHeader from '../components/ui/PageHeader';
 import Input from '../components/ui/Input';
-import { projectsApi, extractApiError } from '../lib/api';
+import { projectsApi, extractApiError, statusApi } from '../lib/api';
 import {
   buildStage,
   getBuild,
@@ -146,6 +147,9 @@ export default function Deploy() {
 
   // Stage 2 — pinning (the reveal sequence)
   const [isPinning, setIsPinning] = useState(false);
+  const [ipfsAddon, setIpfsAddon] = useState(false);
+  const [aupAgreed, setAupAgreed] = useState(false);
+  const [pinataConfigured, setPinataConfigured] = useState(false);
   const [deploymentStatus, setDeploymentStatus] = useState<DeploymentStatus | null>(null);
   const [liveDeployment, setLiveDeployment] = useState<Deployment | null>(null);
   const [deployStartedAt, setDeployStartedAt] = useState<number | null>(null);
@@ -173,8 +177,17 @@ export default function Deploy() {
         setProjectsLoadError(extractApiError(err, 'Could not load your projects. Please refresh.'));
       })
       .finally(() => setProjectsLoading(false));
+    statusApi
+      .get()
+      .then((res) => setPinataConfigured(Boolean(res.data.integrations.pinata)))
+      .catch(() => setPinataConfigured(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const selected = projects.find((p) => p.id === selectedProjectId);
+    if (selected) setIpfsAddon(Boolean(selected.ipfsAddonEnabled));
+  }, [selectedProjectId, projects]);
 
   useEffect(() => {
     return () => {
@@ -388,7 +401,7 @@ export default function Deploy() {
 
   // Stage 2 — pin the staged upload to IPFS and run the reveal.
   const handlePin = useCallback(async () => {
-    if (!stageResult?.stageId) return;
+    if (!stageResult?.stageId || !aupAgreed) return;
     // The build is now consumed — moving to Stage 2 means it should no longer
     // resurrect as an "in-progress build" on a future visit.
     clearActiveBuild();
@@ -399,7 +412,7 @@ export default function Deploy() {
     setDeployStartedAt(Date.now());
 
     try {
-      const d = await pinStaged(stageResult.stageId);
+      const d = await pinStaged(stageResult.stageId, { ipfsAddon });
       setDeploymentStatus(d.status as DeploymentStatus);
       pollStatus(d.id);
     } catch (err: unknown) {
@@ -408,7 +421,7 @@ export default function Deploy() {
     } finally {
       setIsPinning(false);
     }
-  }, [stageResult, pollStatus]);
+  }, [stageResult, pollStatus, ipfsAddon, aupAgreed]);
 
   // Discard the staged upload AND the chosen files, returning to a clean drop
   // zone. Clearing files matters: otherwise the old upload stays silently armed
@@ -474,7 +487,7 @@ export default function Deploy() {
     <AppShell>
       <PageHeader
         title="Deploy"
-        subtitle="Upload your files, verify, and publish to IPFS."
+        subtitle="Upload your files, verify, and deploy to Cloudflare Edge."
       />
 
       {/* Project selector */}
@@ -659,7 +672,7 @@ export default function Deploy() {
       <StageCard
         n={2}
         title="Deploy & Go Live"
-        subtitle="Pin your verified site to IPFS, then optionally point a .pi domain at it."
+        subtitle="Deploy the verified build to Cloudflare Edge, then open the instant preview."
         pill={stage2Pill}
         locked={!hasVerifiedStage && !isDeploying}
         active={(hasVerifiedStage && !isDeploying) || isDeploying}
@@ -683,19 +696,30 @@ export default function Deploy() {
         {/* Ready — verified stage, not yet pinned */}
         {hasVerifiedStage && !isDeploying && (
           <div className="space-y-3">
-            <div className="rounded-xl bg-surface-800 border border-hairline p-4">
-              <p className="text-ink-mut text-xs leading-relaxed">
-                Pinning publishes your site to IPFS permanently — once it's live, it can't be taken
-                down. You'll get a content address (CID) and a shareable gateway link.
-              </p>
-            </div>
+            <HostingEnginePanel
+              ipfsAddon={ipfsAddon}
+              onIpfsAddonChange={setIpfsAddon}
+              pinataConfigured={pinataConfigured}
+            />
+            <label className="flex items-start gap-3 rounded-2xl border border-hairline bg-surface-900 p-4 min-h-[44px] cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-1 h-5 w-5 accent-cherry-400"
+                checked={aupAgreed}
+                onChange={(e) => setAupAgreed(e.target.checked)}
+              />
+              <span className="text-xs text-ink-mut leading-relaxed">
+                I agree to the Cherri Acceptable Use Policy before publishing.
+              </span>
+            </label>
             <Button
               size="lg"
               className="w-full justify-center"
               isLoading={isPinning}
+              disabled={!aupAgreed}
               onClick={() => void handlePin()}
             >
-              Deploy to IPFS
+              Deploy to Cloudflare
             </Button>
           </div>
         )}

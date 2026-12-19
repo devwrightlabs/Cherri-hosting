@@ -42,6 +42,9 @@ model Project {
   name         String
   description  String?
   customDomain String?
+  /// Optional Pinata IPFS pinning add-on. Off by default; Cloudflare Edge is
+  /// the default hosting engine for deploys, previews, and rollbacks.
+  ipfsAddonEnabled Boolean @default(false)
   /// App-deletion lifecycle (Phase 10). ACTIVE | DELETING | DELETED. A delete
   /// first marks DELETING, tears down provider resources + IPFS pins + private
   /// backups, and only marks DELETED after every teardown step is confirmed. If
@@ -57,7 +60,9 @@ model Project {
   userId       String
   user         User         @relation(fields: [userId], references: [id])
   deployments  Deployment[]
+  versions     DeploymentVersion[]
   backendService BackendService?
+  tenantDatabase TenantDatabase?
   hostedSubdomain HostedSubdomain?
   domainRoutes DomainRoute[]
 
@@ -88,6 +93,20 @@ model Deployment {
   /// Honest human-readable detail for INDETERMINATE / FAILED checks.
   liveCheckDetail String?
   liveCheckAt     DateTime?
+  /// CLOUDFLARE | CLOUDFLARE_IPFS. Default hosting engine is Cloudflare Edge.
+  hostingTarget String @default("CLOUDFLARE")
+  /// Monotonic version number within the project (1, 2, 3…).
+  versionNumber Int @default(1)
+  /// Instant preview URL (Cloudflare Pages or local hosted preview).
+  previewUrl String @default("")
+  /// Cloudflare Pages deployment id, or a local_* id in preview-adapter mode.
+  cloudflareDeploymentId String?
+  /// True when this version is the project's current live version.
+  isCurrent Boolean @default(false)
+  /// True when the optional IPFS add-on successfully pinned this version.
+  ipfsPinned Boolean @default(false)
+  /// Actionable IPFS add-on detail when the toggle was on but pinning did not complete.
+  ipfsAddonMessage String?
   /// T2.1 AUP attestation — set when the user clicks "I agree" before publishing.
   /// A deployment MUST NOT be pinned unless this is set. The version is the
   /// CURRENT_AUP_VERSION constant at the time of attestation so we know which
@@ -103,6 +122,38 @@ model Deployment {
   watchdogIncidents WatchdogIncident[]
 
   @@index([projectId])
+  @@index([projectId, versionNumber])
+}
+
+/// Version history for one-click rollbacks. One row per successful deploy.
+model DeploymentVersion {
+  id                     String   @id @default(uuid())
+  projectId              String
+  project                Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deploymentId           String   @unique
+  versionNumber          Int
+  hostingTarget          String   @default("CLOUDFLARE")
+  previewUrl             String   @default("")
+  cloudflareDeploymentId String?
+  cid                    String   @default("")
+  isCurrent              Boolean  @default(false)
+  createdAt              DateTime @default(now())
+
+  @@unique([projectId, versionNumber])
+  @@index([projectId, isCurrent])
+}
+
+/// One isolated D1 database per paid full-stack tenant. Never shared across projects.
+model TenantDatabase {
+  id           String   @id @default(uuid())
+  projectId    String   @unique
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  databaseName String   @unique
+  databaseId   String?
+  /// STUBBED when Cloudflare credentials are missing; PROVISIONED after a live D1 create.
+  status       String   @default("STUBBED")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 }
 
 /// A project's server-side backend (a service + Postgres database) provisioned
