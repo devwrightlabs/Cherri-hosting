@@ -35,6 +35,9 @@ import {
 } from './services/railwayStatusMonitor';
 import { startRailwayActionReconciler } from './services/railwayActionReconciler';
 import { watchdogRouter } from './routes/watchdog';
+import { piStudioRouter } from './routes/piStudio';
+import { piPaymentProxyRouter } from './routes/piPaymentProxy';
+import { piUsageRouter } from './routes/piUsage';
 import { startWatchdog } from './services/watchdogService';
 import { prisma } from './utils/prismaClient';
 
@@ -163,6 +166,13 @@ if (!allowedOrigins.includes('http://localhost:5173')) {
   allowedOrigins.push('http://localhost:5173');
 }
 
+// Hosted Pi apps call the payment proxy and usage beacons from IPFS / PiNet
+// origins that are not on the dashboard allow-list. Those routes authenticate
+// with a project proxy key (or record only Pi Browser / verified Auth events),
+// so they use a credential-less CORS policy instead of the dashboard allow-list.
+app.use('/api/proxy', cors({ origin: true, credentials: false }));
+app.use('/api/pi-usage', cors({ origin: true, credentials: false }));
+
 app.use(
   cors({
     origin: (origin, cb) => {
@@ -200,7 +210,19 @@ const limiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Too many requests, please try again later.' },
 });
-app.use('/api', limiter);
+const hostedAppLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests, please try again later.' },
+});
+app.use('/api/proxy', hostedAppLimiter);
+app.use('/api/pi-usage', hostedAppLimiter);
+app.use('/api', (req, res, next) => {
+  if (req.path.startsWith('/proxy') || req.path.startsWith('/pi-usage')) return next();
+  return limiter(req, res, next);
+});
 
 // Body parsing
 app.use(express.json({ limit: '10mb' }));
@@ -258,6 +280,9 @@ app.get('/api/status', (_req, res) => {
 // Routes
 app.use('/api/auth', authRouter);
 app.use('/api/projects', projectsRouter);
+app.use('/api/projects', piStudioRouter);
+app.use('/api/proxy/pi', piPaymentProxyRouter);
+app.use('/api/pi-usage', piUsageRouter);
 app.use('/api/deployments', deploymentsRouter);
 // Legacy POST /api/deploy route removed — superseded by the staged
 // upload→pin pipeline at POST /api/projects/:id/stage and POST /api/projects/:id/pin.
