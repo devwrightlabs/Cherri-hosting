@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Keel — Join the waitlist</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main>
+    <p class="eyebrow">Launching this spring</p>
+    <h1>Keel keeps a Pi shop’s orders in one list.</h1>
+    <p class="lede">A launch teaser with a signup form for email or Pi username, plus a short preview of the first three features.</p>
+
+    <form id="waitlistForm" novalidate>
+      <label>
+        Email
+        <input id="email" name="email" type="email" autocomplete="email" placeholder="you@shop.com" />
+      </label>
+      <label>
+        Pi username
+        <input id="piUsername" name="piUsername" type="text" autocomplete="username" placeholder="pioneername" />
+      </label>
+      <p class="form-error" id="formError" hidden></p>
+      <button type="submit">Join the waitlist</button>
+      <p class="success" id="formSuccess" hidden>You are on the list. We will write when Keel opens.</p>
+    </form>
+
+    <section class="preview">
+      <h2>What ships first</h2>
+      <ul>
+        <li><strong>Order inbox</strong> — Pi payments land as rows you can mark packed.</li>
+        <li><strong>Pickup windows</strong> — buyers choose a stall hour at checkout.</li>
+        <li><strong>Daily tally</strong> — one number for Pi received, no spreadsheet export required.</li>
+      </ul>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
