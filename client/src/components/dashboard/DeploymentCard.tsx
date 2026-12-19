@@ -18,6 +18,7 @@ const statusVariant: Record<
   'success' | 'warning' | 'error' | 'info' | 'default'
 > = {
   ACTIVE: 'success',
+  SUPERSEDED: 'default',
   PENDING: 'warning',
   UPLOADING: 'info',
   PINNING: 'info',

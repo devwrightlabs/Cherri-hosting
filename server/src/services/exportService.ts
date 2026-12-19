@@ -52,17 +52,22 @@ export async function getSiteExportInfo(
 ): Promise<SiteExportInfo> {
   const project = await prisma.project.findFirst({
     where: { id: projectId, userId },
-    select: { id: true },
+    select: { id: true, activeDeploymentId: true },
   });
   if (!project) {
     throw new ExportError(404, 'not_found', 'Project not found.');
   }
 
-  const deployment = await prisma.deployment.findFirst({
-    where: { projectId, status: 'ACTIVE', cid: { not: '' } },
-    orderBy: { createdAt: 'desc' },
-    select: { cid: true },
-  });
+  const deployment = project.activeDeploymentId
+    ? await prisma.deployment.findFirst({
+        where: { id: project.activeDeploymentId, projectId, cid: { not: '' } },
+        select: { cid: true },
+      })
+    : await prisma.deployment.findFirst({
+        where: { projectId, status: 'ACTIVE', cid: { not: '' } },
+        orderBy: { createdAt: 'desc' },
+        select: { cid: true },
+      });
   if (!deployment || !deployment.cid) {
     throw new ExportError(
       409,
