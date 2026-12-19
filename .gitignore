@@ -47,6 +47,10 @@ prisma/migrations/dev.db
 # Test coverage
 coverage/
 
+# Local project snapshot bundles (never committed)
+server/data/
+data/project-backups/
+
 # Local Cloudflare preview adapter bundles
 .hosted-sites/
 server/.hosted-sites/

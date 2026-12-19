@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
 import { piAuthMiddleware, AuthenticatedRequest } from '../middleware/piAuth';
+import { assertProjectRole } from '../middleware/requireProjectRole';
 import { getRouteParam } from '../utils/routeParams';
 import { logger } from '../utils/logger';
 import {
@@ -38,9 +39,11 @@ projectDomainsRouter.get(
       return;
     }
     try {
+      const access = await assertProjectRole(req, res, getRouteParam(req.params.id), 'VIEWER');
+      if (!access) return;
       const status = await getDomainStatus(
-        getRouteParam(req.params.id),
-        req.user!.id,
+        access.projectId,
+        access.ownerId,
         parsed.data.hostname,
       );
       res.json(status);
@@ -64,9 +67,11 @@ projectDomainsRouter.post(
       return;
     }
     try {
+      const access = await assertProjectRole(req, res, getRouteParam(req.params.id), 'ADMIN');
+      if (!access) return;
       const status = await checkDomainStatus(
-        getRouteParam(req.params.id),
-        req.user!.id,
+        access.projectId,
+        access.ownerId,
         parsed.data.hostname,
       );
       res.json(status);

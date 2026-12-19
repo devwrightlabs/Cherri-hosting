@@ -102,6 +102,16 @@ export default function Dashboard() {
         subtitle="Deploy static sites to Cloudflare Edge, then open the live preview."
       />
 
+      <Link to="/analytics" className="block">
+        <Card className="flex items-center justify-between min-h-[44px]">
+          <div>
+            <p className="text-sm font-semibold text-ink">Analytics</p>
+            <p className="text-xs text-ink-mut mt-0.5">Requests, uptime, and bandwidth</p>
+          </div>
+          <span className="text-ink-mut text-sm">Open</span>
+        </Card>
+      </Link>
+
       {/* Focal strip — latest deploy */}
       <section className="rounded-[22px] border border-cherry-500/30 bg-gradient-to-br from-surface-900 via-surface-900 to-surface-800 p-5 shadow-gold-sm animate-fade-up">
         {isLoading ? (

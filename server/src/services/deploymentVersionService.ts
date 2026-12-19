@@ -10,6 +10,7 @@ import { withLiveUrl } from '../utils/gateway';
 import { appendLog } from './deploymentLogService';
 import { CloudflareHostingProvider } from './hosting';
 import { hostingSlugForProject } from './domain/hostIndex';
+import { resolveProjectAccess } from './projectAccess';
 
 export class DeploymentVersionError extends Error {
   readonly status: number;
@@ -126,8 +127,12 @@ export async function promoteDeploymentToActive(
 }
 
 async function requireOwnedProject(projectId: string, userId: string) {
+  const access = await resolveProjectAccess(projectId, userId);
+  if (!access) {
+    throw new DeploymentVersionError(404, 'Project not found');
+  }
   const project = await prisma.project.findFirst({
-    where: { id: projectId, userId },
+    where: { id: access.projectId },
     select: { id: true, name: true, activeDeploymentId: true },
   });
   if (!project) {

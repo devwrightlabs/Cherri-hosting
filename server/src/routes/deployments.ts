@@ -11,6 +11,8 @@ import {
   scanContent,
   ScanVerdict,
 } from '../services/safety/contentScanner';
+import { scanAndPersist, filesFromSingle } from '../services/security/scanReports';
+import { enforceProjectQuotaOrRespond } from '../middleware/projectQuota';
 import { piAuthMiddleware, AuthenticatedRequest } from '../middleware/piAuth';
 import { prisma } from '../utils/prismaClient';
 import { describePinError } from '../services/ipfs';
@@ -37,6 +39,9 @@ import { getRouteParam } from '../utils/routeParams';
 import { liveUrlForCid, withLiveUrl } from '../utils/gateway';
 import { syncProjectContentTarget } from '../services/domain/routingService';
 import { hostingSlugForProject, publishHostRoute, publishSlugRoute } from '../services/domain/hostIndex';
+import { assertProjectRole } from '../middleware/requireProjectRole';
+import { resolveProjectAccess } from '../services/projectAccess';
+import { createProjectBackup } from '../services/projectBackupService';
 import { maxUploadBytesForTier, TIER2_MAX_UPLOAD_BYTES } from '../utils/constants';
 import {
   DeployFile,
@@ -92,6 +97,25 @@ import {
 
 export const deploymentsRouter = Router();
 deploymentsRouter.use(piAuthMiddleware);
+
+async function gatePreDeployScan(opts: {
+  projectId: string;
+  files: DeployFile[];
+  trigger: 'UPLOAD' | 'DEPLOY';
+  deploymentId?: string | null;
+}): Promise<{ blocked: boolean; report: Awaited<ReturnType<typeof scanAndPersist>>['report'] }> {
+  const { result, report } = await scanAndPersist(opts);
+  return { blocked: result.status === 'BLOCKED', report };
+}
+
+function blockedScanPayload(report: Awaited<ReturnType<typeof scanAndPersist>>['report']) {
+  return {
+    error:
+      'This upload was blocked by the pre-deploy security scan. Review the findings, remove the flagged content, and try again.',
+    kind: 'predeploy_scan_blocked',
+    scan: report,
+  };
+}
 
 // ─── Multer ──────────────────────────────────────────────────────────────────
 // Absolute ceiling = Tier 2 limit (1 GB) — enough for in-memory processing.
@@ -217,6 +241,16 @@ async function respondBuildOrStage(
     return;
   }
 
+  const ingestScan = await gatePreDeployScan({
+    projectId,
+    files: allFiles,
+    trigger: 'UPLOAD',
+  });
+  if (ingestScan.blocked) {
+    res.status(422).json(blockedScanPayload(ingestScan.report));
+    return;
+  }
+
   // Does this project need a server-side backend? PAID tiers can deploy one
   // (a service + database); the front-end still pins to IPFS regardless. The
   // offer is surfaced here; provisioning is enforced server-side on the
@@ -239,6 +273,15 @@ async function respondBuildOrStage(
       });
       return;
     }
+    const gated = await gatePreDeployScan({
+      projectId,
+      files: resolution.files,
+      trigger: 'UPLOAD',
+    });
+    if (gated.blocked) {
+      res.status(422).json(blockedScanPayload(gated.report));
+      return;
+    }
     const sdk = scanPiSdk(resolution.files);
     const stage = createStage({
       userId,
@@ -252,6 +295,7 @@ async function respondBuildOrStage(
     res.status(200).json({
       needsBuild: false,
       deployable: true,
+      scan: gated.report,
       stageId: stage.id,
       projectType: resolution.projectType,
       rootPrefix: resolution.rootPrefix,
@@ -355,6 +399,18 @@ async function respondBuildOrStage(
       return {
         ok: false,
         error: 'Storage quota exceeded. Upgrade to get more IPFS storage.',
+      };
+    }
+    const gated = await gatePreDeployScan({
+      projectId,
+      files: resolved.files,
+      trigger: 'UPLOAD',
+    });
+    if (gated.blocked) {
+      return {
+        ok: false,
+        error:
+          'The build output was blocked by the pre-deploy security scan. Open the project Security panel for the findings and remediation.',
       };
     }
     const sdk = scanPiSdk(resolved.files);
@@ -638,6 +694,27 @@ export async function executePin(opts: {
     });
     await startStep(deploymentId, 'uploading', 'Uploading files for publishing.');
 
+    // ── Pre-deploy phishing / malware scan (blocks high/critical) ────────────
+    const filesToScan =
+      pinFiles && pinFiles.length > 0 ? pinFiles : filesFromSingle(singleFile);
+    if (filesToScan.length > 0) {
+      const gated = await gatePreDeployScan({
+        projectId,
+        files: filesToScan,
+        trigger: 'DEPLOY',
+        deploymentId,
+      });
+      if (gated.blocked) {
+        const reasons = gated.report.findings
+          .filter((f) => f.severity === 'high' || f.severity === 'critical')
+          .map((f) => `${f.ruleId} in ${f.file}: ${f.message}`)
+          .join(' ');
+        throw new Error(
+          `Your deployment was blocked by the pre-deploy security scan. ${reasons} Review the Security panel on this project for the matched snippets and how to fix them.`,
+        );
+      }
+    }
+
     // ── T2.2: Pre-publish content scan ────────────────────────────────────────
     // Run the content scanner on the files BEFORE any hardening or pin.
     // CLEAN → proceed; SUSPICIOUS → hold for operator review; BLOCKED → refuse.
@@ -918,6 +995,15 @@ export async function executePin(opts: {
       logger.error('Failed to refresh domain routing target', { projectId, error: syncErr });
     }
 
+    // Best-effort AUTO snapshot of the newly live deployment + project config.
+    // Failure here never un-pins or fails the deploy.
+    void createProjectBackup(projectId, 'AUTO').catch((backupErr: unknown) => {
+      logger.warn('AUTO project snapshot skipped', {
+        projectId,
+        error: (backupErr as Error).message,
+      });
+    });
+
     // Post-pin honesty check: fetch the live URL and confirm it actually renders
     // (not a folder listing, not the public gateway's HTML block). A failure here
     // NEVER un-pins or fails the deployment — the content is on IPFS — it is
@@ -977,6 +1063,9 @@ deploymentsRouter.post(
     }
     const { projectId } = parsed.data;
 
+    const access = await assertProjectRole(req, res, projectId, 'DEPLOYER');
+    if (!access) return;
+
     const multerFiles: Express.Multer.File[] = Array.isArray(req.files) ? req.files : [];
     if (multerFiles.length === 0) {
       res.status(400).json({ error: 'No files uploaded' });
@@ -1003,8 +1092,10 @@ deploymentsRouter.post(
     const clientFilePaths = parseFilePaths(req.body.filePaths);
 
     try {
+      const access = await assertProjectRole(req, res, projectId, 'DEPLOYER');
+      if (!access) return;
       const project = await prisma.project.findFirst({
-        where: { id: projectId, userId: req.user!.id },
+        where: { id: projectId },
       });
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
@@ -1018,6 +1109,9 @@ deploymentsRouter.post(
       }
 
       const rawUploadSize = multerFiles.reduce((acc, f) => acc + BigInt(f.size), 0n);
+      if (!(await enforceProjectQuotaOrRespond(req, res, projectId, Number(rawUploadSize)))) {
+        return;
+      }
       if (rawUploadSize > BigInt(maxUploadBytesForTier(user.tier))) {
         res.status(413).json({
           error: `Upload size (${(Number(rawUploadSize) / 1024 / 1024).toFixed(1)} MB) exceeds your plan's per-upload limit. Upgrade to upload larger projects.`,
@@ -1043,6 +1137,19 @@ deploymentsRouter.post(
       if (pinFiles) {
         const { type, entryPoint } = detectProjectType(pinFiles.map((f) => f.path));
         logger.info('Project type detected', { projectId, type, entryPoint, fileCount: pinFiles.length });
+      }
+
+      const oneShotFiles = pinFiles && pinFiles.length > 0 ? pinFiles : filesFromSingle(single);
+      if (oneShotFiles.length > 0) {
+        const gated = await gatePreDeployScan({
+          projectId,
+          files: oneShotFiles,
+          trigger: 'UPLOAD',
+        });
+        if (gated.blocked) {
+          res.status(422).json(blockedScanPayload(gated.report));
+          return;
+        }
       }
 
       const deployment = await createVersionedDeployment({
@@ -1097,6 +1204,9 @@ deploymentsRouter.post(
     }
     const { projectId } = parsed.data;
 
+    const access = await assertProjectRole(req, res, projectId, 'DEPLOYER');
+    if (!access) return;
+
     const multerFiles: Express.Multer.File[] = Array.isArray(req.files) ? req.files : [];
     if (multerFiles.length === 0) {
       res.status(400).json({ error: 'No files uploaded' });
@@ -1107,7 +1217,7 @@ deploymentsRouter.post(
 
     try {
       const project = await prisma.project.findFirst({
-        where: { id: projectId, userId: req.user!.id },
+        where: { id: projectId },
       });
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
@@ -1121,6 +1231,9 @@ deploymentsRouter.post(
       }
 
       const rawUploadSize = multerFiles.reduce((acc, f) => acc + BigInt(f.size), 0n);
+      if (!(await enforceProjectQuotaOrRespond(req, res, projectId, Number(rawUploadSize)))) {
+        return;
+      }
       if (rawUploadSize > BigInt(maxUploadBytesForTier(user.tier))) {
         res.status(413).json({
           error: `Upload size (${(Number(rawUploadSize) / 1024 / 1024).toFixed(1)} MB) exceeds your plan's per-upload limit. Upgrade to upload larger projects.`,
@@ -1138,6 +1251,16 @@ deploymentsRouter.post(
 
       if (allFiles.length === 0) {
         res.status(400).json({ error: 'No deployable files found in the upload.' });
+        return;
+      }
+
+      const ingestScan = await gatePreDeployScan({
+        projectId,
+        files: allFiles,
+        trigger: 'UPLOAD',
+      });
+      if (ingestScan.blocked) {
+        res.status(422).json(blockedScanPayload(ingestScan.report));
         return;
       }
 
@@ -1163,6 +1286,16 @@ deploymentsRouter.post(
           error: 'Storage quota exceeded. Upgrade to get more IPFS storage.',
           kind: 'storage_limit',
         });
+        return;
+      }
+
+      const gated = await gatePreDeployScan({
+        projectId,
+        files: resolution.files,
+        trigger: 'UPLOAD',
+      });
+      if (gated.blocked) {
+        res.status(422).json(blockedScanPayload(gated.report));
         return;
       }
 
@@ -1198,6 +1331,7 @@ deploymentsRouter.post(
           .slice(0, 50)
           .map((f) => ({ path: f.path, size: f.buffer.length })),
         sdk,
+        scan: gated.report,
         previewPath: `/preview/${stage.id}/`,
       });
     } catch (err) {
@@ -1233,6 +1367,9 @@ deploymentsRouter.post(
     }
     const { projectId } = parsed.data;
 
+    const access = await assertProjectRole(req, res, projectId, 'DEPLOYER');
+    if (!access) return;
+
     const multerFiles: Express.Multer.File[] = Array.isArray(req.files) ? req.files : [];
     if (multerFiles.length === 0) {
       res.status(400).json({ error: 'No files uploaded' });
@@ -1243,7 +1380,7 @@ deploymentsRouter.post(
 
     try {
       const project = await prisma.project.findFirst({
-        where: { id: projectId, userId: req.user!.id },
+        where: { id: projectId },
       });
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
@@ -1257,6 +1394,9 @@ deploymentsRouter.post(
       }
 
       const rawUploadSize = multerFiles.reduce((acc, f) => acc + BigInt(f.size), 0n);
+      if (!(await enforceProjectQuotaOrRespond(req, res, projectId, Number(rawUploadSize)))) {
+        return;
+      }
       if (rawUploadSize > BigInt(maxUploadBytesForTier(user.tier))) {
         res.status(413).json({
           error: `Upload size (${(Number(rawUploadSize) / 1024 / 1024).toFixed(1)} MB) exceeds your plan's per-upload limit. Upgrade to upload larger projects.`,
@@ -1321,8 +1461,10 @@ deploymentsRouter.post(
     const { projectId } = parsed.data;
 
     try {
+      const access = await assertProjectRole(req, res, projectId, 'DEPLOYER');
+      if (!access) return;
       const project = await prisma.project.findFirst({
-        where: { id: projectId, userId: req.user!.id },
+        where: { id: projectId },
       });
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
@@ -1475,8 +1617,10 @@ deploymentsRouter.post(
     }
 
     try {
+      const access = await assertProjectRole(req, res, projectId, 'DEPLOYER');
+      if (!access) return;
       const project = await prisma.project.findFirst({
-        where: { id: projectId, userId: req.user!.id },
+        where: { id: projectId },
       });
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
@@ -1485,6 +1629,9 @@ deploymentsRouter.post(
       const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
       if (!user) {
         res.status(404).json({ error: 'User not found' });
+        return;
+      }
+      if (!(await enforceProjectQuotaOrRespond(req, res, projectId, 0))) {
         return;
       }
 
@@ -1776,12 +1923,14 @@ deploymentsRouter.post(
     const deploymentId = getRouteParam(req.params.deploymentId);
     try {
       const deployment = await prisma.deployment.findFirst({
-        where: { id: deploymentId, project: { userId: req.user!.id } },
+        where: { id: deploymentId },
       });
       if (!deployment) {
         res.status(404).json({ error: 'Deployment not found' });
         return;
       }
+      const access = await assertProjectRole(req, res, deployment.projectId, 'DEPLOYER');
+      if (!access) return;
       if (deployment.status !== 'ACTIVE') {
         res.status(409).json({ error: 'This deployment has no live content to verify yet.' });
         return;
@@ -1827,12 +1976,14 @@ deploymentsRouter.get(
     const deploymentId = getRouteParam(req.params.deploymentId);
     try {
       const deployment = await prisma.deployment.findFirst({
-        where: { id: deploymentId, project: { userId: req.user!.id } },
+        where: { id: deploymentId },
       });
       if (!deployment) {
         res.status(404).json({ error: 'Deployment not found' });
         return;
       }
+      const access = await assertProjectRole(req, res, deployment.projectId, 'VIEWER');
+      if (!access) return;
       if (!deployment.cid) {
         res.status(409).json({
           error: 'This deployment has no IPFS content yet. Deploy it to IPFS first.',
@@ -1966,8 +2117,13 @@ deploymentsRouter.post(
       Boolean((req.body as Record<string, unknown> | undefined)?.ipfsAddon);
 
     try {
+      const access = await assertProjectRole(req, res, stage.projectId, 'DEPLOYER');
+      if (!access) {
+        releaseStage(stage.id);
+        return;
+      }
       const project = await prisma.project.findFirst({
-        where: { id: stage.projectId, userId: req.user!.id },
+        where: { id: stage.projectId },
       });
       if (!project) {
         releaseStage(stage.id);
@@ -1979,6 +2135,11 @@ deploymentsRouter.post(
       if (!user) {
         releaseStage(stage.id);
         res.status(404).json({ error: 'User not found' });
+        return;
+      }
+
+      if (!(await enforceProjectQuotaOrRespond(req, res, stage.projectId, stage.totalBytes))) {
+        releaseStage(stage.id);
         return;
       }
 
@@ -2028,6 +2189,19 @@ deploymentsRouter.post(
         where: { id: stage.projectId },
         data: { ipfsAddonEnabled: ipfsAddon },
       });
+
+      if (stage.files.length > 0) {
+        const gated = await gatePreDeployScan({
+          projectId: stage.projectId,
+          files: stage.files,
+          trigger: 'DEPLOY',
+        });
+        if (gated.blocked) {
+          releaseStage(stage.id);
+          res.status(422).json(blockedScanPayload(gated.report));
+          return;
+        }
+      }
 
       const deployment = await createVersionedDeployment({
         projectId: stage.projectId,
@@ -2088,18 +2262,21 @@ deploymentsRouter.get(
 
 /**
  * POST /api/deployments/:id/rollback — make a prior successful version current.
+ * DEPLOYER+.
  */
 deploymentsRouter.post(
   '/:id/rollback',
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
       const target = await prisma.deployment.findFirst({
-        where: { id: getRouteParam(req.params.id), project: { userId: req.user!.id } },
+        where: { id: getRouteParam(req.params.id) },
       });
       if (!target) {
         res.status(404).json({ error: 'Deployment not found' });
         return;
       }
+      const access = await assertProjectRole(req, res, target.projectId, 'DEPLOYER');
+      if (!access) return;
       const result = await rollbackDeployment({
         projectId: target.projectId,
         deploymentId: target.id,
@@ -2212,13 +2389,15 @@ deploymentsRouter.get(
 deploymentsRouter.get('/:id', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const deployment = await prisma.deployment.findFirst({
-      where: { id: getRouteParam(req.params.id), project: { userId: req.user!.id } },
+      where: { id: getRouteParam(req.params.id) },
       include: { project: { select: { id: true, name: true } } },
     });
     if (!deployment) {
       res.status(404).json({ error: 'Deployment not found' });
       return;
     }
+    const access = await assertProjectRole(req, res, deployment.projectId, 'VIEWER');
+    if (!access) return;
     // Live URL is derived at read time (dedicated gateway when configured).
     res.json({ deployment: withLiveUrl(deployment) });
   } catch (err) {
@@ -2234,8 +2413,11 @@ deploymentsRouter.get(
   '/project/:projectId',
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
+      const projectId = getRouteParam(req.params.projectId);
+      const access = await assertProjectRole(req, res, projectId, 'VIEWER');
+      if (!access) return;
       const project = await prisma.project.findFirst({
-        where: { id: getRouteParam(req.params.projectId), userId: req.user!.id },
+        where: { id: projectId },
       });
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
@@ -2245,7 +2427,7 @@ deploymentsRouter.get(
         where: { projectId: getRouteParam(req.params.projectId) },
         orderBy: { createdAt: 'desc' },
       });
-      res.json({ deployments: deployments.map(withLiveUrl) });
+      res.json({ deployments: deployments.map(withLiveUrl), role: access.role });
     } catch (err) {
       logger.error('Failed to list deployments', { error: err });
       res.status(500).json({ error: 'Failed to list deployments' });

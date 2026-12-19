@@ -35,7 +35,10 @@ model User {
   supportTickets SupportTicket[]
   hostedSubdomains HostedSubdomain[]
   domainRoutes DomainRoute[]
+  projectMemberships ProjectMember[]
   creditTopUpIntents CreditTopUpIntent[]
+
+  @@index([username])
 }
 
 model Project {
@@ -90,6 +93,13 @@ model Project {
   activeDeploymentId String?     @unique
   activeDeployment   Deployment? @relation("ProjectActiveDeployment", fields: [activeDeploymentId], references: [id], onDelete: SetNull)
   backendService BackendService?
+  scanReports  PreDeployScanReport[]
+  members      ProjectMember[]
+  invites      ProjectInvite[]
+  trafficEvents TrafficEvent[]
+  backups      ProjectBackup[]
+  backupRestores ProjectBackupRestore[]
+  customHostnames CustomHostname[]
   usageLedgers ProjectUsageLedger[]
   spendCap     ProjectSpendCap?
   creditTopUpIntents CreditTopUpIntent[]
@@ -99,6 +109,13 @@ model Project {
   tenantDatabase TenantDatabase?
   hostedSubdomain HostedSubdomain?
   domainRoutes DomainRoute[]
+  /// Deterministic Cloudflare D1 namespace assigned to this project. Isolation
+  /// keys are derived from the project id and never reused across tenants.
+  d1Namespace        String?
+  /// R2 object-key prefix for this project, always ending in `/`.
+  r2Prefix           String?
+  /// Worker isolation key bound to this project.
+  workerIsolationKey String?
   piProxyPayments PiProxyPayment[]
   piOrganicEvents PiOrganicEvent[]
   /// When the owner last saved the Pi validation key through Path A.
@@ -106,6 +123,40 @@ model Project {
 
   @@index([userId])
   @@index([lifecycleStatus])
+}
+
+/// A customer-owned hostname attached to a project via Cloudflare for SaaS.
+/// Cherri provisions the hostname + DV certificate; the owner adds the CNAME
+/// and ownership TXT records at their DNS host. Status fields are copied from
+/// Cloudflare on provision/refresh — we never mark HTTPS active without a real
+/// `ssl.status === "active"` from the provider.
+model CustomHostname {
+  id                   String    @id @default(uuid())
+  projectId            String
+  project              Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// Normalized lowercase hostname (e.g. app.example.com). Unique across projects.
+  hostname             String    @unique
+  /// Cloudflare custom hostname id. Operator-side; never required by the UI.
+  cloudflareHostnameId String?
+  /// Hostname activation status from Cloudflare: pending | pending_validation |
+  /// active | moved | deleted | blocked.
+  status               String    @default("pending")
+  /// Certificate status from Cloudflare: pending_validation | pending_issuance |
+  /// pending_deployment | active | …
+  sslStatus            String?
+  /// Ownership TXT record name (`_cf-custom-hostname.<hostname>`).
+  verificationTxtName  String?
+  /// Ownership TXT record value returned by Cloudflare.
+  verificationTxtValue String?
+  /// CNAME target the owner must point this hostname at.
+  cnameTarget          String?
+  /// JSON array of Cloudflare verification / SSL validation error strings.
+  validationErrors     String?
+  lastSyncedAt         DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([projectId])
 }
 
 /// Idempotent ledger for hosted-app Pi U2A payments proxied by Cherri.
@@ -261,6 +312,8 @@ model Deployment {
 
   watchdogChecks    WatchdogCheck[]
   watchdogIncidents WatchdogIncident[]
+  trafficEvents    TrafficEvent[]
+  projectBackups   ProjectBackup[]
   timelineSteps     DeploymentTimelineStep[]
   logLines          DeploymentLogLine[]
 
@@ -812,6 +865,111 @@ model SupportTicketMessage {
   @@index([ticketId, createdAt])
 }
 
+/// Collaborator on a project. The project owner is implicit ADMIN and is not
+/// stored here. Invites start PENDING and become ACTIVE only after the named
+/// Pi user accepts. REVOKED members lose access immediately.
+model ProjectMember {
+  id         String   @id @default(uuid())
+  projectId  String
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// Bound when the invitee already has a Cherri account, or on accept.
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  /// Pi username the invite was addressed to (lookup key before accept).
+  piUsername String
+  /// VIEWER | DEPLOYER | ADMIN
+  role       String
+  /// PENDING | ACTIVE | REVOKED
+  status     String   @default("PENDING")
+  invitedBy  String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([projectId, piUsername])
+  @@index([userId, status])
+  @@index([projectId, status])
+}
+
+/// Tokenised invite a collaborator accepts after signing in with Pi.
+model ProjectInvite {
+  id         String    @id @default(uuid())
+  projectId  String
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  token      String    @unique
+  piUsername String
+  /// VIEWER | DEPLOYER | ADMIN
+  role       String
+  invitedBy  String
+  /// PENDING | ACCEPTED | REVOKED | EXPIRED
+  status     String    @default("PENDING")
+  expiresAt  DateTime
+  acceptedAt DateTime?
+  memberId   String?
+  createdAt  DateTime  @default(now())
+
+  @@index([projectId, status])
+  @@index([piUsername, status])
+}
+
+/// One recorded request against a hosted project. Analytics APIs aggregate
+/// ONLY these rows (plus WatchdogCheck for uptime/latency). Zero rows means
+/// the dashboard shows an empty state — never fabricated live numbers.
+model TrafficEvent {
+  id               String      @id @default(uuid())
+  projectId        String
+  project          Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deploymentId     String?
+  deployment       Deployment? @relation(fields: [deploymentId], references: [id], onDelete: SetNull)
+  statusCode       Int
+  bytesTransferred BigInt      @default(0)
+  latencyMs        Int         @default(0)
+  path             String?
+  recordedAt       DateTime    @default(now())
+
+  @@index([projectId, recordedAt])
+  @@index([deploymentId, recordedAt])
+}
+
+/// Point-in-time snapshot of a project's active deployment + config.
+/// Distinct from DbBackup (Postgres dumps). A snapshot is STORED only after
+/// the bundle is written and the checksum verifies.
+model ProjectBackup {
+  id           String      @id @default(uuid())
+  projectId    String
+  project      Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deploymentId String?
+  deployment   Deployment? @relation(fields: [deploymentId], references: [id], onDelete: SetNull)
+  label        String
+  /// AUTO | MANUAL
+  trigger      String
+  sizeBytes    BigInt      @default(0)
+  checksum     String?
+  storageKey   String?
+  /// PENDING | STORED | FAILED | RESTORING | RESTORED
+  status       String      @default("PENDING")
+  failureReason String?
+  createdAt    DateTime    @default(now())
+  restores     ProjectBackupRestore[]
+
+  @@index([projectId, createdAt])
+}
+
+/// Audit trail for one-click restores.
+model ProjectBackupRestore {
+  id                    String        @id @default(uuid())
+  backupId              String
+  backup                ProjectBackup @relation(fields: [backupId], references: [id], onDelete: Cascade)
+  projectId             String
+  project               Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  restoredBy            String
+  previousDeploymentId  String?
+  restoredDeploymentId  String?
+  createdAt             DateTime      @default(now())
+
+  @@index([projectId, createdAt])
+  @@index([backupId])
+}
+
 /// Per-project, period-bucketed usage ledger. All quantities are integers:
 /// bytes, request counts, and estimated cost in micro-USD. Never store money
 /// or credits as floating point.
@@ -1013,4 +1171,24 @@ model DomainRoute {
   @@index([projectId])
   @@index([userId])
   @@index([kind])
+}
+
+/// Pre-deploy phishing / malware scan of an upload or pin bundle.
+/// status is PASS | WARN | BLOCKED. High/critical findings block publishing;
+/// medium findings are persisted as WARN for builder review.
+model PreDeployScanReport {
+  id           String   @id @default(uuid())
+  projectId    String
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deploymentId String?
+  /// PASS | WARN | BLOCKED
+  status       String
+  /// JSON array of { ruleId, severity, file, snippet, message, remediation }
+  findings     String   @default("[]")
+  filesScanned Int      @default(0)
+  /// UPLOAD | DEPLOY | MANUAL
+  trigger      String   @default("UPLOAD")
+  createdAt    DateTime @default(now())
+
+  @@index([projectId, createdAt])
 }
