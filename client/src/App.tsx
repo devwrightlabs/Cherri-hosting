@@ -13,6 +13,7 @@ import Billing from './pages/Billing';
 import ProjectDetail from './pages/ProjectDetail';
 import DeploymentLogs from './pages/DeploymentLogs';
 import { SupportList, SupportDetail } from './pages/Support';
+import FullstackStarters from './pages/FullstackStarters';
 import { TermsPage, PrivacyPage, RefundsPage } from './pages/Legal';
 import ProtectedRoute from './components/ProtectedRoute';
 
@@ -67,6 +68,14 @@ const router = createBrowserRouter([
     element: (
       <ProtectedRoute>
         <DeploymentLogs />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/starters',
+    element: (
+      <ProtectedRoute>
+        <FullstackStarters />
       </ProtectedRoute>
     ),
   },

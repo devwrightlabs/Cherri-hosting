@@ -8,6 +8,7 @@ import { rateLimit } from 'express-rate-limit';
 import { requestIdMiddleware } from './middleware/requestId';
 import { centralErrorHandler } from './middleware/errorHandler';
 import { authRouter } from './routes/auth';
+import { fullstackTemplatesRouter } from './routes/fullstackTemplates';
 import { projectsRouter } from './routes/projects';
 import { customHostnamesRouter } from './routes/customHostnames';
 import { templatesRouter } from './routes/templates';
@@ -322,6 +323,7 @@ app.get('/api/status', (_req, res) => {
 // Routes
 app.use('/api/auth', authRouter);
 app.use('/api/projects', customHostnamesRouter);
+app.use('/api/templates', fullstackTemplatesRouter);
 app.use('/api/projects', projectsRouter);
 app.use('/api/projects', piPortalRouter);
 app.use('/api/projects', piStudioRouter);
