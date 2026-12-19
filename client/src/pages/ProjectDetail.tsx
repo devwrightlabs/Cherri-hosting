@@ -16,10 +16,12 @@ import { Project, Deployment, AnalyticsRange, AnalyticsSnapshot } from '../types
 import AnalyticsView from '../components/analytics/AnalyticsView';
 import TeamPanel from '../components/project/TeamPanel';
 import BackupsPanel from '../components/project/BackupsPanel';
+import EnvVarsPanel from '../components/project/EnvVarsPanel';
+import DomainsDnsPanel from '../components/project/DomainsDnsPanel';
 import { canAdmin, canDeploy } from '../lib/analyticsCharts';
 import { extractApiError } from '../lib/api';
 
-type DetailTab = 'overview' | 'analytics' | 'team' | 'backups';
+type DetailTab = 'overview' | 'analytics' | 'team' | 'backups' | 'env' | 'dns';
 
 /** Trigger a browser download for a Blob payload. */
 function downloadBlob(blob: Blob, filename: string): void {
@@ -249,19 +251,27 @@ export default function ProjectDetail() {
       </div>
 
       <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Project sections">
-        {([
-          ['overview', 'Overview'],
-          ['analytics', 'Analytics'],
-          ['team', 'Team'],
-          ['backups', 'Backups'],
-        ] as Array<[DetailTab, string]>).map(([key, label]) => (
+        {(
+          [
+            ['overview', 'Overview'],
+            ['analytics', 'Analytics'],
+            ['team', 'Team'],
+            ['backups', 'Backups'],
+            ...(canAdmin(project.role ?? 'ADMIN')
+              ? ([
+                  ['env', 'Environment'],
+                  ['dns', 'Domains & DNS'],
+                ] as Array<[DetailTab, string]>)
+              : []),
+          ] as Array<[DetailTab, string]>
+        ).map(([key, label]) => (
           <button
             key={key}
             type="button"
             role="tab"
             aria-selected={tab === key}
             onClick={() => setTab(key)}
-            className={`min-h-[44px] px-4 rounded-xl text-sm font-medium shrink-0 ${
+            className={`min-h-[44px] px-4 rounded-xl text-sm font-medium shrink-0 whitespace-nowrap ${
               tab === key
                 ? 'bg-cherry-gradient text-surface-950'
                 : 'bg-surface-800 text-ink-mut border border-surface-600'
@@ -303,6 +313,19 @@ export default function ProjectDetail() {
               setProject((projRes.data as { project: Project }).project);
             }).catch(() => undefined);
           }}
+        />
+      )}
+
+      {tab === 'env' && canAdmin(project.role ?? 'ADMIN') && (
+        <EnvVarsPanel projectId={project.id} />
+      )}
+      {tab === 'dns' && canAdmin(project.role ?? 'ADMIN') && (
+        <DomainsDnsPanel
+          projectId={project.id}
+          customDomain={project.customDomain}
+          onDomainSaved={(domain) =>
+            setProject((prev) => (prev ? { ...prev, customDomain: domain || undefined } : prev))
+          }
         />
       )}
 
