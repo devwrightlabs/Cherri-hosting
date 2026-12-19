@@ -7,6 +7,7 @@ import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import PageHeader from '../components/ui/PageHeader';
 import Skeleton from '../components/ui/Skeleton';
+import ErrorState from '../components/ui/ErrorState';
 import PaymentConfirmSheet from '../components/billing/PaymentConfirmSheet';
 import { useToast } from '../components/ui/Toast';
 import { subscriptionsApi, billingApi, extractApiError } from '../lib/api';
@@ -14,41 +15,15 @@ import { getEnv, type PiEnv } from '../lib/piEnv';
 import { useAuth } from '../providers/AuthProvider';
 import { Subscription } from '../types';
 import { ANNUAL_MULTIPLIER, TIER_LABELS, TIER_STORAGE_LABELS } from '../lib/constants';
+import { PLAN_TIERS, PRICING_FAQ, estimateRateLabel, type PlanTier } from '../lib/pricingCatalog';
+import { usePublicPricing } from '../hooks/usePublicPricing';
 
 interface SubscriptionData {
   subscription: Subscription | null;
   user: { tier: string; storageUsed: number; storageLimit: number } | null;
 }
 
-interface TierFeature {
-  label: string;
-  /** Not yet shipped — rendered muted with a "Soon" chip so cards stay honest. */
-  soon?: boolean;
-}
-
-interface TierDef {
-  key: string;
-  /** Identity name shown as the card title (Starter / Builder / Pro / Business). */
-  name: string;
-  /** Outcome eyebrow above the name (Go live / Make it yours / …). */
-  eyebrow: string;
-  /**
-   * Catalog plan key driving the live Pi quote (BUILDER / PRO / TIER4). Absent
-   * on Free, which is never charged.
-   */
-  catalogKey?: string;
-  /** Monthly dollar anchor in whole US dollars. 0 for Free. */
-  usd: number;
-  /** One-line pitch under the price. */
-  headline: string;
-  features: TierFeature[];
-  /** The Pi payment fee line — the upgrade driver, always shown. */
-  feeLine: string;
-  /** Render the fee line in --live green (Business only) instead of ink. */
-  feeGreen?: boolean;
-  cta: string;
-  popular?: boolean;
-}
+type TierDef = PlanTier;
 
 /**
  * Rank used to decide whether a tier is an upgrade from the current plan.
@@ -63,116 +38,8 @@ const TIER_RANK: Record<string, number> = {
   TIER4: 4,
 };
 
-/**
- * The four tiers from the master prompt, mapped onto the existing server tier
- * keys (Starter→FREE, Builder→TIER1, Pro→TIER2, Business→TIER3) so entitlement
- * enforcement is unchanged. Each PAID tier carries a dollar anchor (`usd`) shown
- * instantly, plus a `catalogKey` used to fetch the LIVE Pi amount it's pegged to
- * — Pi is the headline, the dollar value is the peg beneath it.
- */
-const TIERS: TierDef[] = [
-  {
-    key: 'FREE',
-    name: 'Starter',
-    eyebrow: 'Go live',
-    usd: 0,
-    headline: 'A real site on Cloudflare Edge — free, in seconds.',
-    features: [
-      { label: '1 project' },
-      { label: 'Unlimited deployments' },
-      { label: '500 MB storage' },
-      { label: 'Cloudflare Edge previews' },
-      { label: 'Community support' },
-    ],
-    feeLine: 'Accept Pi payments — 5% fee',
-    cta: 'Sign in with Pi',
-  },
-  {
-    key: 'TIER1',
-    name: 'Builder',
-    eyebrow: 'Make it yours',
-    catalogKey: 'BUILDER',
-    usd: 35,
-    headline: 'Your own Pi domain, and your site stays online — guaranteed.',
-    features: [
-      { label: '3 projects' },
-      { label: 'Unlimited deployments' },
-      { label: '2 GB storage' },
-      { label: '1 Pi domain', soon: true },
-      { label: 'Priority IPFS pinning' },
-      { label: 'Priority support' },
-    ],
-    feeLine: 'Accept Pi payments — 3% fee, more in your pocket',
-    cta: 'Upgrade with Pi',
-  },
-  {
-    key: 'TIER2',
-    name: 'Pro',
-    eyebrow: 'Make it permanent',
-    catalogKey: 'PRO',
-    usd: 143,
-    headline: "Permanent storage, real analytics, faster — your work can't disappear.",
-    features: [
-      { label: 'Unlimited projects' },
-      { label: '10 GB storage' },
-      { label: '5 Pi domains', soon: true },
-      { label: 'Filecoin permanence', soon: true },
-      { label: 'Full analytics dashboard', soon: true },
-      { label: 'Priority support' },
-    ],
-    feeLine: 'Accept Pi payments — 1.5% fee + paywall tools',
-    cta: 'Upgrade with Pi',
-    popular: true,
-  },
-  {
-    key: 'TIER3',
-    name: 'Business',
-    eyebrow: 'Make money & scale',
-    catalogKey: 'TIER4',
-    usd: 350,
-    headline: 'Team, API, lowest Pi fees, and a featured spot in the marketplace.',
-    features: [
-      { label: 'Unlimited projects' },
-      { label: '50 GB storage' },
-      { label: 'Unlimited Pi domains', soon: true },
-      { label: 'Team members + RBAC roles', soon: true },
-      { label: 'API access + CLI', soon: true },
-      { label: 'Featured marketplace listing', soon: true },
-    ],
-    feeLine: 'Accept Pi payments — best rate, 0.5%',
-    feeGreen: true,
-    cta: 'Upgrade with Pi',
-  },
-];
-
-const FAQ = [
-  {
-    q: 'What is Pi Network?',
-    a: 'Pi Network is a digital currency project that lets you mine Pi on your phone. Visit minepi.com to learn more.',
-  },
-  {
-    q: 'Why are prices shown in dollars but paid in Pi?',
-    a: "Each plan is pegged to a fixed US-dollar value for stability, and charged in Pi at the live exchange rate when you pay. As Pi's value rises, the same plan costs fewer Pi.",
-  },
-  {
-    q: 'How does hosting work?',
-    a: 'Cherri publishes your site to Cloudflare Edge with an instant preview and version history. Turn on the IPFS add-on only if you also want a content-addressed copy.',
-  },
-  {
-    q: 'Can I use a custom domain?',
-    a: "Pi Network's domain auction is closed and isn't accepting new registrations. If you already won a .pi domain before it closed, any paid tier lets you map it to your deployment. Everyone else gets a permanent Cherri-hosted link that works on its own — paste it straight into the Pi Developer Portal, no domain required.",
-  },
-  {
-    q: 'What if I exceed my storage?',
-    a: 'New deployments pause until you upgrade or free up space. Your existing deployments stay live on IPFS.',
-  },
-  {
-    q: 'Can I upload entire project folders?',
-    a: 'Yes. The deploy panel accepts full folder drag-and-drop or a ZIP archive. The directory structure is preserved on IPFS.',
-  },
-];
-
-type PricingState = 'loading' | 'ready' | 'unavailable';
+const TIERS = PLAN_TIERS;
+const FAQ = PRICING_FAQ;
 
 export default function Pricing() {
   const { user, isAuthenticated, refreshUser, signOut } = useAuth();
@@ -189,33 +56,17 @@ export default function Pricing() {
     quoteId: string;
     amount: number;
     env: PiEnv;
+    isEstimate: boolean;
+    estimateNote?: string;
   } | null>(null);
 
-  // Live Pi peg — fetched non-blocking from the PUBLIC pricing endpoint. The
-  // dollar anchors render instantly from local config; the Pi headline fills in
-  // when this resolves, and falls back to a short "updating" label (never an
-  // infinite spinner) if the live rate is briefly unavailable.
-  const [livePi, setLivePi] = useState<Record<string, number> | null>(null);
-  const [pricingState, setPricingState] = useState<PricingState>('loading');
-
-  useEffect(() => {
-    let active = true;
-    billingApi
-      .pricing()
-      .then((res) => {
-        if (!active) return;
-        const map: Record<string, number> = {};
-        for (const p of res.data.plans) map[p.key] = p.quotedPiAmount;
-        setLivePi(map);
-        setPricingState('ready');
-      })
-      .catch(() => {
-        if (active) setPricingState('unavailable');
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const {
+    livePi,
+    state: pricingState,
+    isEstimate,
+    source,
+    reload: reloadPricing,
+  } = usePublicPricing();
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -245,10 +96,14 @@ export default function Pricing() {
     // price can't be obtained we bail cleanly with a retry hint, never a hang.
     let quoteId: string;
     let quotedPi: number;
+    let quoteIsEstimate = isEstimate;
+    let quoteSource = source;
     try {
       const res = await billingApi.quote(catalogKey, env);
       quoteId = res.data.quote.id;
       quotedPi = Number(res.data.quote.quotedPiAmount); // Prisma Decimal → string
+      quoteIsEstimate = Boolean(res.data.quote.isEstimate) || isEstimate;
+      quoteSource = res.data.quote.source || source;
       if (!Number.isFinite(quotedPi) || quotedPi <= 0) {
         throw new Error('Invalid quote amount');
       }
@@ -260,7 +115,19 @@ export default function Pricing() {
 
     const multiplier = months === 12 ? ANNUAL_MULTIPLIER : 1;
     const amount = Math.round(quotedPi * multiplier * 1e7) / 1e7;
-    setCheckout({ tierKey, catalogKey, tierLabel, months, quoteId, amount, env });
+    setCheckout({
+      tierKey,
+      catalogKey,
+      tierLabel,
+      months,
+      quoteId,
+      amount,
+      env,
+      isEstimate: quoteIsEstimate,
+      estimateNote: quoteIsEstimate
+        ? `${estimateRateLabel(quoteSource)} — live Pi feed is not connected. Confirm the Pi amount before you send.`
+        : undefined,
+    });
     setPayingTier(null);
   };
 
@@ -392,9 +259,35 @@ export default function Pricing() {
           Prices are pegged to a US-dollar value and paid in Pi at the live rate — as Pi
           rises, the same plan costs fewer&nbsp;π.
         </p>
+        {pricingState === 'ready' && isEstimate && (
+          <p className="text-center text-xs text-ink-mut max-w-sm mx-auto leading-relaxed">
+            {estimateRateLabel(source)} — live Pi feed is not connected.
+          </p>
+        )}
       </div>
 
+      {pricingState === 'loading' && (
+        <div className="space-y-3">
+          <Skeleton className="h-40 w-full" />
+          <Skeleton className="h-40 w-full" />
+        </div>
+      )}
+
+      {pricingState === 'error' && (
+        <ErrorState
+          title="Could not load plan prices"
+          message="The pricing feed did not respond. Dollar anchors are unchanged."
+          onRetry={reloadPricing}
+        />
+      )}
+
       {/* Tier cards — single column, four tiers */}
+      {pricingState === 'ready' && TIERS.length === 0 && (
+        <div className="rounded-2xl border border-hairline bg-surface-900 px-4 py-6 text-center">
+          <p className="text-ink font-semibold">No plans to show</p>
+          <p className="mt-2 text-sm text-ink-mut">Refresh to load the current catalog.</p>
+        </div>
+      )}
       <div className="space-y-5 mt-4 animate-fade-in" style={{ animationDelay: '100ms' }}>
         {TIERS.map((tier) => {
           const isCurrentTier = currentTier === tier.key;
@@ -408,6 +301,7 @@ export default function Pricing() {
               billingPeriod={billingPeriod}
               livePi={livePi}
               pricingState={pricingState}
+              isEstimate={isEstimate}
               isCurrentTier={isCurrentTier}
               isPaidAndActive={isPaidAndActive}
               isAuthenticated={isAuthenticated}
@@ -483,6 +377,7 @@ export default function Pricing() {
             planPi: checkout.amount,
             feePi: 0,
             totalPi: checkout.amount,
+            estimateNote: checkout.estimateNote,
           }}
           busy={payingTier !== null}
           onCancel={() => setCheckout(null)}
@@ -523,7 +418,8 @@ interface TierCardContentProps {
   tier: TierDef;
   billingPeriod: 'monthly' | 'annual';
   livePi: Record<string, number> | null;
-  pricingState: PricingState;
+  pricingState: 'loading' | 'ready' | 'error';
+  isEstimate: boolean;
   isCurrentTier: boolean;
   isPaidAndActive: boolean;
   isAuthenticated: boolean;
@@ -537,6 +433,7 @@ function TierCardContent({
   billingPeriod,
   livePi,
   pricingState,
+  isEstimate,
   isCurrentTier,
   isPaidAndActive,
   isAuthenticated,
@@ -583,13 +480,14 @@ function TierCardContent({
             </div>
           ) : (
             <span className="text-2xl font-semibold text-ink-mut font-display">
-              {pricingState === 'loading' ? '≈ updating…' : '≈ Pi price updating'}
+              ${usdForPeriod.toLocaleString()}{periodSuffix}
             </span>
           )}
 
           {isPaid && (
             <p className="text-ink-mut text-xs mt-1">
               pegged to ${usdForPeriod.toLocaleString()} · paid in Pi
+              {isEstimate && piReady ? ' · estimated' : ''}
             </p>
           )}
           {isPaid && isAnnual && piReady && (

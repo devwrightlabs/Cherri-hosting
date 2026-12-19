@@ -3,8 +3,6 @@ export const PREMIUM_PRICE_PI = 10;
 
 /** Builder (Tier 1) — 26 Pi / month */
 export const TIER1_PRICE_PI = 26;
-/** Pro (Tier 2) — 44 Pi / month */
-export const TIER2_PRICE_PI = 44;
 /** Business (Tier 3) — 143 Pi / month */
 export const TIER3_PRICE_PI = 143;
 /** Legacy Enterprise (Tier 4) — 125 Pi / month (not sold on the pricing page) */

@@ -346,6 +346,8 @@ export interface PublicPricing {
   piUsd: number;
   source: string;
   observedAt: string;
+  /** True when the Pi amounts are a cached/preview/fallback estimate. */
+  isEstimate?: boolean;
   plans: PublicPlanPricing[];
 }
 
@@ -361,13 +363,14 @@ export interface BillingQuote {
   piUsdRate: string;
   quotedPiAmount: string;
   source: string;
+  isEstimate?: boolean;
   env: PiEnv;
   expiresAt: string;
 }
 
 export const billingApi = {
-  // PUBLIC live display pricing. Short timeout so the page falls back fast to a
-  // non-blocking "Pi price updating" rather than ever hanging on a spinner.
+  // PUBLIC display pricing. Short timeout so a hung feed cannot stall the page.
+  // The server returns HTTP 200 with a flagged estimate when the live rate is down.
   pricing: () => apiClient.get<PublicPricing>('/billing/pricing', { timeout: 8000 }),
   // Authed: mint a fresh priced quote for one plan, fetched at tap time.
   quote: (plan: string, env: PiEnv) =>
