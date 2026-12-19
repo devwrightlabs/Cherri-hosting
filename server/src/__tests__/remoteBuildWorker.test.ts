@@ -226,11 +226,16 @@ test.describe('isolated build worker', { concurrency: false }, () => {
       DATABASE_URL: marker,
       PINATA_JWT: 'pinata-secret',
       PI_API_KEY_MAINNET: 'pi-secret',
+      CLOUDFLARE_API_TOKEN: 'cf-secret',
+      R2_SECRET_ACCESS_KEY: 'r2-secret',
       BUILD_WORKER_SECRET: SECRET,
       PATH: '/usr/bin',
       RAILWAY_PROJECT_ID: 'not-a-cherri-secret',
     });
-    assert.deepEqual(found, ['DATABASE_URL', 'PI_API_KEY_MAINNET', 'PINATA_JWT'].sort());
+    assert.deepEqual(
+      found,
+      ['CLOUDFLARE_API_TOKEN', 'DATABASE_URL', 'PI_API_KEY_MAINNET', 'PINATA_JWT', 'R2_SECRET_ACCESS_KEY'].sort(),
+    );
 
     assert.throws(
       () => assertWorkerBootSafe({ DATABASE_URL: marker, BUILD_WORKER_SECRET: SECRET }, 1000),

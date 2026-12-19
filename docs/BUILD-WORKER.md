@@ -33,7 +33,8 @@ as "not configured".
 
 Do **not** set any of these on the worker: `DATABASE_URL`, `DIRECT_URL`,
 `JWT_SECRET`, `PI_API_KEY` (including `_MAINNET` / `_TESTNET`), `PINATA_*`,
-`SUPABASE_*`, `RAILWAY_API_TOKEN`, snapshot/S3 keys, `AWS_SECRET_ACCESS_KEY`,
+`SUPABASE_*`, `RAILWAY_API_TOKEN`, `CLOUDFLARE_API_TOKEN`, `R2_ACCESS_KEY_ID`,
+`R2_SECRET_ACCESS_KEY`, snapshot/S3 keys, `AWS_SECRET_ACCESS_KEY`,
 `GITHUB_TOKEN`, `NPM_TOKEN`. Boot fails and names the variables without
 printing their values.
 
