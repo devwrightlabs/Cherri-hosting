@@ -1,0 +1,33 @@
+:root {
+  --bg: #0A0A0F;
+  --surface: #1A1A24;
+  --surface-2: #22222E;
+  --line: #2a2f3a;
+  --ink: #FFFFFF;
+  --muted: #A0A0B0;
+  --cherry: #E23B4A;
+  --gold: #F0C040;
+  --live: #10B981;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font-family: Inter, system-ui, sans-serif; }
+body { color: var(--ink); }
+button, input, textarea, select { font: inherit; }
+button { min-height: 44px; min-width: 44px; cursor: pointer; }
+.app { max-width: 720px; margin: 0 auto; padding: 20px 16px 48px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.brand { font-weight: 700; letter-spacing: -0.03em; }
+.muted { color: var(--muted); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+.grid { display: grid; gap: 12px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.btn { border: 0; border-radius: 12px; padding: 0 16px; background: linear-gradient(135deg, #E23B4A, #F0C040); color: #0A0A0F; font-weight: 700; }
+.btn.secondary { background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); }
+.btn.ghost { background: transparent; color: var(--gold); border: 1px solid rgba(240,192,64,.35); }
+.pill { display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; border-radius: 999px; background: rgba(240,192,64,.12); color: var(--gold); font-size: 12px; font-weight: 600; }
+.price { color: var(--gold); font-weight: 700; }
+input, textarea, select { width: 100%; min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); padding: 10px 12px; }
+.banner { margin-bottom: 16px; padding: 12px 14px; border-radius: 12px; background: rgba(226,59,74,.12); color: #ffb4bb; font-size: 14px; }
+.ok { color: var(--live); }
+h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.04em; }
+h2 { margin: 0 0 12px; font-size: 18px; }
