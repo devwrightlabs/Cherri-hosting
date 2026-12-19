@@ -8,6 +8,7 @@ import Button from '../components/ui/Button';
 import Skeleton from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
 import DeploymentCard from '../components/dashboard/DeploymentCard';
+import SecurityIsolationPanel from '../components/project/SecurityIsolationPanel';
 import { useToast } from '../components/ui/Toast';
 import { projectsApi, deploymentsApi, statusApi } from '../lib/api';
 import { Project, Deployment } from '../types';
@@ -302,6 +303,8 @@ export default function ProjectDetail() {
           </div>
         )}
       </div>
+
+      <SecurityIsolationPanel projectId={project.id} />
 
       {/* Data & Portability */}
       <div>

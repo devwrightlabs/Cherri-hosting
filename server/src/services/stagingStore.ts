@@ -52,6 +52,17 @@ export function createStage(
   return stage;
 }
 
+/** Newest non-expired stage for a project owned by this user, if any. */
+export function findLatestStageForProject(projectId: string, userId: string): Stage | null {
+  let latest: Stage | null = null;
+  for (const stage of stages.values()) {
+    if (stage.projectId !== projectId || stage.userId !== userId) continue;
+    if (stage.expiresAt <= Date.now() && !stage.pinning) continue;
+    if (!latest || stage.createdAt > latest.createdAt) latest = stage;
+  }
+  return latest;
+}
+
 export function getStage(id: string): Stage | null {
   const s = stages.get(id);
   if (!s) return null;

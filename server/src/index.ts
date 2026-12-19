@@ -9,6 +9,7 @@ import { requestIdMiddleware } from './middleware/requestId';
 import { centralErrorHandler } from './middleware/errorHandler';
 import { authRouter } from './routes/auth';
 import { projectsRouter } from './routes/projects';
+import { projectIsolationRouter } from './routes/projectIsolation';
 import { deploymentsRouter } from './routes/deployments';
 import { previewRouter } from './routes/preview';
 // deployRouter removed — legacy POST /api/deploy superseded by staged pipeline
@@ -162,6 +163,12 @@ if (!allowedOrigins.includes('http://localhost:5000')) {
 if (!allowedOrigins.includes('http://localhost:5173')) {
   allowedOrigins.push('http://localhost:5173');
 }
+if (!allowedOrigins.includes('http://127.0.0.1:5000')) {
+  allowedOrigins.push('http://127.0.0.1:5000');
+}
+if (!allowedOrigins.includes('http://127.0.0.1:5173')) {
+  allowedOrigins.push('http://127.0.0.1:5173');
+}
 
 app.use(
   cors({
@@ -257,6 +264,7 @@ app.get('/api/status', (_req, res) => {
 
 // Routes
 app.use('/api/auth', authRouter);
+app.use('/api/projects', projectIsolationRouter);
 app.use('/api/projects', projectsRouter);
 app.use('/api/deployments', deploymentsRouter);
 // Legacy POST /api/deploy route removed — superseded by the staged

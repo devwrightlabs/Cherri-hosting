@@ -15,6 +15,8 @@ import {
 } from '../services/exportService';
 import { deleteProjectFully, DeletionError } from '../services/deletionService';
 import { withLiveUrl } from '../utils/gateway';
+import { allocateTenantIsolation } from '../services/isolation/tenantIsolation';
+import { projectQuotaMiddleware } from '../middleware/projectQuota';
 
 export const projectsRouter = Router();
 projectsRouter.use(piAuthMiddleware);
@@ -75,7 +77,16 @@ projectsRouter.post('/', async (req: AuthenticatedRequest, res: Response): Promi
     const project = await prisma.project.create({
       data: { ...parsed.data, userId: req.user!.id },
     });
-    res.status(201).json({ project });
+    const keys = allocateTenantIsolation(project.id);
+    const isolated = await prisma.project.update({
+      where: { id: project.id },
+      data: {
+        d1Namespace: keys.d1Namespace,
+        r2Prefix: keys.r2Prefix,
+        workerIsolationKey: keys.workerIsolationKey,
+      },
+    });
+    res.status(201).json({ project: isolated });
   } catch (err) {
     logger.error('Failed to create project', { error: err });
     res.status(500).json({ error: 'Failed to create project' });
@@ -85,7 +96,7 @@ projectsRouter.post('/', async (req: AuthenticatedRequest, res: Response): Promi
 /**
  * GET /api/projects/:id — get a single project with all deployments.
  */
-projectsRouter.get('/:id', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+projectsRouter.get('/:id', projectQuotaMiddleware, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const project = await prisma.project.findFirst({
       where: { id: getRouteParam(req.params.id), userId: req.user!.id },
@@ -134,7 +145,7 @@ projectsRouter.get('/:id', async (req: AuthenticatedRequest, res: Response): Pro
  * When `customDomain` is being set (non-empty), enforces the per-tier domain
  * mapping limit before persisting.
  */
-projectsRouter.patch('/:id', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+projectsRouter.patch('/:id', projectQuotaMiddleware, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const parsed = createProjectSchema.partial().safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid request body', details: parsed.error.flatten() });
