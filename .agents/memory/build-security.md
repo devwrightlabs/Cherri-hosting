@@ -36,14 +36,30 @@ that the root hasn't redirected it. pnpm/yarn rebuilds are **disabled** (their
 lockfiles aren't verified yet) — skip + log honestly, never guess. Any future
 change to the rebuild path MUST keep lockfile-based proof or it reopens a hole.
 
-## Residual risk (cannot be removed on this host)
-The user's own `build` script still runs arbitrary code under the same
-hardened-but-not-containerized envelope (sanitized throwaway env+HOME, 0700 temp
-dirs, wall-clock timeout with process-group SIGKILL, best-effort ulimit -t/-f,
-output caps, single-build queue). RSS/CPU are NOT hard-capped (no cgroups). True
-isolation belongs in the **gated ephemeral remote build container** seam
-(`describeRemoteBuilder()`), which stays blocked behind paid Railway provisioning
-+ a build-container template. Do not expand the allowlist casually.
+## Where the build runs
+`describeRemoteBuilder()` is available only when `BUILD_WORKER_URL` is an
+http(s) origin with no userinfo and `BUILD_WORKER_SECRET` is 64 hex characters
+(`openssl rand -hex 32`) on the API. The API then HMAC-signs a zip of the
+source and polls the worker (`server/src/buildWorker.ts`). Production
+(`NODE_ENV=production`) **refuses** the in-process runner unless
+`ALLOW_INPROCESS_BUILDS=true` (local break-glass — never on a public host).
+A remote failure does not fall back to the API process.
+
+The worker process must not have API secrets. `assertWorkerBootSafe` exits if
+`DATABASE_URL`, `PI_API_KEY*`, `PINATA_*`, `JWT_SECRET`, `ENV_ENCRYPTION_KEY`, `PI_PROXY_ENCRYPTION_KEY`, `CLOUDFLARE_API_TOKEN`, `R2_*` keys, and the other names in
+`buildWorkerConfig.ts` are set. It prints the names, never the values. Build
+steps drop to `BUILD_WORKER_RUN_UID` when the worker is root so they cannot
+read `/proc/<worker>/environ`. `buildEnv()` is still a whitelist and does not
+receive `BUILD_WORKER_SECRET`.
+
+`getBuildIsolation()` reports `remote-worker` / `containerized: true` only when
+`CHERRI_BUILD_WORKER=1` (the worker process). The API process still reports
+`local-hardened` / `containerized: false`. The worker is one shared service,
+not a fresh container per build, and registry egress is not filtered yet.
+Do not expand the allowlist casually.
+
+Deploy: `docs/BUILD-WORKER.md`, `server/Dockerfile.build-worker`, and the
+`Cherri-build-worker` service in `.railway/railway.ts` (private network only).
 
 ## Per-app DB credential isolation
 `assertPerAppDbIsolation()` (provisioningService) enforces that a user backend's
