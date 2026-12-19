@@ -7,8 +7,10 @@ import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import Skeleton from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
+import ErrorState from '../components/ui/ErrorState';
 import DeploymentCard from '../components/dashboard/DeploymentCard';
 import PiPortalSetupPanel from '../components/project/PiPortalSetupPanel';
+import { Cloud, Database } from 'lucide-react';
 import { useToast } from '../components/ui/Toast';
 import { projectsApi, deploymentsApi, statusApi } from '../lib/api';
 import { Project, Deployment } from '../types';
@@ -173,26 +175,28 @@ export default function ProjectDetail() {
   if (error || !project) {
     return (
       <AppShell>
-        <EmptyState
-          icon={
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 8v4M12 16h.01" />
-            </svg>
-          }
-          title="Project not found"
-          description={error || 'This project may have been removed.'}
-          action={
-            <Link to="/projects">
-              <Button variant="secondary">Back to projects</Button>
-            </Link>
-          }
+        <ErrorState
+          title="Could not load this project"
+          message={error || 'This project may have been removed.'}
+          onRetry={() => window.location.reload()}
         />
       </AppShell>
     );
   }
 
-  const activeDeployment = deployments.find((d) => d.status === 'ACTIVE');
+  const activeDeployment =
+    deployments.find((d) => d.isCurrent && d.status === 'ACTIVE') ??
+    deployments.find((d) => d.status === 'ACTIVE');
+
+  const reloadDeployments = () => {
+    if (!id) return;
+    deploymentsApi
+      .listByProject(id)
+      .then((deplRes) => {
+        setDeployments((deplRes.data as { deployments: Deployment[] }).deployments);
+      })
+      .catch(() => undefined);
+  };
 
   return (
     <AppShell>
@@ -215,7 +219,7 @@ export default function ProjectDetail() {
             )}
           </div>
           <Link to={`/deploy?projectId=${project.id}`} className="shrink-0">
-            <Button size="sm">New deploy</Button>
+            <Button size="sm">Deploy to Cloudflare</Button>
           </Link>
         </div>
       </div>
@@ -225,46 +229,66 @@ export default function ProjectDetail() {
         <Card className="border-gold/30 shadow-gold-sm animate-fade-in">
           <div className="flex items-center gap-2.5 mb-4">
             <span className="w-2 h-2 rounded-full bg-live animate-pulse-slow shadow-[0_0_8px_rgba(16,185,129,0.6)]" />
-            <span className="text-sm font-semibold text-ink">Live Deployment</span>
+            <span className="text-sm font-semibold text-ink">
+              Live · v{activeDeployment.versionNumber ?? 1}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2 mb-3">
+            <span className="inline-flex items-center gap-1 rounded-full border border-cherry-500/30 bg-cherry-500/10 px-2 py-0.5 text-[11px] text-cherry-200">
+              <Cloud size={12} aria-hidden="true" />
+              Cloudflare Edge
+            </span>
+            {(activeDeployment.ipfsPinned || activeDeployment.hostingTarget === 'CLOUDFLARE_IPFS') && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-gold/30 bg-gold/10 px-2 py-0.5 text-[11px] text-gold">
+                <Database size={12} aria-hidden="true" />
+                IPFS
+              </span>
+            )}
           </div>
           {backendOutage && (
             <div
               role="status"
               className="mb-3 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300"
             >
-              Site live on IPFS · backend features temporarily unavailable. Your
-              published site keeps serving from IPFS even while backend and
-              database features are down.
+              Site stays live on Cloudflare Edge while backend features are unavailable.
             </div>
           )}
           <div className="space-y-2 text-xs">
             <div className="flex items-start gap-2">
-              <span className="text-ink-mut shrink-0 w-28">Permanent address</span>
-              <span className="font-mono text-ink break-all">{activeDeployment.cid}</span>
-            </div>
-            <div className="flex items-start gap-2">
-              <span className="text-ink-mut shrink-0 w-28">Link</span>
+              <span className="text-ink-mut shrink-0 w-28">Preview</span>
               <a
-                href={activeDeployment.gateway}
+                href={activeDeployment.previewUrl || activeDeployment.gateway}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="font-mono text-ink underline break-all"
               >
-                {activeDeployment.gateway}
+                {activeDeployment.previewUrl || activeDeployment.gateway}
               </a>
             </div>
+            {activeDeployment.cid && (
+              <div className="flex items-start gap-2">
+                <span className="text-ink-mut shrink-0 w-28">IPFS CID</span>
+                <span className="font-mono text-ink break-all">{activeDeployment.cid}</span>
+              </div>
+            )}
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
-            <a href={activeDeployment.gateway} target="_blank" rel="noopener noreferrer">
+            <a
+              href={activeDeployment.previewUrl || activeDeployment.gateway}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               <Button size="sm" variant="secondary">
-                Open site ↗
+                Open live preview
               </Button>
             </a>
             <Button
               size="sm"
               variant="ghost"
               onClick={() => {
-                void navigator.clipboard.writeText(activeDeployment.gateway);
+                void navigator.clipboard.writeText(
+                  activeDeployment.previewUrl || activeDeployment.gateway,
+                );
                 success('URL copied');
               }}
             >
@@ -293,14 +317,18 @@ export default function ProjectDetail() {
             description="Drop your build files to publish the first version of this project."
             action={
               <Link to={`/deploy?projectId=${project.id}`}>
-                <Button>Deploy now</Button>
+                <Button>Deploy to Cloudflare</Button>
               </Link>
             }
           />
         ) : (
           <div className="space-y-3">
             {deployments.map((d) => (
-              <DeploymentCard key={d.id} deployment={d} />
+              <DeploymentCard
+                key={d.id}
+                deployment={d}
+                onRolledBack={() => reloadDeployments()}
+              />
             ))}
           </div>
         )}
@@ -313,9 +341,10 @@ export default function ProjectDetail() {
         </h2>
         <Card>
           <p className="text-xs text-ink-mut leading-relaxed mb-4">
-            Your data is always yours. Your site lives on IPFS, so it is never locked
-            in — anyone can fetch it by its content address. You can export a full copy
-            of your site and your database any time.
+            Your data is always yours. Each deploy is stored as a Cloudflare Edge
+            version you can preview or roll back. Enable the IPFS add-on if you also
+            want a content-addressed copy. You can export a full copy of your site
+            and your database any time.
           </p>
 
           {/* Last backup status */}
@@ -368,9 +397,9 @@ export default function ProjectDetail() {
         <Card className="border-cherry-500/30">
           <p className="text-sm font-medium text-ink mb-1">Delete this app</p>
           <p className="text-xs text-ink-mut leading-relaxed mb-4">
-            This removes your site from IPFS and tears down any backend and database
-            for this app. This cannot be undone. Export your site and database first if
-            you want to keep a copy.
+            This removes hosted versions, optional IPFS pins, and any backend and
+            database for this app. This cannot be undone. Export your site and
+            database first if you want to keep a copy.
           </p>
 
           {!confirmDelete ? (

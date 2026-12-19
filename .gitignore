@@ -47,6 +47,10 @@ prisma/migrations/dev.db
 # Test coverage
 coverage/
 
+# Local Cloudflare preview adapter bundles
+.hosted-sites/
+server/.hosted-sites/
+
 # Docker
 docker-compose.override.yml
 *.bak

@@ -45,9 +45,9 @@ export const HOSTING_TIERS: Record<HostingTierId, HostingTierDefinition> = {
         detail: 'Publish HTML, CSS, and JS. Optional Pinata IPFS pin for a permanent CID.',
       },
       {
-        id: 'cloudflare_pages',
-        label: 'Cloudflare Pages delivery',
-        detail: 'Fast static hosting path for frontend builds. Cherri-hosted URLs work today without a Pages account.',
+        id: 'cloudflare_edge',
+        label: 'Cloudflare Edge delivery',
+        detail: 'Default static hosting on R2 prefixes and the edge router. Local /hosted URLs work without Cloudflare keys.',
       },
       {
         id: 'ipfs_addon',

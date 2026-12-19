@@ -7,7 +7,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "npx --yes tsx --test src/lib/piPortal.test.ts"
+    "test": "../server/node_modules/.bin/tsx --test src/__tests__/*.test.ts"
   },
   "dependencies": {
     "axios": "^1.7.9",

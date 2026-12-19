@@ -15,16 +15,35 @@ export function isPiConfigured(): boolean {
 }
 
 /**
- * True when Pinata/IPFS credentials are configured (required for deploys).
- * PINATA_JWT is the primary credential; the api-key/secret pair is a fallback.
- * Values are trimmed so a whitespace-only secret doesn't falsely report as
- * configured (which must stay in lockstep with buildAuthHeaders in ipfs.ts).
+ * True when Pinata/IPFS credentials are configured. Pinata is an OPTIONAL
+ * add-on — Cloudflare Edge is the default hosting engine, so deploys succeed
+ * even when this returns false. PINATA_JWT is the primary credential; the
+ * api-key/secret pair is a fallback. Values are trimmed so a whitespace-only
+ * secret doesn't falsely report as configured (which must stay in lockstep
+ * with buildAuthHeaders in ipfs.ts).
  */
 export function isPinataConfigured(): boolean {
   const jwt = process.env.PINATA_JWT?.trim();
   const apiKey = process.env.PINATA_API_KEY?.trim();
   const apiSecret = process.env.PINATA_API_SECRET?.trim();
   return Boolean(jwt || (apiKey && apiSecret));
+}
+
+/**
+ * True when live Cloudflare R2 hosting credentials are configured. When false,
+ * CloudflareHostingProvider still deploys using the local R2 adapter so
+ * core boot, health checks, and deploys succeed with zero Pinata spend.
+ * A shared Pages project is no longer required (and is no longer the deploy target).
+ */
+export function isCloudflareConfigured(): boolean {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  const bucket = process.env.R2_BUCKET?.trim();
+  if (!accountId || !bucket) return false;
+  const r2Keys = Boolean(
+    (process.env.R2_ACCESS_KEY_ID?.trim() || process.env.AWS_ACCESS_KEY_ID?.trim()) &&
+      (process.env.R2_SECRET_ACCESS_KEY?.trim() || process.env.AWS_SECRET_ACCESS_KEY?.trim()),
+  );
+  return r2Keys || Boolean(process.env.CLOUDFLARE_API_TOKEN?.trim());
 }
 
 /** True when a database connection string is configured. */
@@ -110,6 +129,8 @@ export function integrationStatus() {
   return {
     pi: isPiConfigured(),
     pinata: isPinataConfigured(),
+    cloudflare: isCloudflareConfigured(),
+    defaultHostingEngine: 'cloudflare' as const,
     // Dedicated IPFS gateway (serves HTML; the public gateway blocks it).
     // When false, live links fall back to the public gateway and the client
     // must warn that sites won't render there.

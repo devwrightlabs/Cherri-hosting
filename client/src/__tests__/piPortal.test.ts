@@ -4,7 +4,7 @@ import {
   hostedSiteUrl,
   hostedValidationKeyUrl,
   isPlausibleValidationKey,
-} from './piPortal';
+} from '../lib/piPortal';
 
 test('hosted URLs point at /hosted/:id/validation-key.txt', () => {
   assert.equal(

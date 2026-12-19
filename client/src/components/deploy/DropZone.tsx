@@ -366,7 +366,7 @@ export default function DropZone({ onFilesAccepted }: DropZoneProps) {
                   {isDragging ? 'Drop to deploy' : 'Drag your project here'}
                 </p>
                 <p className="text-ink-mut text-xs mt-1.5">
-                  Folder or ZIP · we build &amp; host it on IPFS · node_modules ignored
+                  Folder or ZIP · we build and host it on Cloudflare Edge · node_modules ignored
                 </p>
               </div>
               <div className="flex flex-row gap-2 pt-1 w-full max-w-[260px]">
