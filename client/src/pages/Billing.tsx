@@ -7,6 +7,7 @@ import Button from '../components/ui/Button';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import Skeleton from '../components/ui/Skeleton';
+import ErrorState from '../components/ui/ErrorState';
 import { useToast } from '../components/ui/Toast';
 import { invoicesApi, extractApiError, Invoice } from '../lib/api';
 import PlanBillingActions from '../components/billing/PlanBillingActions';
@@ -112,16 +113,25 @@ export default function Billing() {
   const { error: toastError } = useToast();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [selected, setSelected] = useState<Invoice | null>(null);
 
-  useEffect(() => {
+  const loadInvoices = () => {
+    setIsLoading(true);
+    setLoadError('');
     invoicesApi
       .list()
       .then((res) => setInvoices(res.data.invoices))
       .catch((err) => {
-        toastError(extractApiError(err, 'Could not load billing history. Please refresh.'));
+        const msg = extractApiError(err, 'Could not load billing history.');
+        setLoadError(msg);
+        toastError(msg);
       })
       .finally(() => setIsLoading(false));
+  };
+
+  useEffect(() => {
+    loadInvoices();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -148,6 +158,12 @@ export default function Billing() {
             </Card>
           ))}
         </div>
+      ) : loadError ? (
+        <ErrorState
+          title="Could not load billing"
+          message={loadError}
+          onRetry={loadInvoices}
+        />
       ) : invoices.length === 0 ? (
         <EmptyState
           icon={

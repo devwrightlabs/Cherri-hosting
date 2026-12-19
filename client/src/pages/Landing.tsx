@@ -18,8 +18,8 @@ const valueRows = [
         <path d="M7 11V7a5 5 0 0 1 10 0v4" />
       </svg>
     ),
-    title: 'Permanent storage',
-    description: 'Every deploy is content-addressed on IPFS — it lives on the decentralised web.',
+    title: 'Cloudflare Edge',
+    description: 'Every deploy publishes to Cloudflare Edge with an instant preview and rollback.',
   },
   {
     icon: (
@@ -38,17 +38,17 @@ const valueRows = [
       </svg>
     ),
     title: 'One-tap deploy',
-    description: 'Drop a folder or ZIP. We upload, pin and give you a live URL in seconds.',
+    description: 'Drop a folder or ZIP. Cherri uploads it and gives you a live preview URL.',
   },
 ];
 
 const features = [
-  { title: '1-tap deploy', description: 'Drag a folder or ZIP. We handle the IPFS upload, pinning and gateway URL.' },
-  { title: 'IPFS-native', description: 'Every deployment is content-addressed and permanent on the decentralised web.' },
+  { title: 'Deploy to Cloudflare', description: 'Drag a folder or ZIP. Cherri publishes it to Cloudflare Edge.' },
+  { title: 'Instant previews', description: 'Every successful deploy gets a live preview URL and version history.' },
   { title: 'Pi payments', description: 'Pay with Pi cryptocurrency — no credit cards, no KYC.' },
   { title: 'Pi auth', description: 'Sign in with your Pi Network identity, one account across the ecosystem.' },
   { title: 'Live dashboard', description: 'Track deployments, storage and plan from a mobile-native dashboard.' },
-  { title: 'Instant previews', description: 'Every deployment gets a shareable IPFS gateway URL immediately.' },
+  { title: 'Optional IPFS pin', description: 'Turn on the IPFS add-on only if you also want a content-addressed copy.' },
 ];
 
 const tiers = PUBLIC_PLAN_ORDER.map((key) => {
@@ -69,7 +69,7 @@ export default function Landing() {
     <div className="min-h-[100dvh] bg-dark-gradient overflow-x-hidden">
       {/* Nav */}
       <header className="safe-top sticky top-0 z-50 bg-surface-950/85 backdrop-blur-md border-b border-hairline">
-        <div className="h-14 px-4 flex items-center justify-between max-w-screen-sm mx-auto">
+        <div className="mx-auto flex h-14 w-full max-w-screen-sm items-center justify-between px-4 sm:px-6">
           <Link to="/" className="flex items-center gap-2">
             <LogoMark size={26} />
             <span className="font-display font-bold text-ink text-[15px] tracking-tight">
@@ -89,29 +89,28 @@ export default function Landing() {
         </div>
       </header>
 
-      <main className="max-w-screen-sm mx-auto px-4">
+      <main className="mx-auto w-full max-w-screen-sm px-4 sm:px-6">
         {/* Hero */}
         <section className="pt-12 pb-10 text-center animate-fade-in">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gold/10 border border-gold/20 text-gold text-xs mb-6">
             <span className="w-1.5 h-1.5 rounded-full bg-live animate-pulse-slow" />
-            Decentralised hosting on IPFS
+            Cloudflare Edge hosting for Pi apps
           </div>
 
           <h1 className="text-4xl sm:text-5xl font-bold text-ink font-display leading-tight tracking-tight">
-            Deploy to the{' '}
-            <span className="gold-text">permanent web</span>
+            Deploy to{' '}
+            <span className="gold-text">Cloudflare Edge</span>
           </h1>
 
           <p className="text-ink-mut text-base mt-5 max-w-md mx-auto leading-relaxed">
-            Upload your static site and get an IPFS URL in seconds. Pay with Pi. No
-            servers, no lock-in.
+            Upload your static site and get a live preview in seconds. Pay with Pi.
           </p>
 
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center">
             {isAuthenticated ? (
               <Link to="/deploy">
                 <Button size="lg" className="w-full justify-center">
-                  Deploy now
+                  Deploy to Cloudflare
                 </Button>
               </Link>
             ) : (
@@ -124,17 +123,15 @@ export default function Landing() {
                 Sign in with Pi
               </Button>
             )}
-            <Link to="/pricing">
-              <Button size="lg" variant="secondary" className="w-full justify-center">
-                View pricing
-              </Button>
+            <Link to="/pricing" className="inline-flex min-h-[44px] items-center justify-center text-sm text-ink-mut underline">
+              View pricing
             </Link>
           </div>
 
           {error && <p className="mt-4 text-red-400 text-sm">{error}</p>}
 
           <p className="mt-6 text-ink-mut text-xs">
-            Built for Pi Browser · IPFS · Pi Network
+            Built for Pi Browser · Cloudflare Edge · Pi Network
           </p>
         </section>
 

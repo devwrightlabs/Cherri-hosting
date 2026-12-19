@@ -9,6 +9,7 @@ import Button from '../components/ui/Button';
 import PageHeader from '../components/ui/PageHeader';
 import Skeleton from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
+import ErrorState from '../components/ui/ErrorState';
 import { useToast } from '../components/ui/Toast';
 import { supportApi, extractApiError, type SupportTicket } from '../lib/api';
 
@@ -46,16 +47,22 @@ export function SupportList() {
   const { error: toastError, success } = useToast();
   const navigate = useNavigate();
   const [tickets, setTickets] = useState<SupportTicket[] | null>(null);
+  const [loadError, setLoadError] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const load = () => {
+    setLoadError('');
     supportApi
       .list()
       .then((res) => setTickets(res.data.tickets))
-      .catch((err) => toastError(extractApiError(err, 'Could not load support tickets.')));
+      .catch((err) => {
+        const msg = extractApiError(err, 'Could not load support tickets.');
+        setLoadError(msg);
+        toastError(msg);
+      });
   };
 
   useEffect(() => {
@@ -88,9 +95,9 @@ export function SupportList() {
         className="animate-fade-in"
       />
 
-      {!showForm && (
+      {!showForm && tickets && tickets.length > 0 && (
         <Button onClick={() => setShowForm(true)} className="w-full justify-center">
-          New ticket
+          Open a ticket
         </Button>
       )}
 
@@ -115,7 +122,7 @@ export function SupportList() {
               disabled={!subject.trim() || !body.trim()}
               onClick={() => void handleCreate()}
             >
-              Submit
+              Send ticket
             </Button>
             <Button variant="ghost" onClick={() => setShowForm(false)}>
               Cancel
@@ -124,7 +131,9 @@ export function SupportList() {
         </Card>
       )}
 
-      {tickets === null ? (
+      {loadError ? (
+        <ErrorState title="Could not load support" message={loadError} onRetry={load} />
+      ) : tickets === null ? (
         <div className="space-y-3">
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-16 w-full" />
@@ -132,7 +141,12 @@ export function SupportList() {
       ) : tickets.length === 0 ? (
         <EmptyState
           title="No tickets yet"
-          description="Open a ticket if you run into a problem \u2014 we read and reply here in the app."
+          description="Open a ticket if you run into a problem. We read and reply here in the app."
+          action={
+            <Button onClick={() => setShowForm(true)} className="w-full justify-center">
+              Open a ticket
+            </Button>
+          }
         />
       ) : (
         <div className="space-y-3">
@@ -257,7 +271,7 @@ export function SupportDetail() {
           />
           <div className="flex gap-2">
             <Button isLoading={sending} disabled={!reply.trim()} onClick={() => void handleReply()}>
-              Send
+              Send reply
             </Button>
             <Button variant="ghost" isLoading={closing} onClick={() => void handleClose()}>
               Close ticket

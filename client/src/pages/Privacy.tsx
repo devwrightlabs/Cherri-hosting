@@ -15,7 +15,7 @@ export default function Privacy() {
         <ul className="list-disc pl-5 space-y-1.5">
           <li>Your Pi Network user id and username, which identify the account.</li>
           <li>Plan, storage use, projects, and deployment metadata.</li>
-          <li>Files you choose to publish. Pinned content is available from IPFS gateways.</li>
+          <li>Files you choose to publish. Sites are served from Cloudflare Edge, and an IPFS copy is kept only if you turn that add-on on.</li>
           <li>
             Payment references: Pi payment ids, transaction ids, quoted amounts, and the plan.
             We do not receive your Pi wallet secret or seed.
@@ -42,7 +42,7 @@ export default function Privacy() {
       <PolicySection title="How long it stays">
         <p>
           Account and billing records stay while the account exists and as needed to resolve a
-          payment or a ticket. Content you pin can remain available on IPFS after you cancel.
+          payment or a ticket. A published site, and any optional IPFS copy, can remain available after you cancel.
         </p>
       </PolicySection>
 

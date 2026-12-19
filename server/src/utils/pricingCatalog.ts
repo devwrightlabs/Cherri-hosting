@@ -53,8 +53,8 @@ export const PLAN_CATALOG: Record<PlanKey, PlanDef> = {
     usdCents: 0,
     storageLabel: '500 MB',
     entitlementTier: 'FREE',
-    headline: 'Publish a static site on IPFS. No charge.',
-    highlights: ['500 MB storage', 'IPFS gateway URLs', 'Pi sign-in', 'In-app support'],
+    headline: 'Publish a static site on Cloudflare Edge. No charge.',
+    highlights: ['500 MB storage', 'Cloudflare Edge previews', 'Pi sign-in', 'In-app support'],
   },
   BUILDER: {
     key: 'BUILDER',
@@ -64,7 +64,7 @@ export const PLAN_CATALOG: Record<PlanKey, PlanDef> = {
     storageLabel: '2 GB',
     entitlementTier: 'TIER1',
     headline: 'More storage for a site you keep online.',
-    highlights: ['2 GB storage', 'IPFS gateway URLs', 'Pi sign-in', 'In-app support'],
+    highlights: ['2 GB storage', 'Cloudflare Edge previews', 'Pi sign-in', 'In-app support'],
   },
   PRO: {
     key: 'PRO',
@@ -74,7 +74,7 @@ export const PLAN_CATALOG: Record<PlanKey, PlanDef> = {
     storageLabel: '10 GB',
     entitlementTier: 'TIER2',
     headline: 'Room for larger sites and bigger uploads.',
-    highlights: ['10 GB storage', 'IPFS gateway URLs', 'Pi sign-in', 'In-app support'],
+    highlights: ['10 GB storage', 'Cloudflare Edge previews', 'Pi sign-in', 'In-app support'],
     popular: true,
   },
   TIER4: {
@@ -85,7 +85,7 @@ export const PLAN_CATALOG: Record<PlanKey, PlanDef> = {
     storageLabel: '50 GB',
     entitlementTier: 'TIER3',
     headline: 'The largest storage allowance we sell.',
-    highlights: ['50 GB storage', 'IPFS gateway URLs', 'Pi sign-in', 'In-app support'],
+    highlights: ['50 GB storage', 'Cloudflare Edge previews', 'Pi sign-in', 'In-app support'],
   },
 };
 

@@ -46,7 +46,7 @@ const TIERS: TierDef[] = PUBLIC_PLAN_ORDER.map((planKey) => {
     usd: plan.usd,
     headline: plan.headline,
     features: plan.highlights,
-    cta: plan.usd === 0 ? 'Get started free' : 'See pricing',
+    cta: plan.usd === 0 ? 'Sign in with Pi' : 'See pricing',
     highlighted: plan.popular,
   };
 });

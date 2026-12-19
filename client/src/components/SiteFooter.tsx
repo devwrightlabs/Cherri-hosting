@@ -29,7 +29,7 @@ export default function SiteFooter() {
           </Link>
         ))}
       </nav>
-      <p>© {new Date().getFullYear()} Cherri Hosting · Built on IPFS &amp; Pi Network</p>
+      <p>© {new Date().getFullYear()} Cherri Hosting · Cloudflare Edge · Pi Network</p>
     </footer>
   );
 }

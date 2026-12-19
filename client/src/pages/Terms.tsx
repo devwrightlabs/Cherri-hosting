@@ -22,8 +22,9 @@ export default function Terms() {
 
       <PolicySection title="The service">
         <p>
-          Cherri Hosting lets you publish static websites and web apps to IPFS. You sign in with a
-          Pi Network identity. There is no email account and no credit-card checkout.
+          Cherri Hosting publishes static websites and web apps to Cloudflare Edge. Optional IPFS
+          pinning is available when you turn that add-on on. You sign in with Pi Auth only. There
+          is no email account and no credit-card checkout.
         </p>
       </PolicySection>
 
@@ -31,7 +32,7 @@ export default function Terms() {
         <p>
           You are responsible for what that Pi identity deploys. Do not publish phishing, malware,
           wallet drainers, scams, or anything illegal. Deployments also require the Acceptable Use
-          Policy shown in the deploy flow. We can unpin a deployment and end access when that
+          Policy shown in the deploy flow. We can take a deployment down and end access when that
           policy is broken.
         </p>
       </PolicySection>
@@ -73,10 +74,11 @@ export default function Terms() {
         </p>
       </PolicySection>
 
-      <PolicySection title="IPFS">
+      <PolicySection title="Hosting">
         <p>
-          Files you publish are content-addressed. Cancelling a plan does not promise that every
-          prior pin is deleted.
+          Published sites are served from Cloudflare Edge. If you turn on the IPFS add-on, that
+          copy is content-addressed. Cancelling a plan does not promise that every prior publish
+          or pin is deleted.
         </p>
       </PolicySection>
 

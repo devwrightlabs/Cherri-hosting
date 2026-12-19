@@ -6,10 +6,11 @@ import Card from '../components/ui/Card';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import PageHeader from '../components/ui/PageHeader';
-import Spinner from '../components/ui/Spinner';
+import Skeleton from '../components/ui/Skeleton';
+import PaymentConfirmSheet from '../components/billing/PaymentConfirmSheet';
 import { useToast } from '../components/ui/Toast';
 import { subscriptionsApi, billingApi, extractApiError } from '../lib/api';
-import { getEnv } from '../lib/piEnv';
+import { getEnv, type PiEnv } from '../lib/piEnv';
 import { useAuth } from '../providers/AuthProvider';
 import { Subscription } from '../types';
 import { ANNUAL_MULTIPLIER, TIER_LABELS, TIER_STORAGE_LABELS } from '../lib/constants';
@@ -73,7 +74,7 @@ const TIERS: TierDef[] = PUBLIC_PLAN_ORDER.map((planKey) => {
     usd: plan.usd,
     headline: plan.headline,
     features: plan.highlights,
-    cta: paid ? 'Upgrade with Pi' : 'Get started free',
+    cta: paid ? 'Upgrade with Pi' : 'Sign in with Pi',
     popular: plan.popular,
   };
 });
@@ -88,8 +89,8 @@ const FAQ = [
     a: "Each plan is pegged to a fixed US-dollar value for stability, and charged in Pi at the live exchange rate when you pay. As Pi's value rises, the same plan costs fewer Pi.",
   },
   {
-    q: 'How does IPFS hosting work?',
-    a: 'Your files are uploaded and pinned on the InterPlanetary File System — a peer-to-peer storage network. Every deployment gets a unique content-addressed URL (CID) that is permanent.',
+    q: 'How does hosting work?',
+    a: 'Cherri publishes your site to Cloudflare Edge with an instant preview and version history. Turn on the IPFS add-on only if you also want a content-addressed copy.',
   },
   {
     q: 'Can I use a custom domain?',
@@ -97,11 +98,11 @@ const FAQ = [
   },
   {
     q: 'What if I exceed my storage?',
-    a: 'New deployments pause until you upgrade or free up space. Your existing deployments stay live on IPFS.',
+    a: 'New deployments pause until you upgrade or free up space. Your existing deployments stay live on Cloudflare Edge.',
   },
   {
     q: 'Can I upload entire project folders?',
-    a: 'Yes. The deploy panel accepts full folder drag-and-drop or a ZIP archive. The directory structure is preserved on IPFS.',
+    a: 'Yes. The deploy panel accepts full folder drag-and-drop or a ZIP archive. The directory structure is preserved.',
   },
   {
     q: 'How do I cancel or request a refund?',
@@ -118,6 +119,15 @@ export default function Pricing() {
   const [isLoading, setIsLoading] = useState(false);
   const [payingTier, setPayingTier] = useState<string | null>(null);
   const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly');
+  const [checkout, setCheckout] = useState<{
+    tierKey: string;
+    catalogKey: string;
+    tierLabel: string;
+    months: number;
+    quoteId: string;
+    amount: number;
+    env: PiEnv;
+  } | null>(null);
 
   // Live Pi peg — fetched non-blocking from the PUBLIC pricing endpoint. The
   // dollar anchors render instantly from local config; the Pi headline fills in
@@ -165,10 +175,6 @@ export default function Pricing() {
     tierLabel: string,
     months: number,
   ) => {
-    if (!window.Pi) {
-      toastError('Open this app in Pi Browser to pay with Pi.');
-      return;
-    }
     setPayingTier(tierKey);
     const env = getEnv();
 
@@ -185,18 +191,28 @@ export default function Pricing() {
         throw new Error('Invalid quote amount');
       }
     } catch {
-      toastError('Pi pricing is briefly unavailable — please try again.');
+      toastError('Pi pricing is briefly unavailable. You were not charged. Try again.');
       setPayingTier(null);
       return;
     }
 
     const multiplier = months === 12 ? ANNUAL_MULTIPLIER : 1;
     const amount = Math.round(quotedPi * multiplier * 1e7) / 1e7;
+    setCheckout({ tierKey, catalogKey, tierLabel, months, quoteId, amount, env });
+    setPayingTier(null);
+  };
+
+  const confirmCheckout = async () => {
+    if (!checkout) return;
+    if (!window.Pi) {
+      toastError('Open this app in Pi Browser to pay with Pi.');
+      return;
+    }
+    const { tierKey, catalogKey, tierLabel, months, quoteId, amount, env } = checkout;
+    setPayingTier(tierKey);
     const periodLabel = months === 12 ? '1 year' : '1 month';
 
-    // The Pi SDK handshake below is intentionally identical to the legacy flow —
-    // only the amount (a live quote) and the metadata (a quoteId locating the
-    // server quote) change.
+    await window.Pi.authenticate(['username', 'payments'], () => undefined);
     window.Pi.createPayment(
       {
         amount,
@@ -218,14 +234,18 @@ export default function Pricing() {
             const res = await subscriptionsApi.current();
             setSubData(res.data as SubscriptionData);
             await refreshUser?.();
-            success(`You're on ${tierLabel}`);
+            success(`Plan activated: ${tierLabel}`);
+            setCheckout(null);
           } catch {
             toastError('Payment recorded but activation failed. Please open a support ticket from Account → Support.');
           } finally {
             setPayingTier(null);
           }
         },
-        onCancel: () => setPayingTier(null),
+        onCancel: () => {
+          setPayingTier(null);
+          setCheckout(null);
+        },
         onError: (err) => {
           toastError(err.message ?? 'Payment failed');
           setPayingTier(null);
@@ -275,8 +295,9 @@ export default function Pricing() {
       />
 
       {isAuthenticated && isLoading && (
-        <div className="flex justify-center py-6 animate-fade-in">
-          <Spinner />
+        <div className="space-y-3">
+          <Skeleton className="h-16 w-full" />
+          <Skeleton className="h-40 w-full" />
         </div>
       )}
 
@@ -290,7 +311,7 @@ export default function Pricing() {
                 type="button"
                 onClick={() => setBillingPeriod(period)}
                 aria-pressed={billingPeriod === period}
-                className={`rounded-full px-6 py-2 text-sm font-semibold transition-all duration-200 ${
+                className={`min-h-[44px] rounded-full px-6 py-2 text-sm font-semibold transition-all duration-200 ${
                   billingPeriod === period
                     ? 'bg-surface-800 text-ink shadow-[0_1px_2px_rgba(0,0,0,0.4)]'
                     : 'text-ink-mut hover:text-ink hover:bg-surface-800/50'
@@ -390,6 +411,21 @@ export default function Pricing() {
           </Card>
         ))}
       </div>
+
+      {checkout && (
+        <PaymentConfirmSheet
+          details={{
+            planName: checkout.tierLabel,
+            periodLabel: checkout.months === 12 ? '1 year' : '1 month',
+            planPi: checkout.amount,
+            feePi: 0,
+            totalPi: checkout.amount,
+          }}
+          busy={payingTier !== null}
+          onCancel={() => setCheckout(null)}
+          onConfirm={() => void confirmCheckout()}
+        />
+      )}
     </>
   );
 
@@ -402,7 +438,7 @@ export default function Pricing() {
   return (
     <div className="min-h-[100dvh] bg-surface-950">
       <header className="safe-top bg-surface-950/90 backdrop-blur-md border-b border-hairline">
-        <div className="h-14 px-4 flex items-center max-w-screen-sm mx-auto">
+        <div className="h-14 px-4 sm:px-6 flex items-center max-w-screen-sm mx-auto w-full">
           <Link to="/" className="flex items-center gap-2">
             <LogoMark size={26} />
             <span className="font-display font-bold text-ink text-[15px] tracking-tight">
@@ -411,7 +447,7 @@ export default function Pricing() {
           </Link>
         </div>
       </header>
-      <main className="max-w-screen-sm mx-auto px-5 pt-7 pb-14 space-y-7 animate-fade-in">
+      <main className="mx-auto w-full max-w-screen-sm px-4 sm:px-6 pt-6 pb-8 space-y-6">
         {body}
       </main>
       <SiteFooter />
