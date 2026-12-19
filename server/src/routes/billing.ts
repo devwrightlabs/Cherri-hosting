@@ -10,7 +10,7 @@ import {
   BILLING_BUFFER_BPS,
 } from '../utils/pricingCatalog';
 import { computePiOwed } from '../utils/piPricing';
-import { getPiUsdPrice } from '../services/piPriceService';
+import { getDisplayPiUsdPrice } from '../services/piPriceService';
 import { createQuote, UnknownPlanError } from '../services/quoteService';
 import {
   listSerializedCreditPacks,
@@ -35,9 +35,10 @@ export const billingRouter = Router();
  *
  * Feeds the pre-auth pricing page so it can show each plan's Pi amount alongside
  * its dollar anchor, floating off the live Pi/USD rate. This is display-only: it
- * grants nothing and binds nothing. It returns an honest 503 whenever a live
- * price source is unavailable — never a guessed amount — so the page can fall
- * back to "Pi price updating" rather than show a fabricated figure.
+ * grants nothing and binds nothing. When the live feed is unreachable or the
+ * process is in preview/sandbox mode, it still returns HTTP 200 with a
+ * deterministic or cached Pi rate flagged `isEstimate: true` so the UI can
+ * label the figure instead of hanging on "Pi price updating".
  *
  * Registered BEFORE piAuthMiddleware so it stays reachable without a Pi session;
  * every route declared after the `billingRouter.use(piAuthMiddleware)` line below
@@ -45,7 +46,7 @@ export const billingRouter = Router();
  */
 billingRouter.get('/pricing', async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { piUsd, observedAt, source } = await getPiUsdPrice();
+    const { piUsd, observedAt, source, isEstimate } = await getDisplayPiUsdPrice();
     const plans = PAID_PLAN_KEYS.map((key) => {
       const def = PLAN_CATALOG[key];
       return {
@@ -65,13 +66,10 @@ billingRouter.get('/pricing', async (_req: AuthenticatedRequest, res: Response):
       piUsd,
       source,
       observedAt,
+      isEstimate,
       plans,
     });
   } catch (err) {
-    if (err instanceof IntegrationUnavailableError) {
-      res.status(503).json({ error: err.message, integration: err.integration });
-      return;
-    }
     logger.error('Failed to build public pricing', { error: err });
     res.status(500).json({ error: 'Failed to build pricing' });
   }
@@ -118,6 +116,22 @@ billingRouter.post(
       const intent = await prisma.creditTopUpIntent.findUnique({ where: { id: intentId } });
       if (!intent || intent.userId !== req.user!.id) {
         res.status(404).json({ error: 'Top-up intent not found.' });
+        return;
+      }
+      if (intent.env !== env) {
+        res.status(400).json({ error: 'Payment environment does not match this top-up.' });
+        return;
+      }
+      if (intent.status !== 'PENDING') {
+        res.status(409).json({ error: 'This top-up is no longer payable.' });
+        return;
+      }
+      if (intent.expiresAt.getTime() <= Date.now()) {
+        await prisma.creditTopUpIntent.update({
+          where: { id: intent.id },
+          data: { status: 'EXPIRED' },
+        });
+        res.status(400).json({ error: 'This top-up expired. Start a new one.' });
         return;
       }
       const pack = getCreditPack(intent.packKey);
@@ -174,13 +188,18 @@ billingRouter.post(
         where: { txid: parsed.data.txid },
       });
       if (existing) {
+        if (existing.userId !== req.user!.id) {
+          res.status(403).json({ error: 'This payment belongs to a different account.' });
+          return;
+        }
         const cap = await prisma.projectSpendCap.findUnique({
           where: { projectId: existing.projectId },
         });
+        const balance = existing.env === 'mainnet' ? cap?.creditBalancePi : cap?.creditBalanceTestnetPi;
         res.json({
           success: true,
           credited: false,
-          creditBalanceMicroPi: (cap?.creditBalancePi ?? 0n).toString(),
+          creditBalanceMicroPi: (balance ?? 0n).toString(),
         });
         return;
       }
@@ -198,6 +217,26 @@ billingRouter.post(
       const intent = await prisma.creditTopUpIntent.findUnique({ where: { id: intentId } });
       if (!intent || intent.userId !== req.user!.id) {
         res.status(404).json({ error: 'Top-up intent not found.' });
+        return;
+      }
+      if (intent.env !== env) {
+        res.status(400).json({ error: 'Payment environment does not match this top-up.' });
+        return;
+      }
+      if (intent.status !== 'PENDING' && intent.status !== 'PAID') {
+        res.status(409).json({ error: 'This top-up is no longer payable.' });
+        return;
+      }
+      if (
+        intent.status === 'PENDING' &&
+        intent.expiresAt.getTime() <= Date.now() &&
+        !pre.status.developer_approved
+      ) {
+        await prisma.creditTopUpIntent.update({
+          where: { id: intent.id },
+          data: { status: 'EXPIRED' },
+        });
+        res.status(400).json({ error: 'This top-up expired. Start a new one.' });
         return;
       }
       const pack = getCreditPack(intent.packKey);
@@ -228,6 +267,7 @@ billingRouter.post(
         paidMicroPi,
         paymentId: parsed.data.paymentId,
         txid: parsed.data.txid,
+        ignoreExpiry: true,
       });
       res.json({ success: true, ...result });
     } catch (err) {
@@ -255,9 +295,10 @@ billingRouter.get('/catalog', (_req: AuthenticatedRequest, res: Response): void 
 /**
  * POST /api/billing/quote — create a short-lived dollar-pegged Pi quote.
  *
- * Returns an honest 503 whenever a live Pi/USD price source is unavailable; it
- * never returns a guessed amount. This endpoint ONLY produces a priced offer —
- * it does not approve, complete, or grant any entitlement.
+ * When the live Pi/USD feed is unavailable, quotes use the same flagged
+ * fallback rate as GET /pricing so preview checkout can still open. This
+ * endpoint ONLY produces a priced offer — it does not approve, complete, or
+ * grant any entitlement.
  */
 billingRouter.post('/quote', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const schema = z.object({
@@ -281,6 +322,7 @@ billingRouter.post('/quote', async (req: AuthenticatedRequest, res: Response): P
         piUsdRate: quote.piUsdRate,
         quotedPiAmount: quote.quotedPiAmount,
         source: quote.source,
+        isEstimate: quote.source === 'fallback' || quote.source === 'preview' || quote.source === 'cached',
         env: quote.env,
         expiresAt: quote.expiresAt,
       },

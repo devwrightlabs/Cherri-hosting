@@ -6,6 +6,7 @@ export interface PaymentConfirmDetails {
   planPi: number;
   feePi: number;
   totalPi: number;
+  estimateNote?: string;
 }
 
 interface PaymentConfirmSheetProps {
@@ -39,6 +40,9 @@ export default function PaymentConfirmSheet({
         <p className="mt-2 text-sm leading-relaxed text-ink-mut">
           You&apos;re sending {formatPi(details.totalPi)} Pi to Cherri Hosting. You&apos;ll confirm in your Pi Wallet.
         </p>
+        {details.estimateNote && (
+          <p className="mt-2 text-xs leading-relaxed text-ink-mut">{details.estimateNote}</p>
+        )}
 
         <dl className="mt-4 space-y-3 rounded-2xl border border-hairline bg-surface-800 px-4 py-4 text-sm">
           <div className="flex items-center justify-between gap-3">

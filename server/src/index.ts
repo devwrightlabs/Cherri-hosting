@@ -2,7 +2,6 @@ import 'dotenv/config';
 import path from 'path';
 import fs from 'fs';
 import express from 'express';
-import cors from 'cors';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import { requestIdMiddleware } from './middleware/requestId';
@@ -36,6 +35,7 @@ import { logger } from './utils/logger';
 import { integrationStatus, isRailwayConfigured, isCloudflareConfigured } from './utils/integrations';
 import { describeRemoteBuilder, resolveBuildExecution } from './services/buildWorkerConfig';
 import { piSecurityHeaders } from './middleware/securityHeaders';
+import { applyCors } from './middleware/corsPolicy';
 import { startBillingScheduler } from './services/billingScheduler';
 import { startBillingLifecycleReconciler } from './services/billingLifecycleReconciler';
 import { startDormancyReconciler } from './services/dormancyReconciler';
@@ -201,60 +201,10 @@ app.use((_req, res, next) => {
   next();
 });
 
-// CORS — allow the deployed origin and localhost for development.
-// In production the client is served by this same Express process (same-origin),
-// so the browser never sends a CORS preflight for /api calls; this mainly helps
-// during local development where client (5000) and server (4000) differ.
-const allowedOrigins = (process.env.ALLOWED_ORIGIN ?? '')
-  .split(',')
-  .map((o) => o.trim())
-  .filter(Boolean);
-
-if (!allowedOrigins.includes('http://localhost:5000')) {
-  allowedOrigins.push('http://localhost:5000');
-}
-if (!allowedOrigins.includes('http://127.0.0.1:5000')) {
-  allowedOrigins.push('http://127.0.0.1:5000');
-}
-if (!allowedOrigins.includes('http://localhost:5173')) {
-  allowedOrigins.push('http://localhost:5173');
-}
-if (!allowedOrigins.includes('http://127.0.0.1:5173')) {
-  allowedOrigins.push('http://127.0.0.1:5173');
-}
-
-// Hosted Pi apps call the payment proxy and usage beacons from IPFS / PiNet
-// origins that are not on the dashboard allow-list. Those routes authenticate
-// with a project proxy key (or record only Pi Browser / verified Auth events),
-// so they use a credential-less CORS policy instead of the dashboard allow-list.
-app.use('/api/proxy', cors({ origin: true, credentials: false }));
-app.use('/api/pi-usage', cors({ origin: true, credentials: false }));
-
-app.use(
-  cors({
-    origin: (origin, cb) => {
-      // Allow same-origin requests (origin undefined) and listed origins
-      if (!origin || allowedOrigins.includes(origin)) return cb(null, true);
-      // Also allow any *.replit.app, *.minepi.com, or *.up.railway.app
-      // production domain. Without the Railway pattern, Vite's default
-      // `crossorigin` attribute on the built module script/style tags put
-      // same-origin asset requests into CORS mode; this handler then threw
-      // for the app's own Railway domain, which Express turned into a 500 —
-      // blocking the JS/CSS bundle and leaving the page blank. Confirmed
-      // 2026-09-29 via real-browser network/console logs against
-      // cherri-hosting-production.up.railway.app.
-      if (
-        /\.replit\.app$/.test(origin) ||
-        /\.minepi\.com$/.test(origin) ||
-        /\.up\.railway\.app$/.test(origin)
-      ) {
-        return cb(null, true);
-      }
-      cb(new Error(`CORS: origin ${origin} not allowed`));
-    },
-    credentials: true,
-  }),
-);
+// CORS — dashboard allow-list plus a hosted-app exception for /api/proxy and
+// /api/pi-usage. Those paths skip the restrictive handler so cross-origin POSTs
+// from *.pinet.com / custom .pi apps do not fall through and 500.
+applyCors(app);
 
 // Per-request correlation ID — attach before any route so requestId is available everywhere
 app.use(requestIdMiddleware);

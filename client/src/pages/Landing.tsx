@@ -1,8 +1,11 @@
 import { Link } from 'react-router-dom';
 import { usePiAuth } from '../hooks/usePiAuth';
+import { usePublicPricing } from '../hooks/usePublicPricing';
 import LogoMark from '../components/ui/LogoMark';
 import Button from '../components/ui/Button';
-import { TIER2_PRICE_PI } from '../lib/constants';
+import Skeleton from '../components/ui/Skeleton';
+import ErrorState from '../components/ui/ErrorState';
+import { PLAN_TIERS, estimateRateLabel, type PlanTier } from '../lib/pricingCatalog';
 
 const valueRows = [
   {
@@ -45,39 +48,23 @@ const features = [
   { title: 'Optional IPFS pin', description: 'Turn on the IPFS add-on only if you also want a content-addressed copy.' },
 ];
 
-const tiers = [
-  {
-    name: 'Free',
-    price: '0 π',
-    period: 'forever',
-    features: ['500 MB storage', 'Unlimited deployments', 'Cloudflare Edge previews', 'Pi authentication'],
-    highlight: false,
-  },
-  {
-    name: 'Pro',
-    price: `${TIER2_PRICE_PI} π`,
-    period: '/ month',
-    features: ['10 GB storage', '5 Pi domains', 'Multi-domain mapping', 'Priority support'],
-    highlight: true,
-  },
-];
-
 export default function Landing() {
   const { isAuthenticated, isLoading, error, signIn } = usePiAuth();
+  const { livePi, state, isEstimate, source, reload } = usePublicPricing();
 
   return (
     <div className="min-h-[100dvh] bg-dark-gradient overflow-x-hidden">
       {/* Nav */}
       <header className="safe-top sticky top-0 z-50 bg-surface-950/85 backdrop-blur-md border-b border-hairline">
         <div className="mx-auto flex h-14 w-full max-w-screen-sm items-center justify-between px-4 sm:px-6">
-          <Link to="/" className="flex items-center gap-2">
+          <Link to="/" className="inline-flex min-h-[44px] items-center gap-2">
             <LogoMark size={26} />
             <span className="font-display font-bold text-ink text-[15px] tracking-tight">
               Cherri Hosting
             </span>
           </Link>
           <div className="flex items-center gap-3">
-            <Link to="/pricing" className="text-ink-mut hover:text-ink text-sm transition-colors">
+            <Link to="/pricing" className="inline-flex min-h-[44px] items-center text-ink-mut hover:text-ink text-sm transition-colors">
               Pricing
             </Link>
             {isAuthenticated && (
@@ -176,25 +163,76 @@ export default function Landing() {
           <h2 className="text-xl font-bold text-ink font-display text-center mb-1">
             Simple pricing
           </h2>
-          <p className="text-ink-mut text-sm text-center mb-6">Pay with Pi. Cancel anytime.</p>
+          <p className="text-ink-mut text-sm text-center mb-2">
+            Four USD-pegged plans, paid in Pi. Cancel anytime.
+          </p>
+          {state === 'ready' && isEstimate && (
+            <p className="text-ink-mut text-xs text-center mb-6">
+              {estimateRateLabel(source)} — live Pi feed is not connected.
+            </p>
+          )}
+          {state !== 'ready' || !isEstimate ? <div className="mb-6" /> : null}
 
-          <div className="space-y-4">
-            {tiers.map((tier) =>
-              tier.highlight ? (
-                <div key={tier.name} className="bg-gold-gradient p-px rounded-2xl shadow-gold-sm">
-                  <div className="bg-surface-900 rounded-[15px] p-5">
-                    <TierContent tier={tier} signIn={signIn} isLoading={isLoading} isAuthenticated={isAuthenticated} />
+          {state === 'loading' && (
+            <div className="space-y-4">
+              <Skeleton className="h-40 w-full" />
+              <Skeleton className="h-40 w-full" />
+              <Skeleton className="h-40 w-full" />
+              <Skeleton className="h-40 w-full" />
+            </div>
+          )}
+
+          {state === 'error' && (
+            <ErrorState
+              title="Could not load plan prices"
+              message="The pricing feed did not respond. Dollar anchors are unchanged."
+              onRetry={reload}
+            />
+          )}
+
+          {state === 'ready' && PLAN_TIERS.length === 0 && (
+            <div className="rounded-2xl border border-hairline bg-surface-900 px-4 py-6 text-center">
+              <p className="text-ink font-semibold">No plans to show</p>
+              <p className="mt-2 text-sm text-ink-mut">Open the pricing page for the current catalog.</p>
+              <Link to="/pricing" className="mt-4 inline-flex min-h-[44px] items-center text-sm text-gold underline">
+                View pricing
+              </Link>
+            </div>
+          )}
+
+          {state === 'ready' && PLAN_TIERS.length > 0 && (
+            <div className="space-y-4">
+              {PLAN_TIERS.map((tier) =>
+                tier.popular ? (
+                  <div key={tier.key} className="bg-gold-gradient p-px rounded-2xl shadow-gold-sm">
+                    <div className="bg-surface-900 rounded-[15px] p-5">
+                      <TierContent
+                        tier={tier}
+                        monthlyPi={tier.catalogKey ? livePi?.[tier.catalogKey] : undefined}
+                        isEstimate={isEstimate}
+                        signIn={signIn}
+                        isLoading={isLoading}
+                        isAuthenticated={isAuthenticated}
+                      />
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <div key={tier.name} className="rounded-2xl bg-surface-900 border border-hairline p-5">
-                  <TierContent tier={tier} signIn={signIn} isLoading={isLoading} isAuthenticated={isAuthenticated} />
-                </div>
-              ),
-            )}
-          </div>
+                ) : (
+                  <div key={tier.key} className="rounded-2xl bg-surface-900 border border-hairline p-5">
+                    <TierContent
+                      tier={tier}
+                      monthlyPi={tier.catalogKey ? livePi?.[tier.catalogKey] : undefined}
+                      isEstimate={isEstimate}
+                      signIn={signIn}
+                      isLoading={isLoading}
+                      isAuthenticated={isAuthenticated}
+                    />
+                  </div>
+                ),
+              )}
+            </div>
+          )}
 
-          <Link to="/pricing" className="block text-center mt-5 text-gold text-sm hover:underline">
+          <Link to="/pricing" className="mt-5 inline-flex min-h-[44px] w-full items-center justify-center text-gold text-sm hover:underline">
             See all plans →
           </Link>
         </section>
@@ -215,45 +253,80 @@ export default function Landing() {
 
 function TierContent({
   tier,
+  monthlyPi,
+  isEstimate,
   isAuthenticated,
   signIn,
   isLoading,
 }: {
-  tier: (typeof tiers)[number];
+  tier: PlanTier;
+  monthlyPi?: number;
+  isEstimate: boolean;
   isAuthenticated: boolean;
   signIn: () => void;
   isLoading: boolean;
 }) {
+  const isPaid = tier.usd > 0;
+  const piReady = typeof monthlyPi === 'number' && Number.isFinite(monthlyPi);
+
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <h3 className="text-lg font-bold text-ink font-display">{tier.name}</h3>
-        <div className="flex items-baseline gap-1.5 mt-1">
-          <span className="text-3xl font-bold text-ink font-mono">{tier.price}</span>
-          <span className="text-ink-mut text-sm">{tier.period}</span>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-mut">
+          {tier.eyebrow}
+        </p>
+        <h3 className="text-lg font-bold text-ink font-display mt-0.5">{tier.name}</h3>
+        <div className="mt-1">
+          {!isPaid ? (
+            <span className="text-3xl font-bold text-ink font-display">Free</span>
+          ) : piReady ? (
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-ink-mut text-lg font-semibold">≈</span>
+              <span className="text-3xl font-bold text-ink font-mono">
+                {Math.round(monthlyPi as number).toLocaleString()}
+              </span>
+              <span className="text-ink font-mono">π</span>
+              <span className="text-ink-mut text-sm">/ month</span>
+            </div>
+          ) : (
+            <span className="text-2xl font-semibold text-ink-mut font-display">
+              ${tier.usd}/mo
+            </span>
+          )}
+          {isPaid && (
+            <p className="text-ink-mut text-xs mt-1">
+              pegged to ${tier.usd.toLocaleString()} · paid in Pi
+              {isEstimate ? ' · estimated' : ''}
+            </p>
+          )}
         </div>
       </div>
       <ul className="space-y-2">
         {tier.features.map((f) => (
-          <li key={f} className="flex items-center gap-2 text-sm text-ink">
-            <span className="text-live shrink-0">
+          <li key={f.label} className="flex items-center gap-2 text-sm">
+            <span className={`shrink-0 ${f.soon ? 'text-ink-mut' : 'text-live'}`}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M20 6 9 17l-5-5" />
               </svg>
             </span>
-            {f}
+            <span className={f.soon ? 'text-ink-mut' : 'text-ink'}>{f.label}</span>
+            {f.soon && (
+              <span className="ml-auto shrink-0 rounded-full border border-hairline px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-ink-mut">
+                Soon
+              </span>
+            )}
           </li>
         ))}
       </ul>
       {isAuthenticated ? (
         <Link to="/dashboard">
-          <Button variant={tier.highlight ? 'primary' : 'secondary'} className="w-full justify-center">
+          <Button variant={tier.popular ? 'primary' : 'secondary'} className="w-full justify-center">
             Go to dashboard
           </Button>
         </Link>
       ) : (
         <Button
-          variant={tier.highlight ? 'primary' : 'secondary'}
+          variant={tier.popular ? 'primary' : 'secondary'}
           className="w-full justify-center"
           onClick={signIn}
           isLoading={isLoading}

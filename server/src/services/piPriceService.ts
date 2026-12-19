@@ -27,6 +27,27 @@ export interface PiPrice {
   source: string;
 }
 
+export interface DisplayPiPrice extends PiPrice {
+  /** True when the figure is cached, preview, or fallback — never a live feed. */
+  isEstimate: boolean;
+}
+
+/** Deterministic preview/fallback Pi/USD rate used only when the live feed is down. */
+export const DEFAULT_FALLBACK_PI_USD = 0.5;
+
+export function fallbackPiUsdRate(): number {
+  const raw = process.env.PI_USD_FALLBACK_RATE?.trim();
+  if (!raw) return DEFAULT_FALLBACK_PI_USD;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_FALLBACK_PI_USD;
+}
+
+function previewFallbackSource(): 'preview' | 'fallback' {
+  if (process.env.NODE_ENV !== 'production') return 'preview';
+  if (!isPiPriceConfigured()) return 'preview';
+  return 'fallback';
+}
+
 /** Max age a source price may be before we treat it as stale. */
 const MAX_PRICE_AGE_SECONDS = 60 * 60; // 1 hour
 const REQUEST_TIMEOUT_MS = 5000;
@@ -95,9 +116,9 @@ const PROVIDERS: Record<string, PriceProvider> = {
 };
 
 /**
- * Last price we successfully served (from ANY provider). Used ONLY as a
- * reference for the backup-price sanity guard — it is never returned as a
- * price itself (that would be a cached fallback, which the master rule bans).
+ * Last price we successfully served (from ANY provider). Used as a reference
+ * for the backup-price sanity guard, and as a flagged cached estimate when the
+ * live feed later fails.
  */
 let lastKnownGood: { piUsd: number; at: Date } | null = null;
 
@@ -208,4 +229,35 @@ export async function getPiUsdPrice(): Promise<PiPrice> {
     INTEGRATION,
     'Could not retrieve a live Pi/USD price.',
   );
+}
+
+/**
+ * Display/checkout price that never throws. Live rates stay unflagged.
+ * When the feed is missing or unreachable, return the last known good rate
+ * (source `cached`) or a deterministic fallback (`preview` / `fallback`)
+ * with `isEstimate: true` so the UI can label it honestly.
+ */
+export async function getDisplayPiUsdPrice(): Promise<DisplayPiPrice> {
+  try {
+    const live = await getPiUsdPrice();
+    return { ...live, isEstimate: false };
+  } catch (err) {
+    logger.error('Live Pi/USD price unavailable; serving flagged estimate', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    if (lastKnownGood) {
+      return {
+        piUsd: lastKnownGood.piUsd,
+        observedAt: lastKnownGood.at,
+        source: 'cached',
+        isEstimate: true,
+      };
+    }
+    return {
+      piUsd: fallbackPiUsdRate(),
+      observedAt: new Date(),
+      source: previewFallbackSource(),
+      isEstimate: true,
+    };
+  }
 }
