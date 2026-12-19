@@ -21,9 +21,9 @@ interface DeployRevealProps {
 }
 
 const STEPS = [
-  { key: 'uploading', label: 'Uploading' },
-  { key: 'pinning', label: 'Pinning' },
-  { key: 'sealing', label: 'Sealing' },
+  { key: 'uploading', label: 'Validating' },
+  { key: 'pinning', label: 'Uploading to Cloudflare Edge' },
+  { key: 'sealing', label: 'Live' },
 ] as const;
 
 const STEP_INDEX: Record<Exclude<Phase, 'live' | 'failed'>, number> = {
@@ -138,7 +138,7 @@ export default function DeployReveal({
   if (phase === 'live' && deployment) {
     // A manual re-check result supersedes the polled prop.
     const dep = rechecked ?? deployment;
-    const gateway = dep.gateway;
+    const gateway = dep.previewUrl || dep.gateway;
     const liveCheck: LiveCheckStatus = dep.liveCheckStatus ?? 'UNCHECKED';
     const isVerified = liveCheck === 'VERIFIED';
 
@@ -147,12 +147,12 @@ export default function DeployReveal({
         <ShieldStamp />
 
         <h3 className="mt-4 text-lg font-bold text-ink font-display reveal-item" style={{ animationDelay: '0.45s' }}>
-          {isVerified ? 'Your site is live' : 'Published to the permanent web'}
+          {isVerified ? 'Your site is live' : 'Published to Cloudflare Edge'}
         </h3>
         <p className="text-ink-mut text-sm mt-1 reveal-item" style={{ animationDelay: '0.55s' }}>
           {isVerified
             ? `${elapsed != null ? `Live in ${elapsed.toFixed(1)}s · ` : ''}we opened your link and your site rendered.`
-            : "Your files are safely stored and can't be taken down."}
+            : 'Your files are published. Open the live preview to confirm the site renders.'}
         </p>
 
         {gateway && (
@@ -260,7 +260,7 @@ export default function DeployReveal({
           className="mt-3 font-mono text-[11px] text-ink-mut break-all reveal-item"
           style={{ animationDelay: '0.8s' }}
         >
-          {dep.cid}
+          {dep.previewUrl || dep.gateway || dep.cid}
         </p>
 
         {customDomain && (
@@ -302,10 +302,10 @@ export default function DeployReveal({
               onClick={() => window.open(gateway, '_blank', 'noopener,noreferrer')}
             >
               {isVerified
-                ? 'Open your site ↗'
+                ? 'Open live preview'
                 : liveCheck === 'FAILED'
-                  ? 'Open link anyway ↗'
-                  : 'Open link ↗'}
+                  ? 'Open live preview anyway'
+                  : 'Open live preview'}
             </Button>
           )}
           <Button variant="ghost" className="w-full justify-center" onClick={onReset}>
@@ -320,14 +320,14 @@ export default function DeployReveal({
   const activeIndex = STEP_INDEX[phase as Exclude<Phase, 'live' | 'failed'>];
   const label =
     phase === 'pinning'
-      ? 'Pinning to IPFS…'
+      ? 'Uploading to Cloudflare Edge…'
       : phase === 'sealing'
-      ? 'Sealing…'
+      ? 'Going live…'
       : !isUploading
-      ? 'Uploading files…'
+      ? 'Validating…'
       : uploadProgress > 0
-      ? `Uploading files… ${uploadProgress}%`
-      : 'Preparing…';
+      ? `Validating… ${uploadProgress}%`
+      : 'Validating…';
   // Staged fill so the bar climbs through the sequence (Part 3): the real upload
   // byte-progress drives the first leg, then pinning/sealing advance toward 100%.
   const progressValue =
@@ -344,7 +344,7 @@ export default function DeployReveal({
       <ProgressBar value={progressValue} tone="live" className="mb-1" />
       <p className="text-sm font-medium text-ink mt-3">{label}</p>
       <p className="text-ink-mut text-xs mt-0.5">
-        Your files are being published to the decentralised web.
+        Your files are being published to Cloudflare Edge.
       </p>
 
       {/* Three step indicators */}

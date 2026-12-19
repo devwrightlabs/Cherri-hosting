@@ -38,6 +38,7 @@ export interface Project {
   piSmokeTestPassed?: boolean;
   piProxyEnabled?: boolean;
   piApiKeyConfigured?: boolean;
+  ipfsAddonEnabled?: boolean;
   lifecycleStatus?: string;
   deletionFailureReason?: string | null;
   createdAt: string;
@@ -67,6 +68,13 @@ export interface Deployment {
   /** Honest detail for INDETERMINATE / FAILED live checks. */
   liveCheckDetail?: string | null;
   liveCheckAt?: string | null;
+  hostingTarget?: 'CLOUDFLARE' | 'CLOUDFLARE_IPFS' | string;
+  versionNumber?: number;
+  previewUrl?: string | null;
+  cloudflareDeploymentId?: string | null;
+  isCurrent?: boolean;
+  ipfsPinned?: boolean;
+  ipfsAddonMessage?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -122,7 +130,7 @@ export interface PiPaymentDTO {
 declare global {
   interface Window {
     Pi?: {
-      init: (config: { version: string; sandbox?: boolean }) => Promise<void> | void;
+      init: (config: { version: string }) => Promise<void> | void;
       authenticate: (
         scopes: string[],
         onIncompletePaymentFound?: (payment: PiPaymentDTO) => void,

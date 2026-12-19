@@ -37,6 +37,7 @@ export async function deployFiles(
 ): Promise<DeployFilesResult> {
   const formData = new FormData();
   formData.append('projectId', projectId);
+  formData.append('attestation', JSON.stringify({ agreed: true, termsVersion: '1.0.0' }));
 
   // Relative paths are sent as a JSON array so the server can reconstruct the
   // directory tree regardless of how the browser encodes filenames in
@@ -162,12 +163,12 @@ export async function stageDeploy(
  */
 export async function pinStaged(
   stageId: string,
-  attestation?: { agreed: true; termsVersion: string },
+  opts?: { ipfsAddon?: boolean },
 ): Promise<DeployFilesResult> {
-  const res = await apiClient.post(
-    `/deployments/${stageId}/pin`,
-    attestation ? { attestation } : undefined,
-  );
+  const res = await apiClient.post(`/deployments/${stageId}/pin`, {
+    ipfsAddon: Boolean(opts?.ipfsAddon),
+    attestation: { agreed: true, termsVersion: '1.0.0' },
+  });
   return (res.data as { deployment: DeployFilesResult }).deployment;
 }
 

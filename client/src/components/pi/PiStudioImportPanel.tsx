@@ -65,8 +65,8 @@ export default function PiStudioImportPanel({ projectId, onDeployed }: PiStudioI
     setDeploying(true);
     setError('');
     try {
-      await pinStaged(result.stageId, { agreed: true, termsVersion: '1.0.0' });
-      success('Publishing started — the live link appears once IPFS pin and verification finish.');
+      await pinStaged(result.stageId);
+      success('Publishing started — the live link appears once Cloudflare deploy and verification finish.');
       onDeployed?.();
     } catch (err) {
       const message = extractApiError(err, 'Could not publish this import yet.');
@@ -194,7 +194,7 @@ export default function PiStudioImportPanel({ projectId, onDeployed }: PiStudioI
               onChange={(e) => setAgreed(e.target.checked)}
             />
             <span>
-              I agree to the Acceptable Use Policy and want to publish this fixed export to IPFS.
+              I agree to the Acceptable Use Policy and want to publish this fixed export.
             </span>
           </label>
 

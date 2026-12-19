@@ -210,9 +210,10 @@ piStudioRouter.get(
 
       const deployment = project.deployments[0] ?? null;
       const live = deployment ? withLiveUrl(deployment) : null;
+      const candidateUrl = live?.previewUrl || live?.gateway || null;
       const liveUrl =
-        live?.gateway && live.gateway.startsWith('http')
-          ? live.gateway
+        candidateUrl && /^https?:\/\//i.test(candidateUrl)
+          ? candidateUrl
           : deployment?.cid
             ? liveUrlForCid(deployment.cid, deployment.entryPath)
             : null;
