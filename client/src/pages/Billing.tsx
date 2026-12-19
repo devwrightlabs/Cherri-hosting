@@ -7,6 +7,7 @@ import Button from '../components/ui/Button';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import Skeleton from '../components/ui/Skeleton';
+import ErrorState from '../components/ui/ErrorState';
 import { useToast } from '../components/ui/Toast';
 import { invoicesApi, extractApiError, Invoice, projectsApi } from '../lib/api';
 import { invoiceStatusLabel } from '../lib/statusLabels';
@@ -116,20 +117,29 @@ export default function Billing() {
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
   const [tab, setTab] = useState<'usage' | 'invoices'>('usage');
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [selected, setSelected] = useState<Invoice | null>(null);
 
-  useEffect(() => {
+  const loadBilling = () => {
+    setIsLoading(true);
+    setLoadError('');
     Promise.all([invoicesApi.list(), projectsApi.list()])
       .then(([invoiceRes, projectRes]) => {
         setInvoices(invoiceRes.data.invoices);
         const list = (projectRes.data as { projects: Project[] }).projects ?? [];
         setProjects(list);
-        if (list[0]) setSelectedProjectId(list[0].id);
+        setSelectedProjectId((current) => current || list[0]?.id || '');
       })
       .catch((err) => {
-        toastError(extractApiError(err, 'Could not load billing history. Please refresh.'));
+        const msg = extractApiError(err, 'Could not load billing history.');
+        setLoadError(msg);
+        toastError(msg);
       })
       .finally(() => setIsLoading(false));
+  };
+
+  useEffect(() => {
+    loadBilling();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -171,6 +181,12 @@ export default function Billing() {
             <Skeleton className="h-3 w-full mb-2" />
             <Skeleton className="h-3 w-2/3" />
           </Card>
+        ) : loadError ? (
+          <ErrorState
+            title="Could not load billing"
+            message={loadError}
+            onRetry={loadBilling}
+          />
         ) : projects.length === 0 ? (
           <EmptyState
             title="No projects yet"
@@ -214,6 +230,12 @@ export default function Billing() {
             </Card>
           ))}
         </div>
+      ) : loadError ? (
+        <ErrorState
+          title="Could not load billing"
+          message={loadError}
+          onRetry={loadBilling}
+        />
       ) : invoices.length === 0 ? (
         <EmptyState
           icon={

@@ -210,6 +210,9 @@ export default function UsageSpendCapsPanel({
     return (
       <Card>
         <p className="text-sm text-ink-mut">Usage is unavailable for this project right now.</p>
+        <Button className="mt-4 w-full justify-center" onClick={() => void reload()}>
+          Try again
+        </Button>
       </Card>
     );
   }

@@ -1,0 +1,16 @@
+name = "cherri-edge-router"
+main = "src/index.ts"
+compatibility_date = "2026-12-19"
+
+# Bind the shared site-bundle bucket. Isolation is by key prefix, not by bucket.
+[[r2_buckets]]
+binding = "BUNDLES"
+bucket_name = "cherri-site-bundles"
+
+# Optional KV cache for slug/host -> project lookups. R2 manifests remain source of truth.
+# [[kv_namespaces]]
+# binding = "ROUTING"
+# id = "00000000000000000000000000000000"
+
+[vars]
+PUBLIC_HOST_SUFFIX = "cherri.app"
