@@ -515,10 +515,10 @@ const VALIDATION_KEY_RE = /^[A-Za-z0-9_-]{20,512}$/;
  * after <head…>, then before </body>, then prepends as a last resort so the
  * tags are never silently dropped.
  */
-export function injectPiSdkIntoHtml(html: string, sandbox: boolean): string {
+export function injectPiSdkIntoHtml(html: string, _sandbox?: boolean): string {
   const snippet =
     `<script src="https://sdk.minepi.com/pi-sdk.js"></script>\n` +
-    `<script>Pi.init({ version: "2.0", sandbox: ${sandbox ? 'true' : 'false'} });</script>`;
+    `<script>Pi.init({ version: "2.0" });</script>`;
 
   const headClose = html.match(/<\/head\s*>/i);
   if (headClose && headClose.index !== undefined) {

@@ -7,7 +7,8 @@ import Card from '../components/ui/Card';
 import PageHeader from '../components/ui/PageHeader';
 import Skeleton from '../components/ui/Skeleton';
 import { useToast } from '../components/ui/Toast';
-import { extractApiError, fullstackTemplatesApi, type FullstackTemplateCard } from '../lib/api';
+import { extractApiError, fullstackTemplatesApi, type FullstackFileManifestEntry, type FullstackTemplateCard } from '../lib/api';
+import { previewUrl } from '../api/deployApi';
 
 type PreviewMode = 'mobile' | 'desktop' | 'schema';
 
@@ -23,6 +24,14 @@ export default function FullstackStarters() {
   const [creating, setCreating] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [projectName, setProjectName] = useState('');
+  const [scaffold, setScaffold] = useState<{
+    projectId: string;
+    projectName: string;
+    previewPath: string;
+    files: FullstackFileManifestEntry[];
+    nextSteps: string[];
+  } | null>(null);
+  const [copiedPath, setCopiedPath] = useState('');
 
   const current = useMemo(
     () => templates.find((t) => t.slug === selected) ?? templates[0],
@@ -66,8 +75,14 @@ export default function FullstackStarters() {
       const res = await fullstackTemplatesApi.scaffold(current.slug, {
         name: projectName.trim() || current.name,
       });
-      success('Full-stack app created');
-      navigate(`/projects/${res.data.project.id}`);
+      setScaffold({
+        projectId: res.data.project.id,
+        projectName: res.data.project.name,
+        previewPath: res.data.stage.previewPath,
+        files: res.data.template?.files ?? current.files,
+        nextSteps: res.data.nextSteps ?? [],
+      });
+      success('Starter project created');
     } catch (err) {
       toastError(extractApiError(err, 'Could not create the full-stack app.'));
     } finally {
@@ -180,7 +195,7 @@ export default function FullstackStarters() {
                     srcDoc={previewHtml}
                     className="w-full bg-white"
                     style={{ height: 560, border: 0 }}
-                    sandbox="allow-scripts allow-same-origin"
+                    sandbox="allow-scripts"
                   />
                 )}
               </div>
@@ -197,11 +212,12 @@ export default function FullstackStarters() {
           <input
             id="starter-name"
             value={projectName}
+            maxLength={80}
             onChange={(e) => setProjectName(e.target.value)}
             className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-hairline px-3 text-ink mb-4"
           />
           <Button className="w-full" onClick={createApp} isLoading={creating}>
-            Create & deploy full-stack app
+            Create starter project
           </Button>
           <p className="text-xs text-ink-mut mt-3">
             Creates a project and stages the Worker, D1 schema, and Pi wiring. Cloudflare deploy stays on your machine.
@@ -209,6 +225,61 @@ export default function FullstackStarters() {
           <Link to="/projects" className="inline-flex items-center min-h-[44px] text-sm text-gold mt-2">
             Open projects
           </Link>
+        </Card>
+      )}
+
+      {scaffold && (
+        <Card className="border-live/30">
+          <h2 className="font-display text-lg font-bold text-ink">Starter project ready</h2>
+          <p className="text-sm text-ink-mut mt-1">
+            {scaffold.projectName} is staged. Preview the files, then finish the Worker and D1 setup.
+          </p>
+          <a
+            className="mt-3 inline-flex min-h-[44px] items-center text-sm text-gold underline"
+            href={previewUrl(scaffold.previewPath)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open staged preview
+          </a>
+          <p className="text-xs uppercase tracking-wider text-ink-mut mt-4 mb-2">Starter files</p>
+          <ul className="space-y-2">
+            {scaffold.files.map((file) => {
+              const href = previewUrl(`${scaffold.previewPath}${file.path}`);
+              return (
+                <li key={file.path} className="rounded-xl border border-hairline bg-surface-800 px-3 py-2">
+                  <p className="font-mono text-sm text-ink truncate">{file.path}</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="min-h-[44px] px-3 rounded-xl border border-hairline text-sm text-ink"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(file.path).then(() => setCopiedPath(file.path));
+                      }}
+                    >
+                      {copiedPath === file.path ? 'Copied path' : 'Copy path'}
+                    </button>
+                    <a
+                      className="inline-flex min-h-[44px] items-center px-3 rounded-xl border border-hairline text-sm text-ink"
+                      href={href}
+                      download={file.path.split('/').pop()}
+                    >
+                      Download
+                    </a>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="text-xs uppercase tracking-wider text-ink-mut mt-4 mb-2">Next steps</p>
+          <ol className="list-decimal pl-5 space-y-1 text-sm text-ink">
+            {scaffold.nextSteps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+          <Button className="w-full mt-4" onClick={() => navigate(`/projects/${scaffold.projectId}`)}>
+            Open project
+          </Button>
         </Card>
       )}
     </AppShell>

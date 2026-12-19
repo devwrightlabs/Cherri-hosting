@@ -67,11 +67,7 @@ const router = createBrowserRouter([
   },
   {
     path: '/invites/:token',
-    element: (
-      <ProtectedRoute>
-        <InviteAccept />
-      </ProtectedRoute>
-    ),
+    element: <InviteAccept />,
   },
   {
     path: '/projects/:id',

@@ -179,13 +179,18 @@ test('POST scaffold creates a project pre-populated with the full-stack bundle',
       body: JSON.stringify({ name: 'Booking scaffold test' }),
     });
     const body = (await res.json()) as {
-      project?: { id: string; name: string };
-      stage?: { stageId: string; fileCount: number };
+      project?: { id: string; name: string; piApiKeyEncrypted?: string; piProxyKeyHash?: string };
+      stage?: { stageId: string; fileCount: number; previewPath?: string };
+      nextSteps?: string[];
       error?: string;
     };
     assert.equal(res.status, 201, body.error);
     assert.equal(body.project?.name, 'Booking scaffold test');
+    assert.equal(body.project?.piApiKeyEncrypted ?? null, null);
+    assert.equal(body.project?.piProxyKeyHash ?? null, null);
     assert.ok(body.stage?.stageId);
+    assert.match(body.stage?.previewPath ?? '', /^\/preview\//);
+    assert.ok((body.nextSteps?.length ?? 0) >= 1);
     assert.ok((body.stage?.fileCount ?? 0) >= 8);
 
     const { getStage } = await import('../services/stagingStore');
@@ -201,6 +206,12 @@ test('POST scaffold creates a project pre-populated with the full-stack bundle',
   } finally {
     await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
   }
+});
+
+test('scaffold route returns a public project without Pi proxy secrets', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'routes', 'fullstackTemplates.ts'), 'utf8');
+  assert.match(src, /toPublicProject\(project\)/);
+  assert.equal(src.includes('project,'), false);
 });
 
 test('template directories stay under server/src/templates/fullstack', () => {

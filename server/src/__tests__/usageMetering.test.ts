@@ -10,7 +10,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import express from 'express';
 
 import {
@@ -336,6 +338,7 @@ test('applyVerifiedCreditTopUp credits 190 Pi once and is idempotent on txid', {
       projectId: project.id,
       userId: user.id,
       packKey: 'TOPUP_190',
+      env: 'mainnet',
     });
 
     const first = await applyVerifiedCreditTopUp({
@@ -374,6 +377,7 @@ test('applyVerifiedCreditTopUp rejects underpayment against the catalog', { skip
       projectId: project.id,
       userId: user.id,
       packKey: 'TOPUP_190',
+      env: 'mainnet',
     });
     await assert.rejects(
       () =>
@@ -411,6 +415,7 @@ test('successful 190 Pi top-up automatically lifts a paused spend cap', { skip: 
       projectId: project.id,
       userId: user.id,
       packKey: 'TOPUP_190',
+      env: 'mainnet',
     });
     await applyVerifiedCreditTopUp({
       intentId: intent.id,
@@ -535,6 +540,179 @@ test('HTTP: usage, spend-cap, credit-packs, and top-up endpoints', { skip: !HAS_
     if (priorNode === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = priorNode;
   }
+});
+
+test('testnet top-up never credits production balance or lifts a pause', { skip: !HAS_DB }, async () => {
+  const { user, project } = await seedOwnerProject('FREE');
+  try {
+    await updateProjectSpendCap(project.id, user.id, {
+      hardCapEnabled: true,
+      maxBandwidthBytes: 1_000n,
+      capReachedAction: 'PAUSE',
+    });
+    await recordProjectUsage(project.id, { bandwidthBytes: 1_000n, computeRequests: 0n, storageBytes: 0n });
+    const paused = await checkProjectSpendCap(project.id);
+    assert.equal(paused.allowed, false);
+
+    const intent = await createCreditTopUpIntent({
+      projectId: project.id,
+      userId: user.id,
+      packKey: 'TOPUP_190',
+      env: 'testnet',
+    });
+    await applyVerifiedCreditTopUp({
+      intentId: intent.id,
+      userId: user.id,
+      payerPiUserId: user.piUserId,
+      paidMicroPi: 190_000_000n,
+      paymentId: `pay-${crypto.randomUUID()}`,
+      txid: `tx-${crypto.randomUUID()}`,
+    });
+
+    const cap = await prisma.projectSpendCap.findUnique({ where: { projectId: project.id } });
+    assert.equal(cap?.creditBalancePi ?? 0n, 0n);
+    assert.equal(cap?.creditBalanceTestnetPi, 190_000_000n);
+    const stillPaused = await checkProjectSpendCap(project.id);
+    assert.equal(stillPaused.allowed, false);
+  } finally {
+    await cleanupOwner(user.id, project.id);
+  }
+});
+
+test('unpaid overage stays blocked when hard cap is off or only 1 microPi remains', { skip: !HAS_DB }, async () => {
+  const { user, project } = await seedOwnerProject('FREE');
+  try {
+    await updateProjectSpendCap(project.id, user.id, {
+      hardCapEnabled: false,
+      maxComputeRequests: 100_000n,
+      capReachedAction: 'PAUSE',
+    });
+    await recordProjectUsage(project.id, {
+      bandwidthBytes: 0n,
+      computeRequests: 100_010n,
+      storageBytes: 0n,
+    });
+    await prisma.projectSpendCap.update({
+      where: { projectId: project.id },
+      data: { creditBalancePi: 1n, hardCapEnabled: false },
+    });
+    const blocked = await checkProjectSpendCap(project.id);
+    assert.equal(blocked.allowed, false);
+  } finally {
+    await cleanupOwner(user.id, project.id);
+  }
+});
+
+test('approved top-up still credits after intent expiry', { skip: !HAS_DB }, async () => {
+  const { user, project } = await seedOwnerProject();
+  try {
+    const intent = await createCreditTopUpIntent({
+      projectId: project.id,
+      userId: user.id,
+      packKey: 'TOPUP_190',
+      env: 'mainnet',
+    });
+    await prisma.creditTopUpIntent.update({
+      where: { id: intent.id },
+      data: { expiresAt: new Date(Date.now() - 1_000) },
+    });
+    await assert.rejects(
+      () =>
+        applyVerifiedCreditTopUp({
+          intentId: intent.id,
+          userId: user.id,
+          payerPiUserId: user.piUserId,
+          paidMicroPi: 190_000_000n,
+          paymentId: `pay-${crypto.randomUUID()}`,
+          txid: `tx-${crypto.randomUUID()}`,
+        }),
+      /expired/i,
+    );
+    const approved = await createCreditTopUpIntent({
+      projectId: project.id,
+      userId: user.id,
+      packKey: 'TOPUP_190',
+      env: 'mainnet',
+    });
+    await prisma.creditTopUpIntent.update({
+      where: { id: approved.id },
+      data: { expiresAt: new Date(Date.now() - 1_000) },
+    });
+    const credited = await applyVerifiedCreditTopUp({
+      intentId: approved.id,
+      userId: user.id,
+      payerPiUserId: user.piUserId,
+      paidMicroPi: 190_000_000n,
+      paymentId: `pay-${crypto.randomUUID()}`,
+      txid: `tx-${crypto.randomUUID()}`,
+      ignoreExpiry: true,
+    });
+    assert.equal(credited.credited, true);
+  } finally {
+    await cleanupOwner(user.id, project.id);
+  }
+});
+
+test('duplicate txid complete does not leak another user credit balance', { skip: !HAS_DB }, async () => {
+  const priorDev = process.env.CHERRI_DEV_AUTH;
+  const priorNode = process.env.NODE_ENV;
+  process.env.CHERRI_DEV_AUTH = '1';
+  process.env.NODE_ENV = 'test';
+  const owner = await seedOwnerProject();
+  const stranger = await seedOwnerProject();
+  const app = express();
+  app.use(express.json());
+  app.use('/api/billing', billingRouter);
+  const { server, base } = await listen(app);
+  try {
+    const intent = await createCreditTopUpIntent({
+      projectId: owner.project.id,
+      userId: owner.user.id,
+      packKey: 'TOPUP_190',
+      env: 'mainnet',
+    });
+    const txid = `tx-${crypto.randomUUID()}`;
+    await applyVerifiedCreditTopUp({
+      intentId: intent.id,
+      userId: owner.user.id,
+      payerPiUserId: owner.user.piUserId,
+      paidMicroPi: 190_000_000n,
+      paymentId: `pay-${crypto.randomUUID()}`,
+      txid,
+    });
+    const stolen = await jsonFetch(base, '/api/billing/credits/payments/complete', {
+      method: 'POST',
+      token: `dev:${stranger.user.piUserId}:${stranger.user.username}`,
+      body: { paymentId: 'pay-stolen', txid, env: 'mainnet' },
+    });
+    assert.equal(stolen.status, 403);
+    assert.equal(JSON.stringify(stolen.data).includes('creditBalanceMicroPi'), false);
+  } finally {
+    server.close();
+    await cleanupOwner(owner.user.id, owner.project.id);
+    await cleanupOwner(stranger.user.id, stranger.project.id);
+    if (priorDev === undefined) delete process.env.CHERRI_DEV_AUTH;
+    else process.env.CHERRI_DEV_AUTH = priorDev;
+    if (priorNode === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = priorNode;
+  }
+});
+
+test('credit approve and complete reject env mismatch before Pi payment calls', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'routes', 'billing.ts'), 'utf8');
+  const approveIdx = src.indexOf("'/credits/payments/approve'");
+  const completeIdx = src.indexOf("'/credits/payments/complete'");
+  const approveBlock = src.slice(approveIdx, completeIdx);
+  const completeBlock = src.slice(completeIdx);
+  assert.match(approveBlock, /intent\.env !== env/);
+  assert.match(approveBlock, /intent\.status !== 'PENDING'/);
+  assert.match(approveBlock, /expiresAt/);
+  assert.ok(approveBlock.indexOf('intent.env !== env') < approveBlock.indexOf('approvePayment'));
+  assert.ok(approveBlock.indexOf("intent.status !== 'PENDING'") < approveBlock.indexOf('approvePayment'));
+  assert.match(completeBlock, /existing\.userId !== req\.user!\.id/);
+  assert.match(completeBlock, /intent\.env !== env/);
+  assert.ok(completeBlock.indexOf('intent.env !== env') < completeBlock.indexOf('completePayment'));
+  assert.ok(completeBlock.indexOf('intent.status') < completeBlock.indexOf('completePayment'));
 });
 
 test.after(async () => {

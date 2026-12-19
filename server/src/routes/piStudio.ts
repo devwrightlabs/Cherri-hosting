@@ -34,6 +34,7 @@ import {
   ProxySecretsUnavailableError,
 } from '../services/piProxy/projectSecrets';
 import { liveUrlForCid, withLiveUrl } from '../utils/gateway';
+import { assertProjectRole } from '../middleware/requireProjectRole';
 
 export const piStudioRouter = Router({ mergeParams: true });
 piStudioRouter.use(piAuthMiddleware);
@@ -79,9 +80,9 @@ function isHttpUrl(value: string): boolean {
   }
 }
 
-async function loadOwnedProject(projectId: string, userId: string) {
+async function loadAccessibleProject(projectId: string) {
   return prisma.project.findFirst({
-    where: { id: projectId, userId, lifecycleStatus: 'ACTIVE' },
+    where: { id: projectId, lifecycleStatus: 'ACTIVE' },
   });
 }
 
@@ -95,7 +96,9 @@ piStudioRouter.post(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const projectId = getRouteParam(req.params.id);
     try {
-      const project = await loadOwnedProject(projectId, req.user!.id);
+      const access = await assertProjectRole(req, res, projectId, 'DEPLOYER');
+      if (!access) return;
+      const project = await loadAccessibleProject(projectId);
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
         return;
@@ -193,8 +196,10 @@ piStudioRouter.get(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const projectId = getRouteParam(req.params.id);
     try {
+      const access = await assertProjectRole(req, res, projectId, 'VIEWER');
+      if (!access) return;
       const project = await prisma.project.findFirst({
-        where: { id: projectId, userId: req.user!.id },
+        where: { id: access.projectId },
         include: {
           deployments: {
             where: { status: 'ACTIVE' },
@@ -273,7 +278,9 @@ piStudioRouter.patch(
       return;
     }
     try {
-      const project = await loadOwnedProject(projectId, req.user!.id);
+      const access = await assertProjectRole(req, res, projectId, 'ADMIN');
+      if (!access) return;
+      const project = await loadAccessibleProject(projectId);
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
         return;
@@ -352,7 +359,9 @@ piStudioRouter.post(
       return;
     }
     try {
-      const project = await loadOwnedProject(projectId, req.user!.id);
+      const access = await assertProjectRole(req, res, projectId, 'ADMIN');
+      if (!access) return;
+      const project = await loadAccessibleProject(projectId);
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
         return;

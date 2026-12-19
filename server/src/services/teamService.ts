@@ -3,6 +3,7 @@
  *
  * Invites are addressed by Pi username. Access is granted only after the
  * named user accepts. Revoking a member immediately drops ACTIVE access.
+ * Usernames are matched case-insensitively and stored lowercase.
  */
 import crypto from 'crypto';
 import { prisma } from '../utils/prismaClient';
@@ -19,11 +20,23 @@ export class TeamError extends Error {
   }
 }
 
-function normalizeUsername(username: string): string {
-  return username.trim().replace(/^@/, '');
+export function normalizeUsername(username: string): string {
+  return username.trim().replace(/^@/, '').toLowerCase();
 }
 
-export async function listProjectMembers(projectId: string) {
+async function findMemberByUsername(projectId: string, username: string) {
+  return prisma.projectMember.findFirst({
+    where: {
+      projectId,
+      piUsername: { equals: username, mode: 'insensitive' },
+    },
+  });
+}
+
+export async function listProjectMembers(
+  projectId: string,
+  opts: { includeInviteTokens?: boolean } = {},
+) {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
     select: {
@@ -62,6 +75,8 @@ export async function listProjectMembers(projectId: string) {
     },
   });
 
+  const includeTokens = opts.includeInviteTokens === true;
+
   return {
     owner: {
       id: `owner:${project.user.id}`,
@@ -72,7 +87,11 @@ export async function listProjectMembers(projectId: string) {
       isOwner: true,
     },
     members: members.map((m) => ({ ...m, isOwner: false })),
-    invites,
+    invites: invites.map((invite) => {
+      if (includeTokens) return invite;
+      const { token: _token, ...rest } = invite;
+      return rest;
+    }),
   };
 }
 
@@ -94,13 +113,11 @@ export async function inviteMember(opts: {
   });
   if (!project) throw new TeamError(404, 'Project not found');
 
-  if (project.user.username.toLowerCase() === username.toLowerCase()) {
+  if (normalizeUsername(project.user.username) === username) {
     throw new TeamError(400, 'The project owner already has full access.');
   }
 
-  const existing = await prisma.projectMember.findUnique({
-    where: { projectId_piUsername: { projectId: opts.projectId, piUsername: username } },
-  });
+  const existing = await findMemberByUsername(opts.projectId, username);
   if (existing && existing.status === 'ACTIVE') {
     throw new TeamError(409, 'That person is already on this project.');
   }
@@ -113,34 +130,48 @@ export async function inviteMember(opts: {
     select: { id: true, username: true },
   });
 
+  const storedUsername = invitee ? normalizeUsername(invitee.username) : username;
   const token = crypto.randomBytes(24).toString('hex');
   const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
   const role = opts.role as ProjectRole;
 
-  const member = existing
-    ? await prisma.projectMember.update({
-        where: { id: existing.id },
-        data: {
-          status: 'PENDING',
-          role,
-          userId: invitee?.id ?? null,
-          invitedBy: opts.invitedByUserId,
-          piUsername: invitee?.username ?? username,
-        },
-      })
-    : await prisma.projectMember.create({
-        data: {
-          projectId: opts.projectId,
-          userId: invitee?.id ?? null,
-          piUsername: invitee?.username ?? username,
-          role,
-          status: 'PENDING',
-          invitedBy: opts.invitedByUserId,
-        },
-      });
+  let member;
+  try {
+    member = existing
+      ? await prisma.projectMember.update({
+          where: { id: existing.id },
+          data: {
+            status: 'PENDING',
+            role,
+            userId: invitee?.id ?? null,
+            invitedBy: opts.invitedByUserId,
+            piUsername: storedUsername,
+          },
+        })
+      : await prisma.projectMember.create({
+          data: {
+            projectId: opts.projectId,
+            userId: invitee?.id ?? null,
+            piUsername: storedUsername,
+            role,
+            status: 'PENDING',
+            invitedBy: opts.invitedByUserId,
+          },
+        });
+  } catch (err) {
+    const code = err && typeof err === 'object' && 'code' in err ? String((err as { code?: string }).code) : '';
+    if (code === 'P2002') {
+      throw new TeamError(409, 'An invite is already pending for that username.');
+    }
+    throw err;
+  }
 
   await prisma.projectInvite.updateMany({
-    where: { projectId: opts.projectId, piUsername: member.piUsername, status: 'PENDING' },
+    where: {
+      projectId: opts.projectId,
+      piUsername: { equals: storedUsername, mode: 'insensitive' },
+      status: 'PENDING',
+    },
     data: { status: 'REVOKED' },
   });
 
@@ -148,7 +179,7 @@ export async function inviteMember(opts: {
     data: {
       projectId: opts.projectId,
       token,
-      piUsername: member.piUsername,
+      piUsername: storedUsername,
       role,
       invitedBy: opts.invitedByUserId,
       status: 'PENDING',
@@ -232,7 +263,7 @@ export async function acceptInvite(opts: {
     });
     throw new TeamError(410, 'This invite has expired.');
   }
-  if (invite.piUsername.toLowerCase() !== opts.username.toLowerCase()) {
+  if (normalizeUsername(invite.piUsername) !== normalizeUsername(opts.username)) {
     throw new TeamError(403, 'This invite was sent to a different Pi username.');
   }
 
@@ -244,7 +275,7 @@ export async function acceptInvite(opts: {
     data: {
       status: 'ACTIVE',
       userId: opts.userId,
-      piUsername: opts.username,
+      piUsername: normalizeUsername(opts.username),
       role: invite.role,
     },
   });

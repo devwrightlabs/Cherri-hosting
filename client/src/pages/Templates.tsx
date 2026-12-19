@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   BookOpen,
@@ -63,6 +63,17 @@ export default function Templates() {
   const [deploying, setDeploying] = useState(false);
   const [deployError, setDeployError] = useState('');
   const [deployed, setDeployed] = useState<TemplateDeployResult | null>(null);
+  const deployRunId = useRef(0);
+
+  const cancelDeployPoll = () => {
+    deployRunId.current += 1;
+  };
+
+  useEffect(() => {
+    return () => {
+      deployRunId.current += 1;
+    };
+  }, []);
 
   const load = useCallback(() => {
     setIsLoading(true);
@@ -84,7 +95,14 @@ export default function Templates() {
 
   const visible = useMemo(() => filterTemplates(templates, category), [templates, category]);
 
+  const closeDeploy = () => {
+    cancelDeployPoll();
+    setDeploying(false);
+    setDeployTarget(null);
+  };
+
   const openDeploy = (template: TemplateMeta) => {
+    cancelDeployPoll();
     setDeployTarget(template);
     setProjectName(template.name);
     setIpfsAddon(false);
@@ -93,6 +111,7 @@ export default function Templates() {
     setDeployed(null);
     setLivePreviewUrl('');
     setDeployStatus('');
+    setDeploying(false);
   };
 
   const handleDeploy = async () => {
@@ -108,19 +127,24 @@ export default function Templates() {
     }
     setDeploying(true);
     setDeployError('');
+    const runId = deployRunId.current + 1;
+    deployRunId.current = runId;
     try {
       const res = await templatesApi.deploy(deployTarget.id, {
         name,
         ipfsAddon,
         attestation: { agreed: true, termsVersion: AUP_VERSION },
       });
+      if (runId !== deployRunId.current) return;
       setDeployed(res.data);
       setDeployStatus(res.data.deployment?.status ?? 'PENDING');
       success(`Deploying ${deployTarget.name} to Cloudflare Edge`);
       if (res.data.deployment?.id) {
         const started = Date.now();
         while (Date.now() - started < 20_000) {
+          if (runId !== deployRunId.current) return;
           const current = await getDeployment(res.data.deployment.id);
+          if (runId !== deployRunId.current) return;
           setDeployStatus(current.status);
           if (current.status === 'ACTIVE') {
             setLivePreviewUrl(current.previewUrl || current.gateway || '');
@@ -134,9 +158,10 @@ export default function Templates() {
         }
       }
     } catch (err) {
+      if (runId !== deployRunId.current) return;
       setDeployError(extractApiError(err, 'Could not deploy this template. Try again.'));
     } finally {
-      setDeploying(false);
+      if (runId === deployRunId.current) setDeploying(false);
     }
   };
 
@@ -302,14 +327,14 @@ export default function Templates() {
                 </button>
               </div>
             </div>
-            <div className="flex-1 overflow-auto bg-surface-950 p-4 flex justify-center">
+            <div className="flex-1 min-w-0 overflow-auto bg-surface-950 p-4 flex justify-center">
               <iframe
                 title={`${preview.name} live preview`}
                 srcDoc={preview.previewHtml}
                 sandbox="allow-scripts allow-forms"
-                className="bg-white rounded-xl border border-hairline"
+                className="bg-white rounded-xl border border-hairline max-w-full"
                 style={{
-                  width: viewport === 'mobile' ? 375 : '100%',
+                  width: '100%',
                   maxWidth: viewport === 'mobile' ? 375 : preview.previewConfig.desktopWidth,
                   height: 640,
                 }}
@@ -367,7 +392,7 @@ export default function Templates() {
                 <Button
                   variant="secondary"
                   className="w-full justify-center"
-                  onClick={() => setDeployTarget(null)}
+                  onClick={closeDeploy}
                 >
                   Back to templates
                 </Button>
@@ -387,7 +412,7 @@ export default function Templates() {
                     type="button"
                     className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-ink-mut"
                     aria-label="Close deploy"
-                    onClick={() => setDeployTarget(null)}
+                    onClick={closeDeploy}
                   >
                     <X size={18} />
                   </button>

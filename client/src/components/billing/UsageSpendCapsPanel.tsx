@@ -4,6 +4,7 @@ import Badge from '../ui/Badge';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 import Skeleton from '../ui/Skeleton';
+import PaymentConfirmSheet from './PaymentConfirmSheet';
 import { useToast } from '../ui/Toast';
 import {
   billingApi,
@@ -66,9 +67,11 @@ function bytesLabel(value: string): string {
 export default function UsageSpendCapsPanel({
   projectId,
   projectName,
+  canManage = true,
 }: {
   projectId: string;
   projectName?: string;
+  canManage?: boolean;
 }) {
   const { success, error: toastError } = useToast();
   const [usage, setUsage] = useState<ProjectUsage | null>(null);
@@ -76,6 +79,7 @@ export default function UsageSpendCapsPanel({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [payingKey, setPayingKey] = useState<string | null>(null);
+  const [pendingPack, setPendingPack] = useState<CreditPack | null>(null);
 
   const [hardCapEnabled, setHardCapEnabled] = useState(true);
   const [action, setAction] = useState<'THROTTLE' | 'PAUSE'>('PAUSE');
@@ -262,6 +266,7 @@ export default function UsageSpendCapsPanel({
         )}
       </Card>
 
+      {canManage && (
       <Card>
         <h2 className="text-base font-semibold text-ink font-display mb-2">Hard spend cap</h2>
         <p className="text-sm text-ink-mut leading-relaxed mb-4">
@@ -317,12 +322,18 @@ export default function UsageSpendCapsPanel({
             </Button>
           </div>
         </div>
-        <Button className="w-full justify-center mt-4" isLoading={saving} onClick={() => void saveCap()}>
+        <Button
+          variant="secondary"
+          className="w-full justify-center mt-4"
+          isLoading={saving}
+          onClick={() => void saveCap()}
+        >
           Save spend cap
         </Button>
       </Card>
+      )}
 
-      {featured && (
+      {canManage && featured && (
         <Card className="border-cherry-500/30">
           <div className="flex items-start justify-between gap-3 mb-2">
             <h2 className="text-base font-semibold text-ink font-display">{featured.label}</h2>
@@ -335,16 +346,17 @@ export default function UsageSpendCapsPanel({
             <li>Storage credit: {bytesLabel(featured.grants.storageBytes)}</li>
           </ul>
           <Button
+            variant="secondary"
             className="w-full justify-center"
             isLoading={payingKey === featured.key}
-            onClick={() => void buyPack(featured)}
+            onClick={() => setPendingPack(featured)}
           >
             Add {featured.pricePi} Pi credits
           </Button>
         </Card>
       )}
 
-      {packs.filter((p) => p.key !== featured?.key).length > 0 && (
+      {canManage && packs.filter((p) => p.key !== featured?.key).length > 0 && (
         <div className="space-y-3">
           {packs
             .filter((p) => p.key !== featured?.key)
@@ -359,13 +371,32 @@ export default function UsageSpendCapsPanel({
                   variant="secondary"
                   className="w-full justify-center"
                   isLoading={payingKey === pack.key}
-                  onClick={() => void buyPack(pack)}
+                  onClick={() => setPendingPack(pack)}
                 >
                   Add {pack.pricePi} Pi credits
                 </Button>
               </Card>
             ))}
         </div>
+      )}
+
+      {pendingPack && (
+        <PaymentConfirmSheet
+          details={{
+            planName: pendingPack.label,
+            periodLabel: 'Credit top-up',
+            planPi: pendingPack.pricePi,
+            feePi: 0,
+            totalPi: pendingPack.pricePi,
+          }}
+          busy={payingKey === pendingPack.key}
+          onCancel={() => setPendingPack(null)}
+          onConfirm={() => {
+            const pack = pendingPack;
+            setPendingPack(null);
+            void buyPack(pack);
+          }}
+        />
       )}
     </div>
   );
