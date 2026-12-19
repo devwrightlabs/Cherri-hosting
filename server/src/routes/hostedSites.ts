@@ -30,6 +30,7 @@ import {
 } from '../services/hosting/localBundleStore';
 import { serveEdgeRequest } from '../services/hosting/edgeRouter';
 import { getMimeType } from '../utils/deployFiles';
+import { recordTrafficEvent } from '../services/analyticsService';
 
 export const hostedSitesRouter = Router();
 
@@ -145,12 +146,27 @@ hostedSitesRouter.get(
   },
 );
 
-function sendHostedFile(res: Response, filePath: string): void {
+function sendHostedFile(res: Response, filePath: string, projectId?: string): void {
   const mime = getMimeType(path.basename(filePath));
   res.setHeader('Content-Type', mime);
   res.setHeader('Cache-Control', 'public, max-age=60');
   res.removeHeader('X-Frame-Options');
   fs.createReadStream(filePath).pipe(res);
+  if (projectId) {
+    let size = 0;
+    try {
+      size = fs.statSync(filePath).size;
+    } catch {
+      size = 0;
+    }
+    void recordTrafficEvent({
+      projectId,
+      statusCode: 200,
+      bytesTransferred: size,
+      latencyMs: 0,
+      path: filePath,
+    }).catch(() => undefined);
+  }
 }
 
 function serve(projectId: string, versionNumber: number, rest: string, res: Response): void {
@@ -159,7 +175,7 @@ function serve(projectId: string, versionNumber: number, rest: string, res: Resp
     res.status(404).json({ error: 'Hosted file not found.' });
     return;
   }
-  sendHostedFile(res, file);
+  sendHostedFile(res, file, projectId);
 }
 
 /**
