@@ -145,7 +145,7 @@ export default function Dashboard() {
         subtitle="Deploy static sites to Cloudflare Edge, then open the live preview."
       />
 
-      <section className="mx-auto w-full max-w-screen-sm overflow-x-hidden">
+      <section className="mx-auto w-full max-w-[430px] overflow-x-hidden">
         {invitesLoading ? (
           <Card>
             <Skeleton className="h-4 w-32 mb-3" />

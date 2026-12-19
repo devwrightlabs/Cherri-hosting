@@ -15,14 +15,14 @@ interface AppShellProps {
  */
 export default function AppShell({ children, topRight, title, bare = false }: AppShellProps) {
   return (
-    <div className="flex flex-col h-[100dvh] overflow-hidden bg-surface-950">
+    <div className="flex flex-col h-[100dvh] overflow-hidden overflow-x-hidden bg-surface-950">
       <TopBar right={topRight} title={title} />
 
       <main className="flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain">
         {bare ? (
           children
         ) : (
-          <div className="mx-auto w-full max-w-screen-sm px-4 sm:px-6 pt-6 pb-8 space-y-6">
+          <div className="mx-auto w-full max-w-[430px] min-w-0 px-4 pt-6 pb-8 space-y-6">
             {children}
           </div>
         )}

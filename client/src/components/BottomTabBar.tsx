@@ -25,7 +25,7 @@ export default function BottomTabBar() {
       className="shrink-0 bg-surface-950/95 backdrop-blur-md border-t border-hairline overflow-visible"
       style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
-      <div className="max-w-screen-sm mx-auto w-full flex overflow-visible" style={{ height: '56px' }}>
+      <div className="max-w-[430px] mx-auto w-full flex overflow-visible" style={{ height: '56px' }}>
         {left.map((tab) => (
           <TabButton key={tab.to} tab={tab} active={tab.match(pathname)} />
         ))}

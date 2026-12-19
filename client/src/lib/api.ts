@@ -586,6 +586,15 @@ export const billingApi = {
   // Authed: mint a fresh priced quote for one plan, fetched at tap time.
   quote: (plan: string, env: PiEnv) =>
     apiClient.post<{ quote: BillingQuote }>('/billing/quote', { plan, env }),
+  checkoutProvider: () =>
+    apiClient.get<{ provider: 'pipeg' | 'pi-wallet'; fallback: boolean }>('/billing/checkout-provider'),
+  checkout: (quoteId: string, env: PiEnv) =>
+    apiClient.post<{
+      provider: 'pipeg' | 'pi-wallet';
+      fallback: boolean;
+      checkoutId?: string;
+      checkoutUrl?: string;
+    }>('/billing/checkout', { quoteId, env }),
   creditPacks: () => apiClient.get<{ packs: CreditPack[] }>('/billing/credit-packs'),
   approveCreditPayment: (paymentId: string, env: PiEnv) =>
     apiClient.post('/billing/credits/payments/approve', { paymentId, env }),

@@ -27,6 +27,7 @@ import {
   verifyPayment,
 } from '../services/piPaymentService';
 import { prisma } from '../utils/prismaClient';
+import { createPiPegCheckout, isPiPegConfigured } from '../services/billing/pipegAdapter';
 
 export const billingRouter = Router();
 
@@ -290,6 +291,62 @@ billingRouter.post(
  */
 billingRouter.get('/catalog', (_req: AuthenticatedRequest, res: Response): void => {
   res.json({ currency: 'USD', plans: Object.values(PLAN_CATALOG) });
+});
+
+/**
+ * GET /api/billing/checkout-provider — which checkout path is active.
+ * PiPeg is used only when both PIPEG_API_URL and PIPEG_API_KEY are set.
+ */
+billingRouter.get('/checkout-provider', (_req: AuthenticatedRequest, res: Response): void => {
+  const pipeg = isPiPegConfigured();
+  res.json({
+    provider: pipeg ? 'pipeg' : 'pi-wallet',
+    fallback: !pipeg,
+  });
+});
+
+/**
+ * POST /api/billing/checkout — start PiPeg checkout for an existing quote,
+ * or return the Pi Wallet fallback when PiPeg is not configured.
+ */
+billingRouter.post('/checkout', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const schema = z.object({
+    quoteId: z.string().min(1),
+    env: z.enum(['testnet', 'mainnet']).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'quoteId is required' });
+    return;
+  }
+
+  if (!isPiPegConfigured()) {
+    res.json({
+      provider: 'pi-wallet',
+      fallback: true,
+    });
+    return;
+  }
+
+  try {
+    const quote = await prisma.paymentQuote.findUnique({ where: { id: parsed.data.quoteId } });
+    if (!quote || quote.userId !== req.user!.id) {
+      res.status(404).json({ error: 'Quote not found' });
+      return;
+    }
+    const env = normalizePiEnv(parsed.data.env ?? quote.env);
+    const session = await createPiPegCheckout({
+      quoteId: quote.id,
+      plan: quote.plan,
+      amountPi: quote.quotedPiAmount.toString(),
+      env,
+      userId: req.user!.id,
+    });
+    res.json(session);
+  } catch (err) {
+    logger.error('Failed to start PiPeg checkout', { error: err });
+    res.status(502).json({ error: 'PiPeg checkout is unavailable. Use Pi Wallet instead.', fallback: true, provider: 'pi-wallet' });
+  }
 });
 
 /**
