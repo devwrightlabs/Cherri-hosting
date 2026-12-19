@@ -52,6 +52,11 @@ test('pricing FAQ describes Cloudflare Edge as default and IPFS as optional', ()
   assert.match(pricing, /IPFS add-on|optional add-on|optional IPFS/i);
 });
 
+test('homepage and pricing header logo links meet the 44px tap target', () => {
+  assert.match(read('src/pages/Landing.tsx'), /inline-flex min-h-\[44px\] items-center gap-2/);
+  assert.match(read('src/pages/Pricing.tsx'), /inline-flex min-h-\[44px\] items-center gap-2/);
+});
+
 test('pricing UI labels estimated Pi rates instead of hanging on updating copy', () => {
   const pricing = read('src/pages/Pricing.tsx');
   const landing = read('src/pages/Landing.tsx');

@@ -397,7 +397,7 @@ export default function Pricing() {
     <div className="min-h-[100dvh] bg-surface-950">
       <header className="safe-top bg-surface-950/90 backdrop-blur-md border-b border-hairline">
         <div className="h-14 px-4 sm:px-6 flex items-center max-w-screen-sm mx-auto w-full">
-          <Link to="/" className="flex items-center gap-2">
+          <Link to="/" className="inline-flex min-h-[44px] items-center gap-2">
             <LogoMark size={26} />
             <span className="font-display font-bold text-ink text-[15px] tracking-tight">
               Cherri Hosting
