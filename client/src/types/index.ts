@@ -5,6 +5,7 @@ export type DeploymentStatus =
   | 'UPLOADING'
   | 'PINNING'
   | 'ACTIVE'
+  | 'SUPERSEDED'
   | 'FAILED'
   | 'PENDING_REVIEW'
   | 'REJECTED';
@@ -41,6 +42,7 @@ export interface Project {
   createdAt: string;
   updatedAt: string;
   deployments: Deployment[];
+  activeDeploymentId?: string | null;
   /** Present only when the project has a provisioned backend. */
   backendService?: BackendBackupStatus | null;
   _count?: { deployments: number };
@@ -71,15 +73,86 @@ export interface Deployment {
   /** Honest detail for INDETERMINATE / FAILED live checks. */
   liveCheckDetail?: string | null;
   liveCheckAt?: string | null;
-  hostingTarget?: 'CLOUDFLARE' | 'CLOUDFLARE_IPFS' | string;
+  version?: number;
   versionNumber?: number;
+  sourceNote?: string | null;
+  hostingTarget?: 'CLOUDFLARE' | 'CLOUDFLARE_IPFS' | string;
   previewUrl?: string | null;
   cloudflareDeploymentId?: string | null;
   isCurrent?: boolean;
   ipfsPinned?: boolean;
   ipfsAddonMessage?: string | null;
+  durationMs?: number | null;
+  rolledBackFromId?: string | null;
+  rolledBackAt?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export type TimelineStepName =
+  | 'queued'
+  | 'validating'
+  | 'building'
+  | 'uploading'
+  | 'publishing'
+  | 'live'
+  | 'failed';
+
+export type TimelineStepStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped';
+export type LogLevel = 'info' | 'warn' | 'error';
+
+export interface TimelineStep {
+  step: TimelineStepName;
+  status: TimelineStepStatus;
+  startedAt: string | null;
+  finishedAt: string | null;
+  durationMs: number | null;
+  detail: string | null;
+}
+
+export interface DeploymentLogLine {
+  id: string;
+  seq: number;
+  level: LogLevel;
+  message: string;
+  step: string | null;
+  createdAt: string;
+}
+
+export interface DeploymentLogsPayload {
+  deploymentId: string;
+  version: number;
+  status: string;
+  timeline: TimelineStep[];
+  lines: DeploymentLogLine[];
+  nextCursor: number | null;
+  totalLines: number;
+}
+
+export interface DeploymentHistoryItem {
+  id: string;
+  version: number;
+  versionLabel: string;
+  status: string;
+  isActive: boolean;
+  cid: string;
+  gateway: string;
+  size: string;
+  durationMs: number | null;
+  hostingTarget: string;
+  sourceNote: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+  rolledBackFromId: string | null;
+  rolledBackBy: string | null;
+  rolledBackAt: string | null;
+  failureReason: string | null;
+}
+
+export interface DeploymentHistoryPayload {
+  projectId: string;
+  activeDeploymentId: string | null;
+  deployments: DeploymentHistoryItem[];
 }
 
 export interface Subscription {
