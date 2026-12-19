@@ -13,6 +13,7 @@
 import { prisma } from '../../utils/prismaClient';
 import { logger } from '../../utils/logger';
 import { notifyOnce } from '../notificationService';
+import { resolveProjectAccess } from '../projectAccess';
 import {
   BANDWIDTH_MICROP_I_PER_GB,
   BYTES_PER_GB,
@@ -206,8 +207,12 @@ function parseBigIntField(value: unknown, field: string): bigint | undefined {
 }
 
 async function loadOwnedProject(projectId: string, userId: string) {
+  const access = await resolveProjectAccess(projectId, userId);
+  if (!access) {
+    throw new UsageMeteringError('Project not found', 404);
+  }
   const project = await prisma.project.findFirst({
-    where: { id: projectId, userId },
+    where: { id: access.projectId },
     include: { user: { select: { id: true, tier: true, piUserId: true } } },
   });
   if (!project) {

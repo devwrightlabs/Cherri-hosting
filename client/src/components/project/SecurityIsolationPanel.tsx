@@ -18,6 +18,7 @@ import {
 
 interface SecurityIsolationPanelProps {
   projectId: string;
+  canScan?: boolean;
 }
 
 function formatCap(bytes: number): string {
@@ -25,7 +26,10 @@ function formatCap(bytes: number): string {
   return `${Math.round(bytes / 1024)} KB`;
 }
 
-export default function SecurityIsolationPanel({ projectId }: SecurityIsolationPanelProps) {
+export default function SecurityIsolationPanel({
+  projectId,
+  canScan = true,
+}: SecurityIsolationPanelProps) {
   const [isolation, setIsolation] = useState<ProjectIsolationResponse | null>(null);
   const [scans, setScans] = useState<PreDeployScanReport[]>([]);
   const [loading, setLoading] = useState(true);
@@ -96,6 +100,7 @@ export default function SecurityIsolationPanel({ projectId }: SecurityIsolationP
             for Pi passphrase phishing, fake wallet logins, and malicious scripts before publish.
           </p>
         </div>
+        {canScan && (
         <Button
           size="sm"
           variant="secondary"
@@ -105,6 +110,7 @@ export default function SecurityIsolationPanel({ projectId }: SecurityIsolationP
         >
           Scan now
         </Button>
+        )}
       </div>
 
       {error && (

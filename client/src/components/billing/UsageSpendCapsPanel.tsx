@@ -66,9 +66,11 @@ function bytesLabel(value: string): string {
 export default function UsageSpendCapsPanel({
   projectId,
   projectName,
+  canManage = true,
 }: {
   projectId: string;
   projectName?: string;
+  canManage?: boolean;
 }) {
   const { success, error: toastError } = useToast();
   const [usage, setUsage] = useState<ProjectUsage | null>(null);
@@ -262,6 +264,7 @@ export default function UsageSpendCapsPanel({
         )}
       </Card>
 
+      {canManage && (
       <Card>
         <h2 className="text-base font-semibold text-ink font-display mb-2">Hard spend cap</h2>
         <p className="text-sm text-ink-mut leading-relaxed mb-4">
@@ -321,8 +324,9 @@ export default function UsageSpendCapsPanel({
           Save spend cap
         </Button>
       </Card>
+      )}
 
-      {featured && (
+      {canManage && featured && (
         <Card className="border-cherry-500/30">
           <div className="flex items-start justify-between gap-3 mb-2">
             <h2 className="text-base font-semibold text-ink font-display">{featured.label}</h2>
@@ -344,7 +348,7 @@ export default function UsageSpendCapsPanel({
         </Card>
       )}
 
-      {packs.filter((p) => p.key !== featured?.key).length > 0 && (
+      {canManage && packs.filter((p) => p.key !== featured?.key).length > 0 && (
         <div className="space-y-3">
           {packs
             .filter((p) => p.key !== featured?.key)

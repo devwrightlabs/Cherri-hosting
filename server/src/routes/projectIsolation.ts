@@ -12,13 +12,14 @@ import {
   scanAndPersist,
 } from '../services/security/scanReports';
 import { getStage, findLatestStageForProject } from '../services/stagingStore';
+import { assertProjectRole } from '../middleware/requireProjectRole';
 
 export const projectIsolationRouter = Router();
 projectIsolationRouter.use(piAuthMiddleware);
 
-async function loadOwnedProject(projectId: string, userId: string) {
+async function loadAccessibleProject(projectId: string) {
   return prisma.project.findFirst({
-    where: { id: projectId, userId },
+    where: { id: projectId },
     select: { id: true, name: true },
   });
 }
@@ -32,7 +33,9 @@ projectIsolationRouter.get(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const projectId = getRouteParam(req.params.id);
     try {
-      const project = await loadOwnedProject(projectId, req.user!.id);
+      const access = await assertProjectRole(req, res, projectId, 'VIEWER');
+      if (!access) return;
+      const project = await loadAccessibleProject(projectId);
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
         return;
@@ -64,7 +67,9 @@ projectIsolationRouter.get(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const projectId = getRouteParam(req.params.id);
     try {
-      const project = await loadOwnedProject(projectId, req.user!.id);
+      const access = await assertProjectRole(req, res, projectId, 'VIEWER');
+      if (!access) return;
+      const project = await loadAccessibleProject(projectId);
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
         return;
@@ -91,7 +96,9 @@ projectIsolationRouter.post(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const projectId = getRouteParam(req.params.id);
     try {
-      const project = await loadOwnedProject(projectId, req.user!.id);
+      const access = await assertProjectRole(req, res, projectId, 'DEPLOYER');
+      if (!access) return;
+      const project = await loadAccessibleProject(projectId);
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
         return;
