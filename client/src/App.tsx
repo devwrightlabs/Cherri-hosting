@@ -11,6 +11,7 @@ import Account from './pages/Account';
 import Billing from './pages/Billing';
 import ProjectDetail from './pages/ProjectDetail';
 import { SupportList, SupportDetail } from './pages/Support';
+import FullstackStarters from './pages/FullstackStarters';
 import ProtectedRoute from './components/ProtectedRoute';
 
 const router = createBrowserRouter([
@@ -53,6 +54,14 @@ const router = createBrowserRouter([
     element: (
       <ProtectedRoute>
         <ProjectDetail />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/starters',
+    element: (
+      <ProtectedRoute>
+        <FullstackStarters />
       </ProtectedRoute>
     ),
   },
