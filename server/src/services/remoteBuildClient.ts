@@ -1,348 +1,251 @@
 /**
- * Client for the isolated build worker.
+ * API-side client for the isolated build worker.
  *
- * The app sends source files and polls status, logs, and the built artifact.
- * Transport failures, auth failures, and timeouts are returned as build
- * failures. This module never falls back to running the build locally.
+ * Sends the source zip, polls status, and downloads the output zip. Every
+ * request is HMAC-signed. This module does not spawn a local build and does
+ * not read or forward Cherri secrets.
  */
 
-import crypto from 'crypto';
-import AdmZip from 'adm-zip';
-import { DeployFile, getMimeType, shouldIgnoreFile } from '../utils/deployFiles';
-import { buildAuthHeaders } from '../worker/auth';
-import type { WorkerBuildFile, WorkerBuildSnapshot, WorkerBuildSubmit, WorkerLogPage } from '../worker/protocol';
-import { WORKER_BUILD_ID_RE } from '../worker/protocol';
-import { MAX_OUTPUT_BYTES, MAX_OUTPUT_FILES } from './buildExecutor';
+import { DeployFile } from '../utils/deployFiles';
+import { signedHeaders } from './buildWorkerAuth';
+import { unzipArchive, zipSourceFiles, ArchiveRejectedError } from './buildWorkerArchive';
+import { maxSourceBytes } from './buildWorkerConfig';
+import type { BuildOutput, BuildStatus, PackageManager } from './buildService';
 import type { BuildSecurityDisclosure } from './buildSecurity';
-import type { BuildStatus, PackageManager } from './buildTypes';
 
-export class RemoteBuildError extends Error {
-  readonly kind: 'auth' | 'timeout' | 'unreachable' | 'rejected' | 'protocol';
+export const REMOTE_BUILD_DEADLINE_MS = 11 * 60 * 1000;
 
-  constructor(kind: RemoteBuildError['kind'], message: string) {
-    super(message);
-    this.name = 'RemoteBuildError';
-    this.kind = kind;
+export type RemoteBuildResult =
+  | {
+      ok: true;
+      output: BuildOutput;
+      security?: BuildSecurityDisclosure;
+      logs: string;
+    }
+  | { ok: false; error: string; security?: BuildSecurityDisclosure; logs: string };
+
+interface StatusBody {
+  jobId?: string;
+  status?: BuildStatus;
+  error?: string;
+  logs?: string;
+  outputDir?: string;
+  packageManager?: PackageManager;
+  security?: BuildSecurityDisclosure;
+}
+
+function joinUrl(baseUrl: string, path: string): URL {
+  const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+  return new URL(path.replace(/^\//, ''), base);
+}
+
+async function signedFetch(input: {
+  secret: string;
+  method: 'GET' | 'POST';
+  url: URL;
+  packageManager?: string;
+  body?: Buffer;
+  timeoutMs: number;
+}): Promise<Response> {
+  const body = input.body ?? Buffer.alloc(0);
+  const headers = signedHeaders({
+    secret: input.secret,
+    method: input.method,
+    path: input.url.pathname,
+    packageManager: input.packageManager,
+    body,
+  });
+  if (input.method === 'POST') headers['content-type'] = 'application/zip';
+  return fetch(input.url, {
+    method: input.method,
+    headers,
+    body: input.method === 'POST' ? body : undefined,
+    signal: AbortSignal.timeout(input.timeoutMs),
+  });
+}
+
+async function errorMessage(res: Response): Promise<string> {
+  if (res.status === 401) {
+    return 'The build worker rejected the request. BUILD_WORKER_SECRET must match on the API and the worker.';
   }
-}
-
-export interface RemoteBuildClientOptions {
-  baseUrl: string;
-  token: string;
-  fetchImpl?: typeof fetch;
-  now?: () => number;
-  requestTimeoutMs?: number;
-}
-
-export interface RemoteBuildClient {
-  submit(body: WorkerBuildSubmit): Promise<{ id: string }>;
-  getStatus(id: string): Promise<WorkerBuildSnapshot>;
-  getLogs(id: string, offset: number): Promise<WorkerLogPage>;
-  getArtifact(id: string): Promise<DeployFile[]>;
-  cancel(id: string): Promise<void>;
-}
-
-const NOT_ON_APP_SERVER = 'The build was not run on the app server.';
-
-function joinUrl(baseUrl: string, pathAndQuery: string): string {
-  return `${baseUrl.replace(/\/$/, '')}${pathAndQuery}`;
-}
-
-/** Path + query the worker will see in `req.originalUrl`. */
-export function signaturePath(baseUrl: string, pathAndQuery: string): string {
-  const url = new URL(joinUrl(baseUrl, pathAndQuery));
-  return `${url.pathname}${url.search}`;
-}
-
-function isTimeoutError(err: unknown): boolean {
-  const name = err && typeof err === 'object' && 'name' in err ? String((err as { name: unknown }).name) : '';
-  return name === 'TimeoutError' || name === 'AbortError';
-}
-
-function safeServerError(parsed: unknown, fallback: string): string {
-  if (!parsed || typeof parsed !== 'object') return fallback;
-  const error = (parsed as { error?: unknown }).error;
-  if (typeof error !== 'string') return fallback;
-  const trimmed = error.trim();
-  if (!trimmed || trimmed.length > 300 || /[\r\n]/.test(trimmed)) return fallback;
-  return trimmed;
-}
-
-async function readJson(buffer: Buffer): Promise<unknown> {
+  if (res.status === 413) {
+    return 'The project is too large for the build worker.';
+  }
+  if (res.status === 429) {
+    return 'The build worker is already running another build.';
+  }
   try {
-    return JSON.parse(buffer.toString('utf8'));
+    const data = (await res.json()) as { error?: unknown };
+    if (typeof data.error === 'string' && data.error.length > 0 && data.error.length < 400) {
+      return data.error;
+    }
   } catch {
-    return null;
+    // non-JSON body — fall through to the status line
   }
+  return `Build worker returned HTTP ${res.status}.`;
 }
-
-export function createRemoteBuildClient(opts: RemoteBuildClientOptions): RemoteBuildClient {
-  const fetchImpl = opts.fetchImpl ?? fetch;
-  const now = opts.now ?? Date.now;
-  const requestTimeoutMs = opts.requestTimeoutMs ?? 30_000;
-  const baseUrl = opts.baseUrl.replace(/\/$/, '');
-
-  async function request(
-    method: string,
-    pathAndQuery: string,
-    body?: Buffer,
-  ): Promise<{ status: number; buffer: Buffer; contentType: string }> {
-    const payload = body ?? Buffer.alloc(0);
-    const headers: Record<string, string> = {
-      ...buildAuthHeaders({
-        token: opts.token,
-        method,
-        path: signaturePath(baseUrl, pathAndQuery),
-        body: payload,
-        now: now(),
-      }),
-      accept: 'application/json, application/zip',
-    };
-    if (payload.length > 0) headers['content-type'] = 'application/json';
-
-    let response: Response;
-    try {
-      response = await fetchImpl(joinUrl(baseUrl, pathAndQuery), {
-        method,
-        headers,
-        body: payload.length > 0 ? payload : undefined,
-        signal: AbortSignal.timeout(requestTimeoutMs),
-      });
-    } catch (err) {
-      if (isTimeoutError(err)) {
-        throw new RemoteBuildError(
-          'timeout',
-          `The build worker did not respond in time. ${NOT_ON_APP_SERVER}`,
-        );
-      }
-      throw new RemoteBuildError('unreachable', `The build worker could not be reached. ${NOT_ON_APP_SERVER}`);
-    }
-
-    const buffer = Buffer.from(await response.arrayBuffer());
-    return {
-      status: response.status,
-      buffer,
-      contentType: response.headers.get('content-type') ?? '',
-    };
-  }
-
-  function authRejected(): RemoteBuildError {
-    return new RemoteBuildError(
-      'auth',
-      `The build worker rejected the request. Check BUILD_WORKER_TOKEN. ${NOT_ON_APP_SERVER}`,
-    );
-  }
-
-  async function requestJson<T>(method: string, pathAndQuery: string, body?: Buffer, fallback?: string): Promise<T> {
-    const res = await request(method, pathAndQuery, body);
-    const parsed = await readJson(res.buffer);
-    if (res.status === 401 || res.status === 403) {
-      throw authRejected();
-    }
-    if (res.status >= 400) {
-      const detail = safeServerError(parsed, fallback ?? 'The build worker rejected the build.');
-      if (res.status === 413) {
-        throw new RemoteBuildError('rejected', `The project is too large for the build worker. ${NOT_ON_APP_SERVER}`);
-      }
-      throw new RemoteBuildError('rejected', `${detail} ${NOT_ON_APP_SERVER}`.replace(/\s+/g, ' ').trim());
-    }
-    if (parsed === null) {
-      throw new RemoteBuildError('protocol', `The build worker returned a response that was not JSON. ${NOT_ON_APP_SERVER}`);
-    }
-    return parsed as T;
-  }
-
-  return {
-    async submit(body) {
-      if (!WORKER_BUILD_ID_RE.test(body.id)) {
-        throw new RemoteBuildError('protocol', `Build id was rejected. ${NOT_ON_APP_SERVER}`);
-      }
-      const payload = Buffer.from(JSON.stringify(body));
-      const accepted = await requestJson<{ id?: string }>('POST', '/v1/builds', payload, 'The build worker did not accept the build.');
-      if (accepted.id !== body.id) {
-        throw new RemoteBuildError('protocol', `The build worker accepted a different build id. ${NOT_ON_APP_SERVER}`);
-      }
-      return { id: body.id };
-    },
-    async getStatus(id) {
-      return requestJson<WorkerBuildSnapshot>('GET', `/v1/builds/${id}`, undefined, 'The build worker lost the build.');
-    },
-    async getLogs(id, offset) {
-      return requestJson<WorkerLogPage>(
-        'GET',
-        `/v1/builds/${id}/logs?offset=${encodeURIComponent(String(offset))}`,
-      );
-    },
-    async getArtifact(id) {
-      const res = await request('GET', `/v1/builds/${id}/artifact`);
-      if (res.status === 401 || res.status === 403) throw authRejected();
-      if (res.status >= 400) {
-        const parsed = await readJson(res.buffer);
-        const detail = safeServerError(parsed, 'Build output is not ready.');
-        throw new RemoteBuildError('rejected', `${detail} ${NOT_ON_APP_SERVER}`);
-      }
-      return unzipBuildOutput(res.buffer);
-    },
-    async cancel(id) {
-      const res = await request('DELETE', `/v1/builds/${id}`);
-      if (res.status === 401 || res.status === 403) throw authRejected();
-      if (res.status === 404) return;
-      if (res.status >= 400) {
-        throw new RemoteBuildError('rejected', `The build worker could not cancel the build. ${NOT_ON_APP_SERVER}`);
-      }
-    },
-  };
-}
-
-export function encodeBuildFiles(files: DeployFile[]): WorkerBuildFile[] {
-  return files.map((file) => ({
-    path: file.path,
-    contentBase64: file.buffer.toString('base64'),
-  }));
-}
-
-/** Unzip a worker artifact. Entries that escape the archive root are dropped. */
-export function unzipBuildOutput(buffer: Buffer): DeployFile[] {
-  let zip: AdmZip;
-  try {
-    zip = new AdmZip(buffer);
-  } catch {
-    throw new RemoteBuildError('protocol', `The build worker returned an unreadable artifact. ${NOT_ON_APP_SERVER}`);
-  }
-  const out: DeployFile[] = [];
-  let total = 0;
-  for (const entry of zip.getEntries()) {
-    if (entry.isDirectory) continue;
-    const rel = entry.entryName.replace(/\\/g, '/').replace(/^\/+/, '');
-    if (!rel || pathEscapes(rel) || shouldIgnoreFile(rel)) continue;
-    const data = entry.getData();
-    total += data.length;
-    if (out.length + 1 > MAX_OUTPUT_FILES) {
-      throw new RemoteBuildError('rejected', `Build output has more than ${MAX_OUTPUT_FILES} files. ${NOT_ON_APP_SERVER}`);
-    }
-    if (total > MAX_OUTPUT_BYTES) {
-      throw new RemoteBuildError('rejected', `Build output exceeds the 1 GB limit. ${NOT_ON_APP_SERVER}`);
-    }
-    out.push({ buffer: data, path: rel, mimeType: getMimeType(rel) });
-  }
-  if (out.length === 0) {
-    throw new RemoteBuildError('protocol', `The build worker returned an empty artifact. ${NOT_ON_APP_SERVER}`);
-  }
-  return out;
-}
-
-function pathEscapes(rel: string): boolean {
-  if (rel.startsWith('/') || /^[A-Za-z]:/.test(rel)) return true;
-  return rel.split('/').some((seg) => seg === '..' || seg === '');
-}
-
-export interface RunRemoteBuildOptions {
-  baseUrl: string;
-  token: string;
-  packageManager: PackageManager;
-  files: DeployFile[];
-  onLog?: (chunk: string) => void;
-  onStatus?: (status: BuildStatus) => void;
-  onSecurity?: (security: BuildSecurityDisclosure) => void;
-  fetchImpl?: typeof fetch;
-  now?: () => number;
-  requestTimeoutMs?: number;
-  pollIntervalMs?: number;
-  overallTimeoutMs?: number;
-  client?: RemoteBuildClient;
-}
-
-export type RunRemoteBuildResult =
-  | { ok: true; files: DeployFile[]; outputDir: string }
-  | { ok: false; error: string };
-
-const DEFAULT_OVERALL_TIMEOUT_MS = 11 * 60 * 1000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function errorMessage(err: unknown): string {
-  if (err instanceof RemoteBuildError) return err.message;
-  return `The build worker could not be reached. ${NOT_ON_APP_SERVER}`;
-}
-
-function isImmediateFailure(err: unknown): boolean {
-  return err instanceof RemoteBuildError && (err.kind === 'auth' || err.kind === 'protocol' || err.kind === 'rejected');
-}
-
 /**
- * Submit a build and wait until the worker finishes, times out, or becomes
- * unreachable. Cancellation is best-effort when we stop waiting.
+ * Run one build on the remote worker. Throws only on programmer errors;
+ * transport and protocol failures come back as `{ ok: false }`.
  */
-export async function runRemoteBuild(opts: RunRemoteBuildOptions): Promise<RunRemoteBuildResult> {
-  const client =
-    opts.client ??
-    createRemoteBuildClient({
-      baseUrl: opts.baseUrl,
-      token: opts.token,
-      fetchImpl: opts.fetchImpl,
-      now: opts.now,
-      requestTimeoutMs: opts.requestTimeoutMs,
-    });
-  const id = crypto.randomBytes(16).toString('hex');
-  const pollIntervalMs = opts.pollIntervalMs ?? 1000;
-  const deadline = Date.now() + (opts.overallTimeoutMs ?? DEFAULT_OVERALL_TIMEOUT_MS);
+export async function runRemoteBuild(opts: {
+  baseUrl: string;
+  secret: string;
+  jobId: string;
+  packageManager: PackageManager;
+  files: DeployFile[];
+  onLog?: (logs: string) => void;
+  onStatus?: (status: BuildStatus) => void;
+  pollIntervalMs?: number;
+  deadlineMs?: number;
+}): Promise<RemoteBuildResult> {
+  const archive = zipSourceFiles(opts.files);
+  const limit = maxSourceBytes();
+  if (archive.length > limit) {
+    return {
+      ok: false,
+      logs: '',
+      error: 'The project is too large for the build worker.',
+    };
+  }
+  if (archive.length === 0) {
+    return { ok: false, logs: '', error: 'Nothing left to build after secret files were removed.' };
+  }
 
+  const jobPath = `v1/jobs/${opts.jobId}`;
+  let post: Response;
   try {
-    await client.submit({
-      id,
+    post = await signedFetch({
+      secret: opts.secret,
+      method: 'POST',
+      url: joinUrl(opts.baseUrl, jobPath),
       packageManager: opts.packageManager,
-      files: encodeBuildFiles(opts.files),
+      body: archive,
+      timeoutMs: 120_000,
     });
-  } catch (err) {
-    await client.cancel(id).catch(() => {});
-    return { ok: false, error: errorMessage(err) };
+  } catch {
+    return {
+      ok: false,
+      logs: '',
+      error:
+        'Could not reach the isolated build worker. The build was not run on the API server.',
+    };
+  }
+  if (post.status !== 202 && post.status !== 200) {
+    return { ok: false, logs: '', error: await errorMessage(post) };
   }
 
-  let offset = 0;
-  let failures = 0;
+  const deadline = Date.now() + (opts.deadlineMs ?? REMOTE_BUILD_DEADLINE_MS);
+  const interval = opts.pollIntervalMs ?? 1000;
+  let lastLogs = '';
+  let security: BuildSecurityDisclosure | undefined;
+
   while (Date.now() < deadline) {
-    let snapshot: WorkerBuildSnapshot;
+    let statusRes: Response;
     try {
-      snapshot = await client.getStatus(id);
-      failures = 0;
-    } catch (err) {
-      failures += 1;
-      if (isImmediateFailure(err) || failures >= 3) {
-        await client.cancel(id).catch(() => {});
-        return { ok: false, error: errorMessage(err) };
-      }
-      await sleep(pollIntervalMs);
-      continue;
-    }
-
-    if (snapshot.security) opts.onSecurity?.(snapshot.security);
-    try {
-      const page = await client.getLogs(id, offset);
-      if (page.text) opts.onLog?.(page.text);
-      offset = page.nextOffset;
+      statusRes = await signedFetch({
+        secret: opts.secret,
+        method: 'GET',
+        url: joinUrl(opts.baseUrl, jobPath),
+        timeoutMs: 20_000,
+      });
     } catch {
-      // Status is the source of truth; a single log poll failure is retried next loop.
+      return {
+        ok: false,
+        logs: lastLogs,
+        security,
+        error:
+          'Lost contact with the isolated build worker. The build was not run on the API server.',
+      };
+    }
+    if (statusRes.status === 404) {
+      return {
+        ok: false,
+        logs: lastLogs,
+        security,
+        error: 'The build worker lost this job (it may have restarted). Start the build again.',
+      };
+    }
+    if (!statusRes.ok) {
+      return { ok: false, logs: lastLogs, security, error: await errorMessage(statusRes) };
     }
 
-    if (snapshot.status === 'FAILED') {
-      return { ok: false, error: snapshot.error || 'Build failed.' };
+    const body = (await statusRes.json()) as StatusBody;
+    if (typeof body.logs === 'string') {
+      lastLogs = body.logs;
+      opts.onLog?.(body.logs);
     }
-    if (snapshot.status === 'DONE') {
+    if (body.security) security = body.security;
+    if (body.status) opts.onStatus?.(body.status);
+
+    if (body.status === 'FAILED') {
+      return {
+        ok: false,
+        logs: lastLogs,
+        security,
+        error: body.error?.trim() || 'The build failed on the isolated worker.',
+      };
+    }
+    if (body.status === 'DONE') {
+      const outputDir = body.outputDir?.trim();
+      const packageManager = body.packageManager ?? opts.packageManager;
+      if (!outputDir) {
+        return {
+          ok: false,
+          logs: lastLogs,
+          security,
+          error: 'The build worker finished without reporting an output folder.',
+        };
+      }
+      let artifact: Response;
       try {
-        const page = await client.getLogs(id, offset);
-        if (page.text) opts.onLog?.(page.text);
-        const files = await client.getArtifact(id);
-        return { ok: true, files, outputDir: snapshot.outputDir || 'dist' };
+        artifact = await signedFetch({
+          secret: opts.secret,
+          method: 'GET',
+          url: joinUrl(opts.baseUrl, `${jobPath}/artifact`),
+          timeoutMs: 120_000,
+        });
+      } catch {
+        return {
+          ok: false,
+          logs: lastLogs,
+          security,
+          error: 'Could not download the build output from the isolated worker.',
+        };
+      }
+      if (!artifact.ok) {
+        return { ok: false, logs: lastLogs, security, error: await errorMessage(artifact) };
+      }
+      const bytes = Buffer.from(await artifact.arrayBuffer());
+      try {
+        const files = unzipArchive(bytes, limit);
+        return {
+          ok: true,
+          logs: lastLogs,
+          security,
+          output: { files, outputDir, packageManager },
+        };
       } catch (err) {
-        return { ok: false, error: errorMessage(err) };
+        const message =
+          err instanceof ArchiveRejectedError
+            ? err.message
+            : 'The build worker returned an output archive that could not be read.';
+        return { ok: false, logs: lastLogs, security, error: message };
       }
     }
-    opts.onStatus?.(snapshot.status);
-    await sleep(pollIntervalMs);
+
+    await sleep(interval);
   }
 
-  await client.cancel(id).catch(() => {});
-  return { ok: false, error: `The build worker timed out. ${NOT_ON_APP_SERVER}` };
+  return {
+    ok: false,
+    logs: lastLogs,
+    security,
+    error: 'The isolated build worker did not finish before the deadline.',
+  };
 }

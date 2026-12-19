@@ -175,58 +175,26 @@ test('resourceWrapper with no limits still exec-replaces cleanly', () => {
   assert.equal(w.args[1], 'exec "$@"');
 });
 
-test('build isolation never claims a container, in any runner mode', () => {
-  const local = withEnv(
+test('build isolation is honest: the API process never claims a container', () => {
+  withEnv(
     {
-      NODE_ENV: 'development',
-      BUILD_RUNNER: 'local',
+      CHERRI_BUILD_WORKER: undefined,
       BUILD_WORKER_URL: undefined,
-      BUILD_WORKER_TOKEN: undefined,
-    },
-    () => getBuildIsolation(),
-  );
-  assert.equal(local.runner, 'local-hardened');
-  assert.equal(local.containerized, false);
-  assert.equal(local.secretIsolated, false);
-  assert.ok(local.protections.length > 0);
-  assert.ok(local.limitations.length > 0);
-
-  const remote = withEnv(
-    {
-      NODE_ENV: 'production',
-      BUILD_RUNNER: undefined,
-      BUILD_WORKER_URL: 'http://build-worker:4100',
-      BUILD_WORKER_TOKEN: 'remote-token-not-a-container',
+      BUILD_WORKER_SECRET: undefined,
     },
     () => {
-      const described = describeRemoteBuilder();
-      assert.equal(described.available, true);
-      assert.equal(described.reason.includes('remote-token-not-a-container'), false);
-      return getBuildIsolation();
-    },
-  );
-  assert.equal(remote.runner, 'remote-worker');
-  assert.equal(remote.containerized, false);
-  assert.equal(remote.secretIsolated, true);
-
-  const off = withEnv(
-    {
-      NODE_ENV: 'production',
-      BUILD_RUNNER: undefined,
-      BUILD_WORKER_URL: undefined,
-      BUILD_WORKER_TOKEN: undefined,
-    },
-    () => {
+      const iso = getBuildIsolation();
+      assert.equal(iso.runner, 'local-hardened');
+      assert.equal(iso.containerized, false);
+      assert.ok(iso.protections.length > 0);
+      assert.ok(iso.limitations.length > 0);
       assert.equal(describeRemoteBuilder().available, false);
-      const disclosure = getBuildSecurityDisclosure();
-      assert.equal(disclosure.containerized, false);
-      assert.equal(disclosure.runner, 'unavailable');
-      assert.equal(disclosure.secretIsolated, false);
-      return getBuildIsolation();
+
+      const d = getBuildSecurityDisclosure();
+      assert.equal(d.containerized, false);
+      assert.equal(d.runner, 'local-hardened');
     },
   );
-  assert.equal(off.runner, 'unavailable');
-  assert.equal(off.containerized, false);
 });
 
 test('per-app DB isolation: only a self-referencing Railway var ref is allowed', () => {
@@ -417,13 +385,23 @@ test('lockfile provenance: absent candidate and malformed lock prove nothing', (
 test('buildEnv is a clean whitelist: no host secrets leak in', () => {
   const marker = 'CHERRI_TEST_SECRET_MARKER';
   const env = withEnv(
-    { [marker]: 'super-secret', DATABASE_URL: 'postgres://cherri-master', PINATA_JWT: 'x' },
+    {
+      [marker]: 'super-secret',
+      DATABASE_URL: 'postgres://cherri-master',
+      PINATA_JWT: 'x',
+      PI_API_KEY: 'pi',
+      BUILD_WORKER_SECRET: 'ab'.repeat(32),
+      JWT_SECRET: 'jwt',
+    },
     () => buildEnv('/tmp/throwaway-home', false),
   );
   // Only the explicit whitelist is present — inherited secrets are absent.
   assert.equal(env[marker], undefined);
   assert.equal(env.DATABASE_URL, undefined);
   assert.equal(env.PINATA_JWT, undefined);
+  assert.equal(env.PI_API_KEY, undefined);
+  assert.equal(env.BUILD_WORKER_SECRET, undefined);
+  assert.equal(env.JWT_SECRET, undefined);
   // npm user/global config is redirected into the throwaway HOME (no real .npmrc).
   assert.ok(String(env.npm_config_userconfig).startsWith('/tmp/throwaway-home'));
   assert.ok(String(env.npm_config_globalconfig).startsWith('/tmp/throwaway-home'));

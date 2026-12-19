@@ -6,14 +6,14 @@
  * status surface agree on exactly what protection is in force — and so we are
  * HONEST about what we cannot enforce.
  *
- * HARD TRUTH (no faking): this server may run on a host without Docker /
- * cgroups / root, so we CANNOT give each build its own container, private
- * kernel namespace, or hard RSS/CPU cgroup. Untrusted builds therefore belong
- * on a separate worker process that is not given this app's secrets.
- * `describeRemoteBuilder` reports whether that worker is configured. It never
- * makes a network call and never claims `containerized: true` — a separate
- * worker is secret isolation, not a fresh container per build. The in-process
- * runner remains available only when explicitly opted in outside production.
+ * HARD TRUTH (no faking): the API process is not a sandbox. Untrusted builds
+ * run on the isolated build worker when `describeRemoteBuilder()` reports it
+ * available. That worker is a separate service whose boot refuses Cherri
+ * secrets. `getBuildIsolation()` reports `remote-worker` only inside that
+ * process (`CHERRI_BUILD_WORKER=1`). On the API it still reports
+ * `containerized: false`. Production will not fall back to the in-process
+ * runner unless ALLOW_INPROCESS_BUILDS=true (local-dev break-glass). The
+ * worker is one shared service, not a fresh container per build.
  *
  * Dependency-safety aggressiveness is a single config knob
  * (BUILD_DEPENDENCY_POLICY) so switching strict<->balanced<->permissive is one
@@ -21,8 +21,6 @@
  * blocked, a vetted allowlist of packages that legitimately need them is
  * rebuilt, and everything else is surfaced to the user — never run silently.
  */
-
-import { selectBuildRunner } from './buildRunnerConfig';
 
 export type DependencyPolicyMode = 'strict' | 'balanced' | 'permissive';
 
@@ -459,143 +457,116 @@ export function resourceWrapper(
   return { cmd: '/bin/sh', args: ['-c', script, 'sh', cmd, ...args] };
 }
 
-export type BuildRunnerKind = 'local-hardened' | 'remote-worker' | 'unavailable';
+export type BuildRunnerName = 'local-hardened' | 'remote-worker';
 
 export interface BuildIsolationStatus {
-  runner: BuildRunnerKind;
+  runner: BuildRunnerName;
   /**
-   * HONEST: we do not give each build its own container. Never reported true.
-   * Secret isolation (a separate worker) is a different guarantee — see
-   * `secretIsolated`.
+   * True only for the isolated worker process. The API process never reports
+   * true — it does not containerize the build itself.
    */
   containerized: boolean;
-  /** True only when the build runs in a process that is not given app secrets. */
-  secretIsolated: boolean;
   protections: string[];
   /** What we cannot enforce (disclosed, never faked away). */
   limitations: string[];
 }
 
-const EXECUTION_PROTECTIONS = [
-  'sanitized environment — no Cherri secrets reach the build',
-  'throwaway HOME + scrubbed npm/git user config',
-  'isolated temp working dir, removed after every build',
-  'install lifecycle scripts blocked per dependency-safety policy',
-  'wall-clock timeouts with whole-process-group SIGKILL',
-  'best-effort ulimit (CPU seconds, single-file size) where supported',
-  'output file-count + total-byte caps',
-  'one build at a time (global queue)',
-];
+const LOCAL_ISOLATION: BuildIsolationStatus = {
+  runner: 'local-hardened',
+  containerized: false,
+  protections: [
+    'sanitized environment — no Cherri secrets reach the build',
+    'throwaway HOME + scrubbed npm/git user config',
+    'isolated temp working dir, removed after every build',
+    'install lifecycle scripts blocked per dependency-safety policy',
+    'wall-clock timeouts with whole-process-group SIGKILL',
+    'best-effort ulimit (CPU seconds, single-file size) where supported',
+    'output file-count + total-byte caps',
+    'one build at a time (global queue)',
+  ],
+  limitations: [
+    'no container/namespace isolation on this host (no separate worker process)',
+    'per-build RSS memory and CPU are not hard-capped (no cgroups) — bounded by wall-clock + queue',
+  ],
+};
+
+const REMOTE_WORKER_ISOLATION: BuildIsolationStatus = {
+  runner: 'remote-worker',
+  containerized: true,
+  protections: [
+    'separate service from the Cherri API — boot refuses if API secrets are in the environment',
+    'jobs accepted only with a fresh HMAC signature over the body',
+    'sanitized child environment — the worker secret is not passed to the build',
+    'build steps drop to BUILD_WORKER_RUN_UID when this process is root',
+    'throwaway HOME + scrubbed npm/git user config',
+    'isolated temp working dir, removed after every build',
+    'install lifecycle scripts blocked per dependency-safety policy',
+    'wall-clock timeouts with whole-process-group SIGKILL',
+    'best-effort ulimit (CPU seconds, single-file size) where supported',
+    'output file-count + total-byte caps',
+    'one build at a time',
+  ],
+  limitations: [
+    'this worker is shared by builds (one at a time) rather than a fresh container per build',
+    'install and build need outbound network to package registries; egress is not filtered yet',
+    'per-build RSS is bounded by the worker service limit and the wall-clock timeout',
+  ],
+};
 
 /**
- * Honest description of where the app will run an untrusted build right now.
- * Reads runner configuration only — it does not contact the worker.
+ * Honest description of how THIS process runs builds.
+ * The API process reports the local runner. The worker process
+ * (`CHERRI_BUILD_WORKER=1`) reports the remote worker.
  */
-export function getBuildIsolation(env: NodeJS.ProcessEnv = process.env): BuildIsolationStatus {
-  const selected = selectBuildRunner(env);
-  if (selected.mode === 'remote') {
-    return {
-      runner: 'remote-worker',
-      containerized: false,
-      secretIsolated: true,
-      protections: [
-        'build runs on a separate worker that is not given main-app secrets',
-        'worker process refuses to start if app secrets are present',
-        'worker API requires a dedicated bearer token and a signed request',
-        ...EXECUTION_PROTECTIONS,
-      ],
-      limitations: [
-        'each build is not a fresh container — builds on one worker share that worker host',
-        'per-build RSS memory and CPU are not hard-capped (no cgroups) — bounded by wall-clock + queue',
-      ],
-    };
-  }
-  if (selected.mode === 'local') {
-    return {
-      runner: 'local-hardened',
-      containerized: false,
-      secretIsolated: false,
-      protections: EXECUTION_PROTECTIONS,
-      limitations: [
-        'explicit local runner shares the app host (no container/namespace isolation)',
-        'per-build RSS memory and CPU are not hard-capped (no cgroups) — bounded by wall-clock + queue',
-      ],
-    };
-  }
+function copyIsolation(status: BuildIsolationStatus): BuildIsolationStatus {
   return {
-    runner: 'unavailable',
-    containerized: false,
-    secretIsolated: false,
-    protections: [
-      'untrusted builds are refused until an isolated worker is configured, or BUILD_RUNNER=local is set outside production',
-    ],
-    limitations: ['no build runner is active'],
+    ...status,
+    protections: [...status.protections],
+    limitations: [...status.limitations],
   };
 }
 
-/**
- * Whether an isolated build worker is configured. This never makes a remote
- * call and never turns on the in-process runner by itself.
- */
-export function describeRemoteBuilder(env: NodeJS.ProcessEnv = process.env): {
-  available: boolean;
-  reason: string;
-} {
-  const selected = selectBuildRunner(env);
-  if (selected.mode === 'remote') {
-    let origin = 'the configured worker';
-    try {
-      origin = new URL(selected.baseUrl).origin;
-    } catch {
-      origin = 'the configured worker';
-    }
-    return {
-      available: true,
-      reason: `Isolated build worker is configured at ${origin}. Builds run there and are not executed in-process.`,
-    };
+export function getBuildIsolation(): BuildIsolationStatus {
+  if ((process.env.CHERRI_BUILD_WORKER ?? '').trim() === '1') {
+    return copyIsolation(REMOTE_WORKER_ISOLATION);
   }
-  return { available: false, reason: selected.reason };
+  return copyIsolation(LOCAL_ISOLATION);
 }
+
+export { describeRemoteBuilder } from './buildWorkerConfig';
+export type { RemoteBuilderDescription } from './buildWorkerConfig';
 
 /** Compact, user-/operator-safe summary of the active build security posture. */
 export interface BuildSecurityDisclosure {
   dependencyPolicy: DependencyPolicyMode;
   installScriptsBlocked: boolean;
   containerized: boolean;
-  runner: BuildRunnerKind;
-  secretIsolated: boolean;
+  runner: BuildRunnerName;
   resourceLimits: BuildResourceLimits;
 }
 
 export function getBuildSecurityDisclosure(
   policy: BuildSecurityPolicy = getBuildSecurityPolicy(),
-  env: NodeJS.ProcessEnv = process.env,
 ): BuildSecurityDisclosure {
-  const iso = getBuildIsolation(env);
+  const iso = getBuildIsolation();
   return {
     dependencyPolicy: policy.mode,
     installScriptsBlocked: policy.blockInstallScripts,
     containerized: iso.containerized,
     runner: iso.runner,
-    secretIsolated: iso.secretIsolated,
     resourceLimits: policy.resources,
   };
 }
 
-/**
- * Posture reported by the worker process itself. This does NOT consult
- * BUILD_WORKER_URL — the worker is the isolated runner, even when the app
- * host would refuse to build in-process.
- */
-export function getWorkerBuildSecurityDisclosure(
+/** Disclosure stamped on jobs the API dispatched to the isolated worker. */
+export function getRemoteWorkerDisclosure(
   policy: BuildSecurityPolicy = getBuildSecurityPolicy(),
 ): BuildSecurityDisclosure {
   return {
     dependencyPolicy: policy.mode,
     installScriptsBlocked: policy.blockInstallScripts,
-    containerized: false,
+    containerized: true,
     runner: 'remote-worker',
-    secretIsolated: true,
     resourceLimits: policy.resources,
   };
 }

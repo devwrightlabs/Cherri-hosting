@@ -73,7 +73,6 @@ import {
   readBuildScript,
   type BuildFinalizer,
 } from '../services/buildService';
-import { selectBuildRunner } from '../services/buildRunnerConfig';
 import {
   initDeploymentTimeline,
   startStep,
@@ -369,12 +368,6 @@ async function respondBuildOrStage(
   if (monorepo.isMonorepo && ctx.acknowledgeWarnings !== true) {
     logger.info('Shape warning: monorepo', { projectId, reasons: monorepo.reasons });
     haltShape(MONOREPO_SHAPE_MESSAGE, { overridable: true, haltKind: 'monorepo' });
-    return;
-  }
-
-  const runner = selectBuildRunner();
-  if (runner.mode === 'refused') {
-    res.status(503).json({ error: runner.reason });
     return;
   }
 

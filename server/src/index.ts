@@ -34,7 +34,7 @@ import { hostedSitesRouter } from './routes/hostedSites';
 import { providerV1Router } from './routes/providerV1';
 import { logger } from './utils/logger';
 import { integrationStatus, isRailwayConfigured, isCloudflareConfigured } from './utils/integrations';
-import { selectBuildRunner } from './services/buildRunnerConfig';
+import { describeRemoteBuilder, resolveBuildExecution } from './services/buildWorkerConfig';
 import { piSecurityHeaders } from './middleware/securityHeaders';
 import { startBillingScheduler } from './services/billingScheduler';
 import { startBillingLifecycleReconciler } from './services/billingLifecycleReconciler';
@@ -114,11 +114,17 @@ if (!isRailwayConfigured()) {
       'continue running).',
   );
 }
-const buildRunner = selectBuildRunner();
-if (buildRunner.mode === 'remote') {
-  logger.info('Isolated build worker configured', { baseUrl: buildRunner.baseUrl });
-} else {
-  console.warn(`[startup] ${buildRunner.reason}`);
+const buildExecution = resolveBuildExecution();
+if (buildExecution.mode === 'refused') {
+  console.error(`[startup] ${buildExecution.reason}`);
+} else if (buildExecution.mode === 'local' && process.env.NODE_ENV === 'production') {
+  console.error(`[startup] ${buildExecution.reason}`);
+} else if (buildExecution.mode === 'remote') {
+  const remote = describeRemoteBuilder();
+  console.log(
+    `[startup] Isolated build worker configured (${remote.host ?? 'remote'}). ` +
+      'Untrusted builds will not run in this process.',
+  );
 }
 logCloudflareSaasStartup();
 

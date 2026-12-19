@@ -66,18 +66,20 @@ The frontend will be available at http://localhost:5173 and the API at http://lo
 cp server/.env.example server/.env
 # Edit server/.env — fill in PI_API_KEY, PINATA_JWT, etc.
 
-# 2. Build and start all services
+# 2. Generate the build-worker shared secret (64 hex chars) and put it in the
+#    repo-root `.env` (the file Compose reads) as BUILD_WORKER_SECRET.
+#    The same value is injected into the API and the isolated build worker only.
+#    See docs/BUILD-WORKER.md.
+#    openssl rand -hex 32
+
+# 3. Build and start all services
 docker-compose up --build -d
 
-# 3. Run database migrations from the server workspace
+# 4. Run database migrations from the server workspace
 cd server && npm install && npx prisma migrate deploy
 ```
 
 The frontend is served by nginx on **http://localhost:8080** and the API on **http://localhost:4000**.
-
-Site builds run on a separate `build-worker` container that does not receive database, Pi, or signing secrets. Set a dedicated `BUILD_WORKER_TOKEN` (for example `openssl rand -hex 32`) in the environment Compose reads before `docker-compose up`. See [docs/BUILD-WORKER.md](docs/BUILD-WORKER.md).
-
-For local `npm run dev` without that worker, `server/.env.example` sets `BUILD_RUNNER=local`. That opt-in is refused when `NODE_ENV=production`.
 
 > **Note:** The client Docker image bakes `VITE_API_URL` into the build.  
 > Override it at build time with `docker-compose build --build-arg VITE_API_URL=https://api.example.com client`

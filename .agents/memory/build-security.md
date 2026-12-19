@@ -5,17 +5,12 @@ description: How Cherri runs strangers' code at build time, the dependency polic
 
 # Build security — running strangers' code
 
-Cherri builds (and the future backend lane runs) **untrusted user code**.
-Production dispatches builds to a **separate worker process** (`BUILD_WORKER_URL`
-+ `BUILD_WORKER_TOKEN`) that refuses to start if app secrets are in its
-environment. That is secret isolation, not a fresh container per build:
-`getBuildIsolation()` keeps `containerized:false` and sets `secretIsolated:true`
-only for the remote worker. It is surfaced per-build via `job.security` + the
+Cherri builds (and the future backend lane runs) **untrusted user code**. The
+build host is Replit/NixOS with **no Docker / cgroups / root**, so true container
+isolation is impossible here. The builder is a **hardened local runner**, NOT a
+container — never claim otherwise. `getBuildIsolation()` reports
+`containerized:false` and is surfaced per-build via `job.security` + the
 `/builds/:jobId` poll route. Honesty over fake isolation.
-
-`BUILD_RUNNER=local` is an explicit non-production opt-in for the hardened
-in-process runner. Production never falls back to it, including when the worker
-is only half-configured. See `docs/BUILD-WORKER.md`.
 
 ## Dependency policy (env `BUILD_DEPENDENCY_POLICY`, default BALANCED)
 - strict / balanced → install runs with `--ignore-scripts` (CLI flag beats a
@@ -41,16 +36,30 @@ that the root hasn't redirected it. pnpm/yarn rebuilds are **disabled** (their
 lockfiles aren't verified yet) — skip + log honestly, never guess. Any future
 change to the rebuild path MUST keep lockfile-based proof or it reopens a hole.
 
-## Residual risk
-The user's own `build` script still runs arbitrary code. On the worker that is
-outside the app process (sanitized throwaway env+HOME, 0700 temp dirs,
-wall-clock timeout with process-group SIGKILL, best-effort ulimit -t/-f, output
-caps, single-build queue) and the worker host is not given app secrets.
-RSS/CPU are NOT hard-capped (no cgroups), and builds on one worker share that
-host — `describeRemoteBuilder()` reports whether the worker is configured and
-does not claim a container. Do not expand the allowlist casually. The local
-runner, when explicitly enabled, still shares the app host; its child env is
-sanitized but `secretIsolated` stays false.
+## Where the build runs
+`describeRemoteBuilder()` is available only when `BUILD_WORKER_URL` is an
+http(s) origin with no userinfo and `BUILD_WORKER_SECRET` is 64 hex characters
+(`openssl rand -hex 32`) on the API. The API then HMAC-signs a zip of the
+source and polls the worker (`server/src/buildWorker.ts`). Production
+(`NODE_ENV=production`) **refuses** the in-process runner unless
+`ALLOW_INPROCESS_BUILDS=true` (local break-glass — never on a public host).
+A remote failure does not fall back to the API process.
+
+The worker process must not have API secrets. `assertWorkerBootSafe` exits if
+`DATABASE_URL`, `PI_API_KEY*`, `PINATA_*`, `JWT_SECRET`, `ENV_ENCRYPTION_KEY`, `PI_PROXY_ENCRYPTION_KEY`, `CLOUDFLARE_API_TOKEN`, `R2_*` keys, and the other names in
+`buildWorkerConfig.ts` are set. It prints the names, never the values. Build
+steps drop to `BUILD_WORKER_RUN_UID` when the worker is root so they cannot
+read `/proc/<worker>/environ`. `buildEnv()` is still a whitelist and does not
+receive `BUILD_WORKER_SECRET`.
+
+`getBuildIsolation()` reports `remote-worker` / `containerized: true` only when
+`CHERRI_BUILD_WORKER=1` (the worker process). The API process still reports
+`local-hardened` / `containerized: false`. The worker is one shared service,
+not a fresh container per build, and registry egress is not filtered yet.
+Do not expand the allowlist casually.
+
+Deploy: `docs/BUILD-WORKER.md`, `server/Dockerfile.build-worker`, and the
+`Cherri-build-worker` service in `.railway/railway.ts` (private network only).
 
 ## Per-app DB credential isolation
 `assertPerAppDbIsolation()` (provisioningService) enforces that a user backend's
