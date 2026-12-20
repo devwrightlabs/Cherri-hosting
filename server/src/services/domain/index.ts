@@ -1,43 +1,45 @@
 /**
- * Domain provider selector — T3.1
+ * Domain provider selector.
  *
- * Chooses the right DomainProvider implementation based on the domain type:
- *   - .pi domains        → PiDomainProvider
- *   - everything else    → HostingerDomainProvider (web2 bridge)
+ *   - .pi names          → PiDomainProvider (Pi Browser resolves these; there
+ *                          is no public DNS API to write them)
+ *   - everything else    → CloudflareDomainProvider (real DNS API; refuses to
+ *                          act when CLOUDFLARE_API_TOKEN / CLOUDFLARE_ZONE_ID
+ *                          are unset)
  *
- * Add new providers here as Cherri expands beyond Pi + Hostinger.
+ * `*.pinet.com` is not a `.pi` name. It is a normal DNS hostname and goes to
+ * Cloudflare, which will refuse it unless that zone is the configured one.
+ *
+ * HostingerDomainProvider remains as the previous web2 seam. It is not
+ * selected: it still throws NOT_CONFIGURED rather than pretending to write DNS.
  */
 
 export * from './DomainProvider';
 export { PiDomainProvider } from './PiDomainProvider';
 export { HostingerDomainProvider, mapHostingerRecord } from './HostingerDomainProvider';
+export { CloudflareDomainProvider } from './CloudflareDomainProvider';
 
 import type { DomainProvider } from './DomainProvider';
 import { PiDomainProvider } from './PiDomainProvider';
 import { HostingerDomainProvider } from './HostingerDomainProvider';
+import { CloudflareDomainProvider } from './CloudflareDomainProvider';
 
-// Shared singleton instances (stateless except for Pi inventory, which is in-process).
 const piProvider = new PiDomainProvider();
 const hostingerProvider = new HostingerDomainProvider();
+const cloudflareProvider = new CloudflareDomainProvider();
+
+function isPiTld(hostname: string): boolean {
+  return hostname.endsWith('.pi') && !hostname.endsWith('.pinet.com');
+}
 
 /**
- * Returns the appropriate DomainProvider for a given domain name.
- *
- * Selection rules:
- *   - Ends with ".pi" → Pi domain provider
- *   - Everything else → Hostinger web2 domain provider
- *
- * Both providers are honest about their gating: Hostinger throws
- * DomainProviderNotConfiguredError when HOSTINGER_API_TOKEN is absent; Pi
- * throws when PI_DOMAIN_INVENTORY is absent.
+ * Returns the DomainProvider for a hostname.
+ * `.pi` → Pi. PiNet (`*.pinet.com`) and every other DNS name → Cloudflare.
  */
 export function domainProviderFor(domain: string): DomainProvider {
   const normalized = domain.trim().toLowerCase();
-  if (normalized.endsWith('.pi')) {
-    return piProvider;
-  }
-  return hostingerProvider;
+  if (isPiTld(normalized)) return piProvider;
+  return cloudflareProvider;
 }
 
-/** Exposed for tests that need a fresh Pi provider instance. */
-export { piProvider, hostingerProvider };
+export { piProvider, hostingerProvider, cloudflareProvider };

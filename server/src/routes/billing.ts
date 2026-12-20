@@ -4,6 +4,7 @@ import { piAuthMiddleware, AuthenticatedRequest } from '../middleware/piAuth';
 import { logger } from '../utils/logger';
 import { IntegrationUnavailableError } from '../utils/integrations';
 import { normalizePiEnv } from '../utils/piEnv';
+import { mainnetBlockedFor } from '../utils/piMainnet';
 import {
   PAID_PLAN_KEYS,
   PLAN_CATALOG,
@@ -28,6 +29,11 @@ import {
 } from '../services/piPaymentService';
 import { prisma } from '../utils/prismaClient';
 import { createPiPegCheckout, isPiPegConfigured } from '../services/billing/pipegAdapter';
+import { parseRefundReason, requestRefund } from '../services/refundRequestService';
+import {
+  SupportTicketLimitError,
+  SupportTicketValidationError,
+} from '../services/supportTicketService';
 
 export const billingRouter = Router();
 
@@ -77,6 +83,43 @@ billingRouter.get('/pricing', async (_req: AuthenticatedRequest, res: Response):
 });
 
 billingRouter.use(piAuthMiddleware);
+
+/**
+ * POST /api/billing/refund-requests — open an in-app refund review.
+ *
+ * Does not move Pi and does not change the plan. Cancellation is
+ * POST /api/subscriptions/cancel. The signed-in user can follow the ticket
+ * from Support.
+ */
+billingRouter.post('/refund-requests', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  let reason: string;
+  try {
+    reason = parseRefundReason((req.body as { reason?: unknown } | undefined)?.reason);
+  } catch (err) {
+    if (err instanceof SupportTicketValidationError) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    throw err;
+  }
+  try {
+    const { ticket } = await requestRefund(req.user!.id, reason);
+    res.status(201).json({
+      ticket: { id: ticket.id, subject: ticket.subject, status: ticket.status },
+    });
+  } catch (err) {
+    if (err instanceof SupportTicketValidationError) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    if (err instanceof SupportTicketLimitError) {
+      res.status(429).json({ error: err.message });
+      return;
+    }
+    logger.error('Failed to open refund request', { error: err });
+    res.status(500).json({ error: 'Failed to open refund request' });
+  }
+});
 
 /**
  * GET /api/billing/credit-packs — Pi credit top-up catalog (190 Pi featured).
@@ -369,6 +412,15 @@ billingRouter.post('/quote', async (req: AuthenticatedRequest, res: Response): P
   }
   try {
     const env = normalizePiEnv(parsed.data.env);
+    const blocked = mainnetBlockedFor(env);
+    if (blocked) {
+      res.status(503).json({
+        error: `Mainnet payments are not enabled. ${blocked.blockedReasons.join(' ')}`,
+        integration: 'pi',
+        piMainnet: blocked,
+      });
+      return;
+    }
     const quote = await createQuote({ userId: req.user!.id, plan: parsed.data.plan, env });
     res.json({
       quote: {

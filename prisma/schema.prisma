@@ -33,6 +33,9 @@ model User {
   invoices      Invoice[]
   notifications Notification[]
   supportTickets SupportTicket[]
+  piPaymentLedgers PiPaymentLedger[]
+  hostedSubdomains HostedSubdomain[]
+  domainRoutes DomainRoute[]
   projectMemberships ProjectMember[]
   creditTopUpIntents CreditTopUpIntent[]
 
@@ -105,6 +108,8 @@ model Project {
   envVarReveals ProjectEnvVarReveal[]
   domainCheck  ProjectDomainCheck?
   tenantDatabase TenantDatabase?
+  hostedSubdomain HostedSubdomain?
+  domainRoutes DomainRoute[]
   /// Deterministic Cloudflare D1 namespace assigned to this project. Isolation
   /// keys are derived from the project id and never reused across tenants.
   d1Namespace        String?
@@ -252,10 +257,26 @@ model Deployment {
   gateway   String   @default("")
   /// File/directory size in bytes; use BigInt to avoid overflow for large uploads
   size      BigInt   @default(0)
-  /// PENDING | UPLOADING | PINNING | ACTIVE | FAILED
+  /// PENDING | UPLOADING | PINNING | ACTIVE | FAILED | PENDING_REVIEW | REJECTED
+  /// PENDING_REVIEW is not live: the content scanner held it for an operator.
+  /// REJECTED was refused by an operator and must not be published.
   status    String   @default("PENDING")
   /// Human-readable failure detail (e.g. the real Pinata error) when status=FAILED.
   failureReason String?
+  /// NONE | PENDING | APPROVED | REJECTED. Independent of `status` so a pin
+  /// failure during an approved publish can stay PENDING (retryable) while a
+  /// successful publish moves to APPROVED only after the site is actually live.
+  contentReviewStatus String   @default("NONE")
+  /// Last scanner verdict: CLEAN | SUSPICIOUS | BLOCKED. Null if never scanned.
+  contentScanVerdict  String?
+  /// JSON array of scanner findings. Operator-only — stripped from owner payloads.
+  contentScanFindings String?
+  /// Pi user id of the operator who approved or rejected. Never taken from the client body.
+  reviewedByPiUserId  String?
+  /// When the operator recorded the approve/reject decision.
+  reviewedAt          DateTime?
+  /// Operator-written reason when contentReviewStatus=REJECTED. Shown to the owner.
+  rejectionReason     String?
   /// Entry file within the pinned directory (e.g. "index.html"); null for
   /// single-file pins and legacy rows. Live URLs point at this file so the
   /// gateway renders the site instead of a folder listing.
@@ -308,6 +329,7 @@ model Deployment {
 
   watchdogChecks    WatchdogCheck[]
   watchdogIncidents WatchdogIncident[]
+  reviewEvents      ContentReviewEvent[]
   trafficEvents    TrafficEvent[]
   projectBackups   ProjectBackup[]
   timelineSteps     DeploymentTimelineStep[]
@@ -316,6 +338,25 @@ model Deployment {
   @@unique([projectId, version])
   @@index([projectId])
   @@index([projectId, versionNumber])
+  @@index([contentReviewStatus, updatedAt])
+}
+
+/// Append-only audit of content-scanner review decisions. FLAGGED is written by
+/// the scanner (no actor). APPROVED / REJECTED / PUBLISH_FAILED are written by
+/// an operator action. Rows are never updated.
+model ContentReviewEvent {
+  id            String     @id @default(uuid())
+  deploymentId  String
+  deployment    Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  /// FLAGGED | APPROVED | REJECTED | PUBLISH_FAILED
+  action        String
+  /// Operator Pi user id. Null when the scanner flagged the deploy.
+  actorPiUserId String?
+  /// Plain-language note: scanner summary, operator rejection reason, or pin error.
+  note          String?
+  createdAt     DateTime   @default(now())
+
+  @@index([deploymentId, createdAt])
 }
 
 /// Version history for one-click rollbacks. One row per successful deploy.
@@ -758,6 +799,40 @@ model PaymentQuote {
   @@index([status, expiresAt])
 }
 
+/// Server-side audit of a Pi Platform payment. The Pi API stays authoritative
+/// for chain state; this row records what we verified, granted, cancelled, or
+/// marked for refund. Writing a row never moves Pi by itself.
+model PiPaymentLedger {
+  id              String   @id @default(uuid())
+  /// Pi Platform payment identifier.
+  paymentId       String   @unique
+  userId          String
+  user            User     @relation(fields: [userId], references: [id])
+  /// testnet | mainnet — the environment the Platform call was made against.
+  env             String
+  /// user_to_app | app_to_user
+  direction       String   @default("user_to_app")
+  /// Pi amount reported by the Platform API, never a client-supplied figure.
+  amount          Decimal  @db.Decimal(18, 8)
+  /// On-chain tx hash once the Platform reports one.
+  txid            String?  @unique
+  /// True only when the Platform reported the transaction as verified.
+  txVerified      Boolean  @default(false)
+  /// APPROVED | COMPLETED | CANCELLED | REFUND_REQUIRED | REFUNDED
+  status          String
+  reason          String?
+  /// Tier granted when status is COMPLETED. Null otherwise.
+  tier            String?
+  quoteId         String?
+  /// Platform id of a verified app-to-user refund. This app does not create it.
+  refundPaymentId String?  @unique
+  refundTxid      String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([userId, status])
+}
+
 /// A canonical, DOLLAR-denominated bill for one billing cycle. The dollar total
 /// is the source of truth; the Pi amount is produced on demand via the Phase 5
 /// quote engine at settlement time (and never blocks recording the debt). An
@@ -812,6 +887,7 @@ model Notification {
   /// INVOICE_DUE | INVOICE_OVERDUE | APPS_PAUSED | APPS_RESUMED
   /// | CAP_WARNING_80 | CAP_REACHED_100 (cap types require Phase 4 metering and
   /// are never emitted until real usage data exists).
+  /// | SITE_PENDING_REVIEW | SITE_REVIEW_APPROVED | SITE_REVIEW_REJECTED
   type       String
   message    String
   /// Loosely links the notification to an invoice when relevant (no FK).
@@ -1122,6 +1198,56 @@ model WatchdogIncident {
   reason       String
 
   @@index([deploymentId, openedAt])
+}
+
+/// A project's persistent Cherri subdomain. The slug is globally unique and
+/// maps deterministically to `{slug}.pinet.com` (PiNet). Reserving a slug does
+/// not publish DNS — that is a separate, verified step.
+model HostedSubdomain {
+  id        String   @id @default(uuid())
+  /// DNS label, lowercase, 3–63 chars. Globally unique.
+  slug      String   @unique
+  projectId String   @unique
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+/// Hostname → project routing for the PiNet name and any optional .pi or
+/// custom domain. `verificationStatus` stays UNCHECKED until a live DNS lookup
+/// runs. `dnsProvider` is CLOUDFLARE only after a DNS write actually succeeds.
+model DomainRoute {
+  id         String   @id @default(uuid())
+  /// Normalized hostname (no scheme, no port, no trailing dot). Globally unique.
+  hostname   String   @unique
+  /// PINET | PI | CUSTOM
+  kind       String
+  projectId  String
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// CID this hostname is supposed to serve. Null until a deployment has one.
+  expectedCid String?
+  /// `dnslink=/ipfs/<cid>` when expectedCid is set.
+  dnslink    String?
+  /// UNCHECKED | VERIFIED | MISMATCH | NOT_PUBLISHED | INDETERMINATE | NOT_PUBLIC | NO_CID
+  verificationStatus String   @default("UNCHECKED")
+  verificationDetail String?
+  verifiedAt DateTime?
+  /// NONE until a provider write succeeds, then CLOUDFLARE.
+  dnsProvider String   @default("NONE")
+  /// Provider record id for the DNSLink TXT, when a write succeeded.
+  dnsRecordId String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([projectId])
+  @@index([userId])
+  @@index([kind])
 }
 
 /// Pre-deploy phishing / malware scan of an upload or pin bundle.

@@ -2,6 +2,7 @@ import axios from 'axios';
 import { logger } from '../utils/logger';
 import { IntegrationUnavailableError } from '../utils/integrations';
 import { PiEnv, serverKeyFor } from '../utils/piEnv';
+import { mainnetReadiness, MainnetNotReadyError } from '../utils/piMainnet';
 
 const PI_API_BASE = 'https://api.minepi.com/v2';
 
@@ -12,18 +13,21 @@ const PI_API_BASE = 'https://api.minepi.com/v2';
  * processing real Pi with a sandbox key.
  */
 function assertPiConfigured(env: PiEnv): string {
+  if (env === 'mainnet') {
+    const readiness = mainnetReadiness();
+    if (!readiness.ready) throw new MainnetNotReadyError(readiness);
+  }
   const key = serverKeyFor(env);
   if (!key) {
-    const detail =
-      env === 'mainnet'
-        ? 'Mainnet payments are not enabled on the server (PI_API_KEY_MAINNET missing).'
-        : 'Pi Network is not configured on the server (PI_API_KEY missing). Payment features are unavailable.';
-    throw new IntegrationUnavailableError('pi', detail);
+    throw new IntegrationUnavailableError(
+      'pi',
+      'Pi Network is not configured on the server (PI_API_KEY missing). Payment features are unavailable.',
+    );
   }
   return key;
 }
 
-interface PiPayment {
+export interface PiPayment {
   identifier: string;
   user_uid: string;
   amount: number;
@@ -31,6 +35,10 @@ interface PiPayment {
   metadata: Record<string, unknown>;
   /** ISO timestamp from the Pi Platform; gates legacy-price grandfathering. */
   created_at?: string;
+  /** "Pi Network" (mainnet) or "Pi Testnet". Authoritative when present. */
+  network?: string;
+  /** "user_to_app" or "app_to_user". */
+  direction?: string;
   status: {
     developer_approved: boolean;
     transaction_verified: boolean;
@@ -108,6 +116,29 @@ export async function completePayment(
     },
   );
   logger.info('Pi payment completed', { paymentId, txid, env });
+  return response.data;
+}
+
+/**
+ * Cancel a payment that has not been completed. Used when we will not honor
+ * an unpaid payment (unknown amount, expired quote) so the payer is not left
+ * with a stuck incomplete payment. Never called once a txid exists — that Pi
+ * has already moved and must be tracked as a refund instead.
+ */
+export async function cancelPayment(
+  paymentId: string,
+  env: PiEnv = 'testnet',
+): Promise<PiPayment> {
+  const apiKey = assertPiConfigured(env);
+  const response = await axios.post<PiPayment>(
+    `${PI_API_BASE}/payments/${paymentId}/cancel`,
+    {},
+    {
+      headers: getPiApiHeaders(apiKey),
+      timeout: 10000,
+    },
+  );
+  logger.info('Pi payment cancelled', { paymentId, env });
   return response.data;
 }
 

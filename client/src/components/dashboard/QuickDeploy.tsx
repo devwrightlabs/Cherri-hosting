@@ -54,13 +54,13 @@ export default function QuickDeploy({ projects, onDeploySuccess }: QuickDeployPr
         const d = await getDeployment(id);
         setDeploymentStatus(d.status);
 
-        if (d.status === 'FAILED') {
+        if (d.status === 'FAILED' || d.status === 'PENDING_REVIEW' || d.status === 'REJECTED') {
           if (pollTimeoutRef.current !== null) {
             clearTimeout(pollTimeoutRef.current);
             pollTimeoutRef.current = null;
           }
-          // Keep the deployment on FAILED too so the reveal can show the real
-          // Pinata failure reason (failureReason) rather than a generic message.
+          // Keep the payload so the reveal can show a pin failure, a review
+          // hold, or the operator's rejection reason.
           setLiveDeployment(d);
           return;
         }

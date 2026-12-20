@@ -9,6 +9,9 @@ const TYPE_LABELS: Record<string, string> = {
   APPS_RESUMED: 'Apps resumed',
   CAP_WARNING_80: 'Storage at 80%',
   CAP_REACHED_100: 'Storage full',
+  SITE_PENDING_REVIEW: 'Review in progress',
+  SITE_REVIEW_APPROVED: 'Site approved',
+  SITE_REVIEW_REJECTED: 'Site not published',
 };
 
 function timeAgo(dateStr: string): string {

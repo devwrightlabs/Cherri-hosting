@@ -10,7 +10,7 @@ import Skeleton from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
 import { useToast } from '../components/ui/Toast';
 import { projectsApi, extractApiError } from '../lib/api';
-import { deploymentStatusLabel } from '../lib/statusLabels';
+import { deploymentStatusBadge, deploymentStatusDot, deploymentStatusLabel, ownerFacingReview } from '../lib/statusLabels';
 import { Project } from '../types';
 
 function relativeTime(dateStr: string): string {
@@ -25,12 +25,6 @@ function relativeTime(dateStr: string): string {
   return new Date(dateStr).toLocaleDateString();
 }
 
-function statusDotColor(status?: string): string {
-  if (status === 'ACTIVE') return 'bg-live';
-  if (status === 'FAILED') return 'bg-red-400';
-  if (!status) return 'bg-surface-600';
-  return 'bg-amber-400';
-}
 
 function CreateProjectSheet({
   onClose,
@@ -196,20 +190,12 @@ export default function Projects() {
               <Link key={project.id} to={`/projects/${project.id}`} className="block">
                 <Card className="hover:border-cherry-500/40 transition-colors">
                   <div className="flex items-center gap-3">
-                    <span className={`shrink-0 w-2.5 h-2.5 rounded-full ${statusDotColor(latest?.status)}`} />
+                    <span className={`shrink-0 w-2.5 h-2.5 rounded-full ${deploymentStatusDot(latest?.status)}`} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="font-semibold text-ink truncate">{project.name}</h3>
                         {latest && (
-                          <Badge
-                            variant={
-                              latest.status === 'ACTIVE'
-                                ? 'success'
-                                : latest.status === 'FAILED'
-                                  ? 'error'
-                                  : 'warning'
-                            }
-                          >
+                          <Badge variant={deploymentStatusBadge(latest.status)}>
                             {deploymentStatusLabel(latest.status)}
                           </Badge>
                         )}
@@ -232,6 +218,11 @@ export default function Projects() {
                           </>
                         )}
                       </div>
+                      {latest && ownerFacingReview(latest) && (
+                        <p className={`text-xs mt-2 leading-relaxed ${latest.status === 'REJECTED' ? 'text-red-300' : 'text-amber-200'}`}>
+                          {ownerFacingReview(latest)}
+                        </p>
+                      )}
                     </div>
                     <svg className="shrink-0 text-ink-mut" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <path d="m9 18 6-6-6-6" />

@@ -15,6 +15,7 @@ import {
 } from '../services/exportService';
 import { deleteProjectFully, DeletionError } from '../services/deletionService';
 import { withLiveUrl } from '../utils/gateway';
+import { presentOwnerDeployment } from '../services/safety/contentReviewPolicy';
 import { allocateTenantIsolation } from '../services/isolation/tenantIsolation';
 import { projectQuotaMiddleware } from '../middleware/projectQuota';
 import { accessibleProjectsWhere, resolveProjectAccess } from '../services/projectAccess';
@@ -69,6 +70,8 @@ projectsRouter.get('/', async (req: AuthenticatedRequest, res: Response): Promis
             entryPath: true,
             liveCheckStatus: true,
             status: true,
+            contentReviewStatus: true,
+            rejectionReason: true,
             createdAt: true,
             size: true,
             version: true,
@@ -91,6 +94,8 @@ projectsRouter.get('/', async (req: AuthenticatedRequest, res: Response): Promis
             entryPath: true,
             liveCheckStatus: true,
             status: true,
+            contentReviewStatus: true,
+            rejectionReason: true,
             createdAt: true,
             size: true,
             version: true,
@@ -108,7 +113,7 @@ projectsRouter.get('/', async (req: AuthenticatedRequest, res: Response): Promis
         const { activeDeployment: _active, ...rest } = p;
         return toPublicProject({
           ...rest,
-          deployments: live ? [withLiveUrl(live)] : [],
+          deployments: live ? [presentOwnerDeployment(withLiveUrl(live))] : [],
         });
       }),
     });
@@ -342,6 +347,8 @@ projectsRouter.get('/:id', projectQuotaMiddleware, async (req: AuthenticatedRequ
             liveCheckDetail: true,
             liveCheckAt: true,
             status: true,
+            contentReviewStatus: true,
+            rejectionReason: true,
             size: true,
             createdAt: true,
             version: true,
@@ -369,7 +376,10 @@ projectsRouter.get('/:id', projectQuotaMiddleware, async (req: AuthenticatedRequ
     // Live URLs derived at read time — see gateway.ts.
     res.json({
       project: {
-        ...toPublicProject({ ...project, deployments: project.deployments.map(withLiveUrl) }),
+        ...toPublicProject({
+          ...project,
+          deployments: project.deployments.map((d) => presentOwnerDeployment(withLiveUrl(d))),
+        }),
         role: access.role,
         isOwner: access.isOwner,
       },

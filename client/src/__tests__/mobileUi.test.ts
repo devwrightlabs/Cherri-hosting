@@ -17,6 +17,7 @@ test('phone shell stays within a 430px column', () => {
     'src/pages/Landing.tsx',
     'src/pages/Pricing.tsx',
     'src/pages/Legal.tsx',
+    'src/pages/OperatorReview.tsx',
   ];
   for (const file of files) {
     const src = read(file);
@@ -49,6 +50,8 @@ test('legal routes and checkout copy are present', () => {
   assert.match(app, /path: '\/terms'/);
   assert.match(app, /path: '\/privacy'/);
   assert.match(app, /path: '\/refunds'/);
+  assert.match(read('src/pages/Legal.tsx'), /billingApi\.requestRefund/);
+  assert.match(read('src/pages/Legal.tsx'), /Request review/);
   assert.match(checkout, /You&apos;ll confirm in your Pi Wallet/);
   assert.match(checkout, /Send \{formatPi\(details\.totalPi\)\} Pi/);
   assert.match(checkout, /Cancel/);

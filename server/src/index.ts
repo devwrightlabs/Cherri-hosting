@@ -26,6 +26,7 @@ import { notificationsRouter } from './routes/notifications';
 import { supportRouter } from './routes/support';
 import { operatorCostControlRouter } from './routes/operatorCostControl';
 import { operatorGoLiveRouter } from './routes/operatorGoLive';
+import { operatorReviewRouter } from './routes/operatorReview';
 import domainsRouter from './routes/domains';
 import { piPortalRouter } from './routes/piPortal';
 import { hostingTiersRouter } from './routes/hostingTiers';
@@ -33,6 +34,7 @@ import { hostedSitesRouter } from './routes/hostedSites';
 import { providerV1Router } from './routes/providerV1';
 import { logger } from './utils/logger';
 import { integrationStatus, isRailwayConfigured, isCloudflareConfigured } from './utils/integrations';
+import { mainnetReadiness } from './utils/piMainnet';
 import { describeRemoteBuilder, resolveBuildExecution } from './services/buildWorkerConfig';
 import { piSecurityHeaders } from './middleware/securityHeaders';
 import { applyCors } from './middleware/corsPolicy';
@@ -81,6 +83,19 @@ if (!status.pi) {
       'until it is configured (the app will continue running).',
   );
 }
+const piMainnet = mainnetReadiness();
+if (piMainnet.ready) {
+  console.warn(
+    '[startup] Pi MAINNET charges are ARMED. Real Pi will be approved only while ' +
+      'MAINNET_ENABLED, PI_NETWORK=mainnet, the mainnet API key, and production runtime stay set.',
+  );
+} else if (
+  process.env.MAINNET_ENABLED === 'true' ||
+  process.env.PI_NETWORK === 'mainnet' ||
+  Boolean(process.env.PI_API_KEY_MAINNET?.trim())
+) {
+  console.warn(`[startup] Pi mainnet is NOT chargeable. ${piMainnet.blockedReasons.join(' ')}`);
+}
 if (!status.pinata) {
   console.warn(
     '[startup] Pinata credentials are not set (PINATA_JWT or PINATA_API_KEY + ' +
@@ -125,6 +140,14 @@ if (buildExecution.mode === 'refused') {
   console.log(
     `[startup] Isolated build worker configured (${remote.host ?? 'remote'}). ` +
       'Untrusted builds will not run in this process.',
+  );
+}
+if (!process.env.CLOUDFLARE_API_TOKEN?.trim() || !process.env.CLOUDFLARE_ZONE_ID?.trim()) {
+  console.warn(
+    '[startup] CLOUDFLARE_API_TOKEN or CLOUDFLARE_ZONE_ID is not set. ' +
+      'DNS publishing is disabled until both are configured. Subdomain ' +
+      'reservations still persist; DNS calls will fail honestly instead of ' +
+      'reporting success.',
   );
 }
 logCloudflareSaasStartup();
@@ -276,6 +299,7 @@ app.get('/readyz', async (_req, res) => {
     status: ready ? 'ready' : 'not_ready',
     db: dbReachable,
     integrations,
+    piMainnet: mainnetReadiness(),
     timestamp: new Date().toISOString(),
   });
 });
@@ -289,6 +313,7 @@ app.get('/api/status', (_req, res) => {
   res.json({
     integrations: integrationStatus(),
     backendProvider: getRailwayHealth(),
+    piMainnet: mainnetReadiness(),
     timestamp: new Date().toISOString(),
   });
 });
@@ -320,6 +345,7 @@ app.use('/api/notifications', notificationsRouter);
 app.use('/api/support', supportRouter);
 app.use('/api/operator/cost-control', operatorCostControlRouter);
 app.use('/api/operator/go-live', operatorGoLiveRouter);
+app.use('/api/operator/review', operatorReviewRouter);
 app.use('/api/watchdog', watchdogRouter);
 app.use('/api/domains', domainsRouter);
 app.use('/api/analytics', analyticsRouter);

@@ -9,9 +9,9 @@ The Pi environment (`testnet`|`mainnet`) is a standalone reactive store (`client
 **Why:** the SDK `sandbox` flag must be decided before/independently of React auth state, and a switch must deterministically re-init then re-auth. Keeping env outside the providers avoids init/auth ordering races.
 
 ## Honesty gating (critical — never fake real Pi)
-- Mainnet is real only when `VITE_PI_MAINNET_ENABLED=true` (client) AND `PI_API_KEY_MAINNET` exists (server). Today only a testnet key exists, so LIVE is gated.
+- Mainnet is real only when the client build has `VITE_PI_MAINNET_ENABLED=true` AND the server checklist in `mainnetReadiness()` passes: `MAINNET_ENABLED=true`, `PI_NETWORK=mainnet`, a non-empty `PI_API_KEY_MAINNET`, `PI_SANDBOX` not true, and `NODE_ENV=production`. A mainnet key alone does not arm charges. Dev/test runtimes cannot charge mainnet.
 - Client: when mainnet is disabled, the app refuses to boot into OR switch to mainnet (`readInitial` + `setEnv` both force/refuse), regardless of stale localStorage / `VITE_PI_ENV`.
-- Server: `serverKeyFor('mainnet')` has NO testnet fallback — a mainnet call without the mainnet key returns an honest 503 (`IntegrationUnavailableError`), never silently charges with a sandbox key. `serverKeyFor('testnet')` falls back to legacy `PI_API_KEY`.
+- Server: `serverKeyFor('mainnet')` returns a key only when that checklist passes, and it has NO testnet fallback. Otherwise the call is an honest 503 (`MainnetNotReadyError`). `serverKeyFor('testnet')` falls back to legacy `PI_API_KEY`. The checklist is on `GET /api/status` (`piMainnet`) and `npm run mainnet:check`. It never prints the key.
 - `env` is threaded through every Pi API call + `createPayment` metadata, persisted on `Subscription.env`, and cross-checked (request env must equal `metadata.env`) on complete/verify.
 
-**How to apply:** any new Pi-money flow (e.g. domain purchases, A2U revenue splits) must thread `env`, gate mainnet behind BOTH flags, and degrade with an honest 503 rather than faking success.
+**How to apply:** any new Pi-money flow must thread `env`, call `mainnetBlockedFor` (or `serverKeyFor`) so mainnet stays refused until the full checklist passes, and degrade with an honest 503 rather than faking success. Do not broadcast an app-to-user refund from this server.

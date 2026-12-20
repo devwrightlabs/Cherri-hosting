@@ -132,6 +132,7 @@ test('Cloudflare R2 hosting is used when R2 credentials are configured', async (
       async exists() {
         return false;
       },
+      async delete() {},
     },
   });
 

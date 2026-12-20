@@ -6,7 +6,9 @@ export type DeploymentStatus =
   | 'PINNING'
   | 'ACTIVE'
   | 'SUPERSEDED'
-  | 'FAILED';
+  | 'FAILED'
+  | 'PENDING_REVIEW'
+  | 'REJECTED';
 
 export interface User {
   id: string;
@@ -16,6 +18,8 @@ export interface User {
   storageUsed: number;
   storageLimit: number;
   createdAt: string;
+  /** True when this Pi user is on the operator allowlist. */
+  isOperator?: boolean;
 }
 
 /** Operator-safe backend backup status. NEVER carries Railway ids/domains. */
@@ -135,6 +139,12 @@ export interface Deployment {
   status: DeploymentStatus;
   /** Human-readable failure detail (real Pinata error) when status === 'FAILED'. */
   failureReason?: string | null;
+  /** NONE | PENDING | APPROVED | REJECTED */
+  contentReviewStatus?: 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED' | string;
+  /** Operator reason shown when the site was not published. */
+  rejectionReason?: string | null;
+  /** Plain-language review status for the site owner. Null when there is nothing to say. */
+  reviewMessage?: string | null;
   /** Entry file within the pinned directory (e.g. "index.html"). */
   entryPath?: string | null;
   liveCheckStatus?: LiveCheckStatus;
