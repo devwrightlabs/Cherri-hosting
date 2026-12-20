@@ -755,8 +755,8 @@ export default function Deploy() {
               />
             )}
 
-            {deploymentStatus === 'ACTIVE' && liveDeployment?.cid && (
-              <DeployDomainPanel deployment={liveDeployment} />
+            {deploymentStatus === 'ACTIVE' && liveDeployment && (
+              <DeployDomainPanel deployment={liveDeployment} projectId={selectedProjectId || undefined} />
             )}
           </div>
         )}

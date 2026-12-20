@@ -21,7 +21,8 @@ import {
 } from '../services/domain/DomainProvider';
 import { PiDomainProvider } from '../services/domain/PiDomainProvider';
 import { HostingerDomainProvider } from '../services/domain/HostingerDomainProvider';
-import { domainProviderFor, piProvider, hostingerProvider } from '../services/domain/index';
+import { domainProviderFor, piProvider, hostingerProvider, cloudflareProvider } from '../services/domain/index';
+import { CloudflareDomainProvider } from '../services/domain/CloudflareDomainProvider';
 
 // ─── Helper ──────────────────────────────────────────────────────────────────
 
@@ -292,14 +293,19 @@ test('domainProviderFor: .pi domains → PiDomainProvider', () => {
   assert.ok(p instanceof PiDomainProvider);
 });
 
-test('domainProviderFor: .com domains → HostingerDomainProvider', () => {
+test('domainProviderFor: .com domains → CloudflareDomainProvider', () => {
   const p = domainProviderFor('example.com');
-  assert.ok(p instanceof HostingerDomainProvider);
+  assert.ok(p instanceof CloudflareDomainProvider);
 });
 
-test('domainProviderFor: .io domains → HostingerDomainProvider', () => {
+test('domainProviderFor: .io domains → CloudflareDomainProvider', () => {
   const p = domainProviderFor('myapp.io');
-  assert.ok(p instanceof HostingerDomainProvider);
+  assert.ok(p instanceof CloudflareDomainProvider);
+});
+
+test('domainProviderFor: PiNet hosts are DNS names, not .pi names', () => {
+  const p = domainProviderFor('my-app.pinet.com');
+  assert.ok(p instanceof CloudflareDomainProvider);
 });
 
 test('domainProviderFor: domain with uppercase → still .pi route (case-insensitive)', () => {
@@ -307,10 +313,12 @@ test('domainProviderFor: domain with uppercase → still .pi route (case-insensi
   assert.ok(p instanceof PiDomainProvider);
 });
 
-test('piProvider and hostingerProvider are the shared singletons', () => {
+test('piProvider, hostingerProvider, and cloudflareProvider are the shared singletons', () => {
   assert.ok(piProvider instanceof PiDomainProvider);
   assert.ok(hostingerProvider instanceof HostingerDomainProvider);
+  assert.ok(cloudflareProvider instanceof CloudflareDomainProvider);
   // domainProviderFor reuses the same singletons
   assert.strictEqual(domainProviderFor('test.pi'), piProvider);
-  assert.strictEqual(domainProviderFor('test.com'), hostingerProvider);
+  assert.strictEqual(domainProviderFor('test.com'), cloudflareProvider);
+  assert.strictEqual(domainProviderFor('my-app.pinet.com'), cloudflareProvider);
 });

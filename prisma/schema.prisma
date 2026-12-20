@@ -34,6 +34,8 @@ model User {
   notifications Notification[]
   supportTickets SupportTicket[]
   piPaymentLedgers PiPaymentLedger[]
+  hostedSubdomains HostedSubdomain[]
+  domainRoutes DomainRoute[]
   projectMemberships ProjectMember[]
   creditTopUpIntents CreditTopUpIntent[]
 
@@ -106,6 +108,8 @@ model Project {
   envVarReveals ProjectEnvVarReveal[]
   domainCheck  ProjectDomainCheck?
   tenantDatabase TenantDatabase?
+  hostedSubdomain HostedSubdomain?
+  domainRoutes DomainRoute[]
   /// Deterministic Cloudflare D1 namespace assigned to this project. Isolation
   /// keys are derived from the project id and never reused across tenants.
   d1Namespace        String?
@@ -1194,6 +1198,56 @@ model WatchdogIncident {
   reason       String
 
   @@index([deploymentId, openedAt])
+}
+
+/// A project's persistent Cherri subdomain. The slug is globally unique and
+/// maps deterministically to `{slug}.pinet.com` (PiNet). Reserving a slug does
+/// not publish DNS — that is a separate, verified step.
+model HostedSubdomain {
+  id        String   @id @default(uuid())
+  /// DNS label, lowercase, 3–63 chars. Globally unique.
+  slug      String   @unique
+  projectId String   @unique
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+/// Hostname → project routing for the PiNet name and any optional .pi or
+/// custom domain. `verificationStatus` stays UNCHECKED until a live DNS lookup
+/// runs. `dnsProvider` is CLOUDFLARE only after a DNS write actually succeeds.
+model DomainRoute {
+  id         String   @id @default(uuid())
+  /// Normalized hostname (no scheme, no port, no trailing dot). Globally unique.
+  hostname   String   @unique
+  /// PINET | PI | CUSTOM
+  kind       String
+  projectId  String
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// CID this hostname is supposed to serve. Null until a deployment has one.
+  expectedCid String?
+  /// `dnslink=/ipfs/<cid>` when expectedCid is set.
+  dnslink    String?
+  /// UNCHECKED | VERIFIED | MISMATCH | NOT_PUBLISHED | INDETERMINATE | NOT_PUBLIC | NO_CID
+  verificationStatus String   @default("UNCHECKED")
+  verificationDetail String?
+  verifiedAt DateTime?
+  /// NONE until a provider write succeeds, then CLOUDFLARE.
+  dnsProvider String   @default("NONE")
+  /// Provider record id for the DNSLink TXT, when a write succeeded.
+  dnsRecordId String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([projectId])
+  @@index([userId])
+  @@index([kind])
 }
 
 /// Pre-deploy phishing / malware scan of an upload or pin bundle.

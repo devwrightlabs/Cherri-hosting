@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import axios from 'axios';
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   PutObjectCommand,
   S3Client,
@@ -27,6 +28,8 @@ export interface ObjectStore {
   put(key: string, body: Buffer, contentType: string): Promise<void>;
   get(key: string): Promise<StoredObject | null>;
   exists(key: string): Promise<boolean>;
+  /** Idempotent. A missing key is not an error. */
+  delete(key: string): Promise<void>;
 }
 
 function localRoot(): string {
@@ -64,6 +67,12 @@ export class LocalR2ObjectStore implements ObjectStore {
 
   async exists(key: string): Promise<boolean> {
     return (await this.get(key)) !== null;
+  }
+
+  async delete(key: string): Promise<void> {
+    const dest = localPathForKey(key);
+    fs.rmSync(dest, { force: true });
+    fs.rmSync(`${dest}.content-type`, { force: true });
   }
 }
 
@@ -119,6 +128,12 @@ export class S3R2ObjectStore implements ObjectStore {
   async exists(key: string): Promise<boolean> {
     return (await this.get(key)) !== null;
   }
+
+  async delete(key: string): Promise<void> {
+    await this.client.send(
+      new DeleteObjectCommand({ Bucket: this.bucket, Key: key }),
+    );
+  }
 }
 
 export class LiveR2ObjectStore implements ObjectStore {
@@ -165,6 +180,17 @@ export class LiveR2ObjectStore implements ObjectStore {
 
   async exists(key: string): Promise<boolean> {
     return (await this.get(key)) !== null;
+  }
+
+  async delete(key: string): Promise<void> {
+    try {
+      await axios.delete(this.url(key), {
+        headers: { Authorization: `Bearer ${this.apiToken}` },
+      });
+    } catch (err) {
+      if (axios.isAxiosError(err) && err.response?.status === 404) return;
+      throw err;
+    }
   }
 }
 

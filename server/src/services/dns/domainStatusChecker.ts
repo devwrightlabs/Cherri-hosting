@@ -261,13 +261,32 @@ async function loadOwnedProject(projectId: string, userId: string) {
         select: { cid: true },
       },
       domainCheck: true,
+      hostedSubdomain: { select: { slug: true } },
+      domainRoutes: { select: { hostname: true } },
     },
   });
   if (!project) throw new DomainStatusError(404, 'Project not found');
   return project;
 }
 
-function resolveHostname(project: { name: string; customDomain: string | null }, requested?: string): string | null {
+function reservedPinetHostname(project: {
+  name: string;
+  hostedSubdomain: { slug: string } | null;
+}): string {
+  if (project.hostedSubdomain?.slug) return `${project.hostedSubdomain.slug}.pinet.com`;
+  return suggestedPinetHostname(project.name);
+}
+
+function resolveHostname(
+  project: {
+    name: string;
+    customDomain: string | null;
+    hostedSubdomain: { slug: string } | null;
+    domainRoutes: { hostname: string }[];
+  },
+  requested?: string,
+): string | null {
+  const pinet = reservedPinetHostname(project);
   if (requested) {
     const hostname = normalizeHostname(requested);
     if (!isSafePublicHostname(hostname)) {
@@ -275,7 +294,8 @@ function resolveHostname(project: { name: string; customDomain: string | null },
     }
     const allowed = new Set<string>();
     if (project.customDomain) allowed.add(normalizeHostname(project.customDomain));
-    allowed.add(suggestedPinetHostname(project.name));
+    allowed.add(pinet);
+    for (const route of project.domainRoutes) allowed.add(normalizeHostname(route.hostname));
     if (!allowed.has(hostname)) {
       throw new DomainStatusError(400, 'That hostname is not saved on this project.');
     }
@@ -288,7 +308,7 @@ function resolveHostname(project: { name: string; customDomain: string | null },
     }
     return hostname;
   }
-  return suggestedPinetHostname(project.name);
+  return pinet;
 }
 
 function emptyResult(hostname: string | null, cid: string | null): DomainStatusResult {

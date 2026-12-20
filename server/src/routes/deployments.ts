@@ -36,6 +36,8 @@ import {
 } from '../utils/staticHardening';
 import { getRouteParam } from '../utils/routeParams';
 import { liveUrlForCid, withLiveUrl } from '../utils/gateway';
+import { syncProjectContentTarget } from '../services/domain/routingService';
+import { hostingSlugForProject, publishHostRoute, publishSlugRoute } from '../services/domain/hostIndex';
 import { assertProjectRole } from '../middleware/requireProjectRole';
 import { resolveProjectAccess } from '../services/projectAccess';
 import { createProjectBackup } from '../services/projectBackupService';
@@ -730,7 +732,14 @@ export async function publishClearedDeployment(opts: {
       pinata: new PinataIpfsProvider(),
       versions,
     }).deploy(
-      { projectId, projectName, files: filesToPin, deployId: deploymentId, slug: projectId },
+      {
+        projectId,
+        projectName,
+        files: filesToPin,
+        deployId: deploymentId,
+        slug: await hostingSlugForProject(projectId),
+        customDomain: (await prisma.project.findUnique({ where: { id: projectId }, select: { customDomain: true } }))?.customDomain,
+      },
       { ipfsAddon, deployId: deploymentId },
     );
 
@@ -769,7 +778,8 @@ export async function publishClearedDeployment(opts: {
         projectId,
         projectName,
         deployId: deploymentId,
-        slug: projectId,
+        slug: await hostingSlugForProject(projectId),
+        customDomain: (await prisma.project.findUnique({ where: { id: projectId }, select: { customDomain: true } }))?.customDomain,
         files: [
           {
             path: singleFile.name,
@@ -854,6 +864,23 @@ export async function publishClearedDeployment(opts: {
     hostingTarget,
     versionNumber,
   });
+
+  // Point saved hostnames at the new CID. A DNS update failure is recorded
+  // on the route and never fails the pin, and it never marks DNS verified.
+  try {
+    await syncProjectContentTarget(projectId, pinResult.cid);
+    const slug = await hostingSlugForProject(projectId);
+    if (slug !== projectId) await publishSlugRoute(projectId, slug);
+    const routes = await prisma.domainRoute.findMany({
+      where: { projectId },
+      select: { hostname: true },
+    });
+    for (const route of routes) {
+      await publishHostRoute(projectId, route.hostname, slug);
+    }
+  } catch (syncErr) {
+    logger.error('Failed to refresh domain routing target', { projectId, error: syncErr });
+  }
 
   // Post-pin honesty check: fetch the live URL and confirm it actually renders
   // (not a folder listing, not the public gateway's HTML block). A failure here

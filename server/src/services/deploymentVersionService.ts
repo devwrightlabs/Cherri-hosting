@@ -9,6 +9,7 @@ import { prisma } from '../utils/prismaClient';
 import { withLiveUrl } from '../utils/gateway';
 import { appendLog } from './deploymentLogService';
 import { CloudflareHostingProvider } from './hosting';
+import { hostingSlugForProject } from './domain/hostIndex';
 import { resolveProjectAccess } from './projectAccess';
 
 export class DeploymentVersionError extends Error {
@@ -222,7 +223,7 @@ export async function rollbackDeployment(opts: {
     versionNumber: displayVersion(target),
     cloudflareDeploymentId: target.cloudflareDeploymentId ?? target.id,
     previewUrl: target.previewUrl || target.gateway,
-    slug: target.projectId,
+    slug: await hostingSlugForProject(target.projectId),
   });
 
   const updated = await prisma.$transaction(async (tx) => {
