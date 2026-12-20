@@ -133,13 +133,14 @@ export default function OperatorReview() {
 
   return (
     <AppShell>
+      <div className="w-full max-w-[430px] min-w-0 overflow-x-hidden space-y-6">
       <PageHeader
         eyebrow="Operator"
         title="Review queue"
         subtitle="Sites the content scanner held. Approve publishes the scanned files. Reject keeps them offline and tells the owner why."
       />
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2 min-w-0">
         {FILTERS.map((filter) => {
           const active = filter.id === status;
           return (
@@ -147,7 +148,7 @@ export default function OperatorReview() {
               key={filter.id}
               type="button"
               onClick={() => switchStatus(filter.id)}
-              className={`min-h-[40px] px-3 rounded-full text-xs font-semibold border transition-colors ${
+              className={`min-h-[44px] px-3 rounded-full text-xs font-semibold border transition-colors ${
                 active
                   ? 'bg-cherry-500/15 text-cherry-200 border-cherry-500/40'
                   : 'bg-surface-900 text-ink-mut border-hairline hover:text-ink'
@@ -408,6 +409,7 @@ export default function OperatorReview() {
           </Button>
         </div>
       )}
+      </div>
     </AppShell>
   );
 }

@@ -1,6 +1,10 @@
-import type { ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import LogoMark from '../components/ui/LogoMark';
+import Button from '../components/ui/Button';
+import { useAuth } from '../providers/AuthProvider';
+import { useToast } from '../components/ui/Toast';
+import { billingApi, extractApiError } from '../lib/api';
 
 function LegalShell({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -61,7 +65,68 @@ export function PrivacyPage() {
   );
 }
 
+function RefundRequestForm() {
+  const { success, error: toastError } = useToast();
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [ticketId, setTicketId] = useState<string | null>(null);
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    const trimmed = reason.trim();
+    if (trimmed.length < 10) {
+      toastError('Describe the refund in at least 10 characters.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await billingApi.requestRefund(trimmed);
+      setTicketId(res.data.ticket.id);
+      setReason('');
+      success('Refund request opened. Follow the reply in Support.');
+    } catch (err) {
+      toastError(extractApiError(err, 'Could not open the refund request. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (ticketId) {
+    return (
+      <p>
+        Your request is open as a support ticket.{' '}
+        <Link to={`/support/${ticketId}`} className="underline text-ink">
+          Open the ticket
+        </Link>
+        .
+      </p>
+    );
+  }
+
+  return (
+    <form onSubmit={(event) => void onSubmit(event)} className="space-y-3">
+      <label className="block text-xs font-medium text-ink" htmlFor="refund-reason">
+        What happened
+      </label>
+      <textarea
+        id="refund-reason"
+        value={reason}
+        onChange={(event) => setReason(event.target.value)}
+        rows={4}
+        maxLength={4000}
+        placeholder="Include the payment time and the Pi transaction id if you have it."
+        className="w-full min-w-0 bg-surface-800 border border-surface-600 rounded-xl px-4 py-3 text-ink text-sm placeholder:text-ink-mut/60 focus:outline-none focus:border-cherry-500/50 focus:ring-2 focus:ring-cherry-500 resize-y"
+      />
+      <Button type="submit" className="w-full justify-center" isLoading={busy} disabled={busy}>
+        Request review
+      </Button>
+    </form>
+  );
+}
+
 export function RefundsPage() {
+  const { isAuthenticated } = useAuth();
+
   return (
     <LegalShell title="Refunds">
       <p>
@@ -76,6 +141,19 @@ export function RefundsPage() {
         Free-plan deploys are not billed. Optional IPFS pinning does not add a separate Pi charge
         unless a paid plan is required for that feature.
       </p>
+      <p>
+        Cherri Hosting cannot push Pi back to a wallet by itself. A refund is a request we review.
+        Sign in, then send the form on this page. That opens a support ticket.
+      </p>
+      {!isAuthenticated && (
+        <p>
+          <Link to="/" className="underline text-ink">
+            Sign in with Pi
+          </Link>{' '}
+          to send a refund request. You can read this policy before you sign in.
+        </p>
+      )}
+      {isAuthenticated && <RefundRequestForm />}
     </LegalShell>
   );
 }

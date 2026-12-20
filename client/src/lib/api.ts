@@ -665,6 +665,11 @@ export const billingApi = {
     apiClient.post('/billing/credits/payments/approve', { paymentId, env }),
   completeCreditPayment: (paymentId: string, txid: string, env: PiEnv) =>
     apiClient.post('/billing/credits/payments/complete', { paymentId, txid, env }),
+  requestRefund: (reason: string) =>
+    apiClient.post<{ ticket: { id: string; subject: string; status: string } }>(
+      '/billing/refund-requests',
+      { reason },
+    ),
 };
 
 // Payments (incomplete payment recovery)
