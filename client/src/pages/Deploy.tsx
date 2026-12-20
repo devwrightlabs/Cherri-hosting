@@ -208,9 +208,9 @@ export default function Deploy() {
       try {
         const d = await getDeployment(id);
         setDeploymentStatus(d.status);
-        if (d.status === 'FAILED') {
-          // Keep the deployment on FAILED too so the reveal can show the real
-          // failure reason, not a generic message.
+        if (d.status === 'FAILED' || d.status === 'PENDING_REVIEW' || d.status === 'REJECTED') {
+          // Terminal for this attempt: a failure, a scanner hold, or an operator
+          // rejection. Keep the payload so the reveal can show the real reason.
           setLiveDeployment(d);
           if (pollTimeoutRef.current !== null) clearTimeout(pollTimeoutRef.current);
           return;
@@ -482,6 +482,8 @@ export default function Deploy() {
   const stage2Pill: ReactNode = (() => {
     if (deploymentStatus === 'ACTIVE') return <Pill tone="live">Live</Pill>;
     if (deploymentStatus === 'FAILED') return <Pill tone="red">Failed</Pill>;
+    if (deploymentStatus === 'PENDING_REVIEW') return <Pill tone="amber">In review</Pill>;
+    if (deploymentStatus === 'REJECTED') return <Pill tone="red">Not published</Pill>;
     if (isDeploying) return <Pill tone="amber">Deploying…</Pill>;
     if (hasVerifiedStage) return <Pill tone="cherry">Ready</Pill>;
     return <Pill tone="mut">Locked</Pill>;

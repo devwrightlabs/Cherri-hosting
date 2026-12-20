@@ -10,7 +10,7 @@ import EmptyState from '../components/ui/EmptyState';
 import PageHeader from '../components/ui/PageHeader';
 import StorageBar from '../components/dashboard/StorageBar';
 import DeploymentCard from '../components/dashboard/DeploymentCard';
-import { deploymentStatusLabel } from '../lib/statusLabels';
+import { deploymentStatusBadge, deploymentStatusDot, deploymentStatusLabel, ownerFacingReview } from '../lib/statusLabels';
 import QuickDeploy from '../components/dashboard/QuickDeploy';
 import DomainGateway from '../components/dashboard/DomainGateway';
 import WatchdogWidget from '../components/dashboard/WatchdogWidget';
@@ -42,13 +42,6 @@ function relativeTime(dateStr: string): string {
   const days = Math.floor(hrs / 24);
   if (days < 30) return `${days}d ago`;
   return new Date(dateStr).toLocaleDateString();
-}
-
-function statusDotColor(status?: string): string {
-  if (status === 'ACTIVE') return 'bg-live';
-  if (status === 'FAILED') return 'bg-red-400';
-  if (!status) return 'bg-surface-600';
-  return 'bg-amber-400';
 }
 
 export default function Dashboard() {
@@ -391,20 +384,12 @@ export default function Dashboard() {
                     to={`/projects/${project.id}`}
                     className="flex items-center gap-3 px-4 py-3.5 min-h-[56px] hover:bg-surface-800 transition-colors"
                   >
-                    <span className={`shrink-0 w-2 h-2 rounded-full ${statusDotColor(latestDeploy?.status)}`} />
+                    <span className={`shrink-0 w-2 h-2 rounded-full ${deploymentStatusDot(latestDeploy?.status)}`} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="font-semibold text-ink truncate">{project.name}</h3>
                         {latestDeploy && (
-                          <Badge
-                            variant={
-                              latestDeploy.status === 'ACTIVE'
-                                ? 'success'
-                                : latestDeploy.status === 'FAILED'
-                                  ? 'error'
-                                  : 'warning'
-                            }
-                          >
+                          <Badge variant={deploymentStatusBadge(latestDeploy.status)}>
                             {deploymentStatusLabel(latestDeploy.status)}
                           </Badge>
                         )}
@@ -418,6 +403,11 @@ export default function Dashboard() {
                           </>
                         )}
                       </div>
+                      {latestDeploy && ownerFacingReview(latestDeploy) && (
+                        <p className={`text-xs mt-2 leading-relaxed ${latestDeploy.status === 'REJECTED' ? 'text-red-300' : 'text-amber-200'}`}>
+                          {ownerFacingReview(latestDeploy)}
+                        </p>
+                      )}
                     </div>
                   </Link>
                 </li>

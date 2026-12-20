@@ -4,6 +4,7 @@ import axios from 'axios';
 import { piAuthMiddleware, AuthenticatedRequest } from '../middleware/piAuth';
 import { prisma } from '../utils/prismaClient';
 import { logger } from '../utils/logger';
+import { isOperator } from '../middleware/requireOperator';
 import { exchangeAccessToken } from '../services/appStudioAuth';
 import {
   clearSessionCookieHeader,
@@ -97,6 +98,7 @@ authRouter.post('/signin', async (req: AuthenticatedRequest, res: Response): Pro
         ...user,
         storageUsed: user.storageUsed.toString(),
         storageLimit: user.storageLimit.toString(),
+        isOperator: isOperator(user.piUserId),
       },
       sessionToken,
     });
@@ -140,7 +142,7 @@ authRouter.get('/me', piAuthMiddleware, async (req: AuthenticatedRequest, res: R
       return;
     }
 
-    res.json({ user });
+    res.json({ user: { ...user, isOperator: isOperator(user.piUserId) } });
   } catch (err) {
     logger.error('Failed to fetch user profile', { error: err });
     res.status(500).json({ error: 'Failed to fetch user profile' });

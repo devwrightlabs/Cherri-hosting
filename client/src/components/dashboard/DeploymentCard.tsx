@@ -3,7 +3,7 @@ import { Cloud, Database, ExternalLink, RotateCcw } from 'lucide-react';
 import { Deployment } from '../../types';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
-import { deploymentStatusLabel } from '../../lib/statusLabels';
+import { deploymentStatusBadge, deploymentStatusLabel, ownerFacingReview } from '../../lib/statusLabels';
 import { rollbackLabel } from '../../lib/hostingCopy';
 import { deploymentsApi, extractApiError } from '../../lib/api';
 import { useToast } from '../ui/Toast';
@@ -12,18 +12,6 @@ interface DeploymentCardProps {
   deployment: Deployment;
   onRolledBack?: (deployment: Deployment) => void;
 }
-
-const statusVariant: Record<
-  string,
-  'success' | 'warning' | 'error' | 'info' | 'default'
-> = {
-  ACTIVE: 'success',
-  SUPERSEDED: 'default',
-  PENDING: 'warning',
-  UPLOADING: 'info',
-  PINNING: 'info',
-  FAILED: 'error',
-};
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B';
@@ -34,7 +22,8 @@ function formatBytes(bytes: number): string {
 }
 
 export default function DeploymentCard({ deployment, onRolledBack }: DeploymentCardProps) {
-  const variant = statusVariant[deployment.status] ?? 'default';
+  const variant = deploymentStatusBadge(deployment.status);
+  const reviewCopy = ownerFacingReview(deployment);
   const preview = deployment.previewUrl || deployment.gateway;
   const version = deployment.versionNumber ?? 1;
   const { success, error: toastError } = useToast();
@@ -90,6 +79,16 @@ export default function DeploymentCard({ deployment, onRolledBack }: DeploymentC
           {formatBytes(deployment.size)}
         </span>
       </div>
+
+      {reviewCopy && (
+        <p
+          className={`text-sm leading-relaxed mb-3 ${
+            deployment.status === 'REJECTED' ? 'text-red-300' : 'text-amber-200'
+          }`}
+        >
+          {reviewCopy}
+        </p>
+      )}
 
       {preview && (
         <a

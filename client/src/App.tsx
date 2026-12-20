@@ -15,6 +15,7 @@ import Analytics from './pages/Analytics';
 import InviteAccept from './pages/InviteAccept';
 import DeploymentLogs from './pages/DeploymentLogs';
 import { SupportList, SupportDetail } from './pages/Support';
+import OperatorReview from './pages/OperatorReview';
 import FullstackStarters from './pages/FullstackStarters';
 import { TermsPage, PrivacyPage, RefundsPage } from './pages/Legal';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -106,6 +107,14 @@ const router = createBrowserRouter([
     element: (
       <ProtectedRoute>
         <Templates />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/operator/review',
+    element: (
+      <ProtectedRoute>
+        <OperatorReview />
       </ProtectedRoute>
     ),
   },

@@ -7,10 +7,9 @@ import {
   buildAttestationData,
   validateAttestationPayload,
 } from '../services/attestation';
-import {
-  scanContent,
-  ScanVerdict,
-} from '../services/safety/contentScanner';
+import { scanContent } from '../services/safety/contentScanner';
+import { actionForScanVerdict, presentOwnerDeployment } from '../services/safety/contentReviewPolicy';
+import { flagSuspiciousDeployment } from '../services/safety/contentReviewService';
 import { scanAndPersist, filesFromSingle } from '../services/security/scanReports';
 import { enforceProjectQuotaOrRespond } from '../middleware/projectQuota';
 import { piAuthMiddleware, AuthenticatedRequest } from '../middleware/piAuth';
@@ -96,7 +95,7 @@ import {
 export const deploymentsRouter = Router();
 deploymentsRouter.use(piAuthMiddleware);
 
-async function gatePreDeployScan(opts: {
+export async function gatePreDeployScan(opts: {
   projectId: string;
   files: DeployFile[];
   trigger: 'UPLOAD' | 'DEPLOY';
@@ -627,6 +626,267 @@ async function downloadRepoZip(
   };
 }
 
+/**
+ * Publish bytes that have already cleared the content scanner (CLEAN, or an
+ * operator approval of a held SUSPICIOUS deploy). Throws on failure and does
+ * not itself mark the deployment FAILED — callers decide whether that is a
+ * hard failure or a review that stays open.
+ */
+export async function publishClearedDeployment(opts: {
+  deploymentId: string;
+  projectId: string;
+  userId: string;
+  projectName: string;
+  pinFiles: DeployFile[] | null;
+  singleFile: SingleFile | null;
+  stageId?: string;
+  /** Optional Pinata IPFS pinning add-on. Off unless the user toggles it. */
+  ipfsAddon?: boolean;
+}): Promise<{ cid: string }> {
+  const { deploymentId, projectId, userId, projectName, pinFiles, singleFile, stageId } = opts;
+  const ipfsAddon = Boolean(opts.ipfsAddon);
+
+  let pinResult: { cid: string; size: number };
+  let previewUrl = '';
+  let cloudflareDeploymentId: string | null = null;
+  let hostingTarget = 'CLOUDFLARE';
+  let versionNumber = 1;
+  let ipfsPinned = false;
+  let ipfsAddonMessage: string | null = null;
+  /** Entry file for directory pins — live links point here so the gateway
+   *  renders the site instead of a folder listing. Null for single files. */
+  let entryPath: string | null = null;
+  if (pinFiles && pinFiles.length > 0) {
+    // Universal white-screen fix: rewrite root-absolute asset paths to relative,
+    // inject <base href="./">, and add a 404.html SPA fallback so the site
+    // renders from a non-root gateway path (IPFS / Pi Browser). Pure, idempotent
+    // and framework-agnostic — already-relative static sites pass through
+    // functionally unchanged. Runs before backend injection so the config script
+    // lands after the <base> tag.
+    let filesToPin = hardenStaticBundle(pinFiles);
+
+    // Phase 3 env-split wiring: when the project has a verified branded backend
+    // URL AND the GO-LIVE envWiring capability is enabled, inject the Cherri
+    // runtime config so the published front-end talks to its backend. Otherwise
+    // this is a no-op and the bundle ships with no backend config (honest —
+    // never injects a provider URL or a backend that isn't verified-active).
+    const backendUrl = await resolveInjectableBackendUrlForProject(projectId);
+    if (backendUrl) {
+      filesToPin = injectCherriRuntimeConfig(filesToPin, backendUrl);
+      logger.info('Injected Cherri runtime backend config into bundle', {
+        deploymentId,
+      });
+    }
+
+    // Never pin a site we already know will white-screen: confirm the entry
+    // HTML's render-critical JS/CSS exist at their (rewritten) paths. Halting
+    // here surfaces as a clear FAILED reason instead of a blank published page.
+    const verification = verifyReferencedAssets(filesToPin);
+    if (!verification.ok) {
+      throw new WhiteScreenRiskError(
+        `This build can't be published because index.html points to assets that aren't in the output: ${verification.missing.join(', ')}. That would render a blank page. Rebuild your project and try again.`,
+        verification.missing,
+      );
+    }
+
+    // The route-level quota gate ran against the pre-hardening size. Hardening
+    // (the 404.html mirror) and backend-config injection add bytes, so re-check
+    // the REAL final bundle against the user's quota before pinning — additions
+    // must never slip a deploy over the limit.
+    const finalBytes = filesToPin.reduce((acc, f) => acc + f.buffer.length, 0);
+    const quotaUser = await prisma.user.findUnique({ where: { id: userId } });
+    if (!quotaUser) throw new Error('User not found.');
+    if (quotaUser.storageUsed + BigInt(finalBytes) > quotaUser.storageLimit) {
+      throw new Error('Storage quota exceeded. Upgrade to get more IPFS storage.');
+    }
+
+    if (filesToPin.some((f) => f.path === 'index.html')) {
+      entryPath = 'index.html';
+    }
+
+    const last = await prisma.deployment.findFirst({
+      where: { projectId, id: { not: deploymentId } },
+      orderBy: { versionNumber: 'desc' },
+      select: { versionNumber: true },
+    });
+    versionNumber = (last?.versionNumber ?? 0) + 1;
+
+    // Seed the in-memory counter so this process assigns the DB version.
+    const versions = new InMemoryVersionStore();
+    for (let n = 1; n < versionNumber; n += 1) {
+      versions.record({
+        projectId,
+        versionNumber: n,
+        previewUrl: '',
+        cloudflareDeploymentId: '',
+        hostingTarget: 'CLOUDFLARE',
+        cid: '',
+        isCurrent: false,
+        createdAt: new Date().toISOString(),
+      });
+    }
+    const hosted = await new HybridHostingService({
+      cloudflare: new CloudflareHostingProvider(),
+      pinata: new PinataIpfsProvider(),
+      versions,
+    }).deploy(
+      { projectId, projectName, files: filesToPin, deployId: deploymentId, slug: projectId },
+      { ipfsAddon, deployId: deploymentId },
+    );
+
+    pinResult = { cid: hosted.cid, size: hosted.size };
+    previewUrl = hosted.previewUrl;
+    cloudflareDeploymentId = hosted.cloudflareDeploymentId;
+    hostingTarget = hosted.hostingTarget;
+    ipfsPinned = hosted.ipfsPinned;
+    ipfsAddonMessage = hosted.ipfsAddonMessage;
+  } else if (singleFile) {
+    const last = await prisma.deployment.findFirst({
+      where: { projectId, id: { not: deploymentId } },
+      orderBy: { versionNumber: 'desc' },
+      select: { versionNumber: true },
+    });
+    versionNumber = (last?.versionNumber ?? 0) + 1;
+    const versions = new InMemoryVersionStore();
+    for (let n = 1; n < versionNumber; n += 1) {
+      versions.record({
+        projectId,
+        versionNumber: n,
+        previewUrl: '',
+        cloudflareDeploymentId: '',
+        hostingTarget: 'CLOUDFLARE',
+        cid: '',
+        isCurrent: false,
+        createdAt: new Date().toISOString(),
+      });
+    }
+    const hosted = await new HybridHostingService({
+      cloudflare: new CloudflareHostingProvider(),
+      pinata: new PinataIpfsProvider(),
+      versions,
+    }).deploy(
+      {
+        projectId,
+        projectName,
+        deployId: deploymentId,
+        slug: projectId,
+        files: [
+          {
+            path: singleFile.name,
+            buffer: singleFile.buffer,
+            mimeType: singleFile.mimeType,
+          },
+        ],
+      },
+      { ipfsAddon, deployId: deploymentId },
+    );
+    pinResult = { cid: hosted.cid, size: hosted.size };
+    previewUrl = hosted.previewUrl;
+    cloudflareDeploymentId = hosted.cloudflareDeploymentId;
+    hostingTarget = hosted.hostingTarget;
+    ipfsPinned = hosted.ipfsPinned;
+    ipfsAddonMessage = hosted.ipfsAddonMessage;
+  } else {
+    throw new Error('No files to deploy.');
+  }
+
+  await completeStep(deploymentId, 'uploading', 'Upload finished.');
+  await prisma.deployment.update({
+    where: { id: deploymentId },
+    data: { status: ipfsAddon ? 'PINNING' : 'UPLOADING' },
+  });
+  await startStep(deploymentId, 'publishing', 'Publishing the site.');
+
+  const liveUrl = previewUrl;
+  await prisma.deployment.updateMany({
+    where: { projectId, isCurrent: true },
+    data: { isCurrent: false },
+  });
+  await prisma.deploymentVersion.updateMany({
+    where: { projectId, isCurrent: true },
+    data: { isCurrent: false },
+  });
+  await prisma.deployment.update({
+    where: { id: deploymentId },
+    data: {
+      cid: pinResult.cid,
+      gateway: liveUrl,
+      previewUrl,
+      entryPath,
+      size: BigInt(pinResult.size),
+      failureReason: null,
+      liveCheckStatus: 'UNCHECKED',
+      liveCheckDetail: null,
+      liveCheckAt: null,
+      hostingTarget,
+      versionNumber,
+      cloudflareDeploymentId,
+      isCurrent: true,
+      ipfsPinned,
+      ipfsAddonMessage,
+    },
+  });
+  await prisma.deploymentVersion.create({
+    data: {
+      projectId,
+      deploymentId,
+      versionNumber,
+      hostingTarget,
+      previewUrl,
+      cloudflareDeploymentId,
+      cid: pinResult.cid,
+      isCurrent: true,
+    },
+  });
+  await promoteDeploymentToActive(projectId, deploymentId);
+  await markDeploymentLive(deploymentId, 'Site published.');
+
+  await prisma.user.update({
+    where: { id: userId },
+    data: { storageUsed: { increment: BigInt(pinResult.size) } },
+  });
+
+  if (stageId) deleteStage(stageId);
+  logger.info('Deployment activated', {
+    deploymentId,
+    cid: pinResult.cid,
+    previewUrl,
+    hostingTarget,
+    versionNumber,
+  });
+
+  // Post-pin honesty check: fetch the live URL and confirm it actually renders
+  // (not a folder listing, not the public gateway's HTML block). A failure here
+  // NEVER un-pins or fails the deployment — the content is on IPFS — it is
+  // recorded truthfully so the client can show the real serving state.
+  try {
+    const check = await verifyLiveUrl(liveUrl, entryPath !== null);
+    await prisma.deployment.update({
+      where: { id: deploymentId },
+      data: {
+        liveCheckStatus: check.status,
+        liveCheckDetail: check.detail,
+        liveCheckAt: new Date(),
+      },
+    });
+    logger.info('Live-link verification finished', {
+      deploymentId,
+      result: check.status,
+    });
+  } catch (checkErr) {
+    logger.error('Live-link verification errored', { deploymentId, error: checkErr });
+  }
+  // Best-effort AUTO snapshot of the newly live deployment + project config.
+  // Failure here never un-pins or fails the deploy.
+  void createProjectBackup(projectId, 'AUTO').catch((backupErr: unknown) => {
+    logger.warn('AUTO project snapshot skipped', {
+      projectId,
+      error: (backupErr as Error).message,
+    });
+  });
+  return { cid: pinResult.cid };
+}
+
 // ─── Shared pin pipeline ───────────────────────────────────────────────────────
 
 /**
@@ -713,12 +973,13 @@ export async function executePin(opts: {
       }
     }
 
-    // ── T2.2: Pre-publish content scan ────────────────────────────────────────
-    // Run the content scanner on the files BEFORE any hardening or pin.
-    // CLEAN → proceed; SUSPICIOUS → hold for operator review; BLOCKED → refuse.
+    // ── T2.2 / T2.3: Pre-publish content scan ────────────────────────────────
+    // CLEAN → publish; SUSPICIOUS → hold for an operator; BLOCKED → refuse.
+    // The scanner never runs on a lone non-text single file (unchanged).
     if (pinFiles && pinFiles.length > 0) {
       const scanResult = await scanContent(pinFiles);
-      if (scanResult.verdict === ScanVerdict.BLOCKED) {
+      const gate = actionForScanVerdict(scanResult.verdict);
+      if (gate === 'block') {
         const reasons = scanResult.findings.map((f) => f.description).join('; ');
         throw new Error(
           `Your deployment was blocked because it contains content that violates the Cherri Acceptable Use Policy. ` +
@@ -726,32 +987,36 @@ export async function executePin(opts: {
             `Please review your site and remove any malicious, phishing, or wallet-drainer content before redeploying.`,
         );
       }
-      if (scanResult.verdict === ScanVerdict.SUSPICIOUS) {
-        // Hold for operator review — reuse the existing operator go-live lane.
-        const reasons = scanResult.findings.map((f) => f.description).join('; ');
+      if (gate === 'hold') {
         logger.warn('Deployment held for operator review (content scanner: SUSPICIOUS)', {
           deploymentId,
           findings: scanResult.findings,
         });
-        await prisma.deployment.update({
-          where: { id: deploymentId },
-          data: {
-            status: 'FAILED',
-            failureReason:
-              `Your site has been flagged for operator review before going live. ` +
-              `${reasons ? `Concern: ${reasons}. ` : ''}` +
-              `You'll be notified once the review is complete. This is usually resolved within a few hours.`,
-          },
-        });
-        if (stageId) releaseStage(stageId);
-        await failDeploymentTimeline(
+        await flagSuspiciousDeployment({
           deploymentId,
-          'validating',
-          'Your site has been flagged for operator review before going live.',
-        );
+          projectId,
+          projectName,
+          ownerUserId: userId,
+          // Prisma reloads the owner from the deployment row. These placeholders
+          // are only used by the in-memory store in tests.
+          ownerUsername: '',
+          ownerPiUserId: '',
+          verdict: scanResult.verdict,
+          findings: scanResult.findings,
+          pinFiles,
+          singleFile,
+          ipfsAddon,
+        });
+        // The review hold owns these bytes. Drop the stage so this upload
+        // cannot be pinned again without another review.
+        if (stageId) deleteStage(stageId);
+        await appendLog(deploymentId, {
+          level: 'info',
+          step: 'validating',
+          message: 'Content scan held this site for operator review. It has not been published.',
+        });
         return;
       }
-      // ScanVerdict.CLEAN → fall through and proceed to pin
       await appendLog(deploymentId, {
         level: 'info',
         step: 'validating',
@@ -759,245 +1024,16 @@ export async function executePin(opts: {
       });
     }
 
-    let pinResult: { cid: string; size: number };
-    let previewUrl = '';
-    let cloudflareDeploymentId: string | null = null;
-    let hostingTarget = 'CLOUDFLARE';
-    let versionNumber = 1;
-    let ipfsPinned = false;
-    let ipfsAddonMessage: string | null = null;
-    /** Entry file for directory pins — live links point here so the gateway
-     *  renders the site instead of a folder listing. Null for single files. */
-    let entryPath: string | null = null;
-    if (pinFiles && pinFiles.length > 0) {
-      // Universal white-screen fix: rewrite root-absolute asset paths to relative,
-      // inject <base href="./">, and add a 404.html SPA fallback so the site
-      // renders from a non-root gateway path (IPFS / Pi Browser). Pure, idempotent
-      // and framework-agnostic — already-relative static sites pass through
-      // functionally unchanged. Runs before backend injection so the config script
-      // lands after the <base> tag.
-      let filesToPin = hardenStaticBundle(pinFiles);
-
-      // Phase 3 env-split wiring: when the project has a verified branded backend
-      // URL AND the GO-LIVE envWiring capability is enabled, inject the Cherri
-      // runtime config so the published front-end talks to its backend. Otherwise
-      // this is a no-op and the bundle ships with no backend config (honest —
-      // never injects a provider URL or a backend that isn't verified-active).
-      const backendUrl = await resolveInjectableBackendUrlForProject(projectId);
-      if (backendUrl) {
-        filesToPin = injectCherriRuntimeConfig(filesToPin, backendUrl);
-        logger.info('Injected Cherri runtime backend config into bundle', {
-          deploymentId,
-        });
-      }
-
-      // Never pin a site we already know will white-screen: confirm the entry
-      // HTML's render-critical JS/CSS exist at their (rewritten) paths. Halting
-      // here surfaces as a clear FAILED reason instead of a blank published page.
-      const verification = verifyReferencedAssets(filesToPin);
-      if (!verification.ok) {
-        throw new WhiteScreenRiskError(
-          `This build can't be published because index.html points to assets that aren't in the output: ${verification.missing.join(', ')}. That would render a blank page. Rebuild your project and try again.`,
-          verification.missing,
-        );
-      }
-
-      // The route-level quota gate ran against the pre-hardening size. Hardening
-      // (the 404.html mirror) and backend-config injection add bytes, so re-check
-      // the REAL final bundle against the user's quota before pinning — additions
-      // must never slip a deploy over the limit.
-      const finalBytes = filesToPin.reduce((acc, f) => acc + f.buffer.length, 0);
-      const quotaUser = await prisma.user.findUnique({ where: { id: userId } });
-      if (!quotaUser) throw new Error('User not found.');
-      if (quotaUser.storageUsed + BigInt(finalBytes) > quotaUser.storageLimit) {
-        throw new Error('Storage quota exceeded. Upgrade to get more IPFS storage.');
-      }
-
-      if (filesToPin.some((f) => f.path === 'index.html')) {
-        entryPath = 'index.html';
-      }
-
-      const last = await prisma.deployment.findFirst({
-        where: { projectId, id: { not: deploymentId } },
-        orderBy: { versionNumber: 'desc' },
-        select: { versionNumber: true },
-      });
-      versionNumber = (last?.versionNumber ?? 0) + 1;
-
-      // Seed the in-memory counter so this process assigns the DB version.
-      const versions = new InMemoryVersionStore();
-      for (let n = 1; n < versionNumber; n += 1) {
-        versions.record({
-          projectId,
-          versionNumber: n,
-          previewUrl: '',
-          cloudflareDeploymentId: '',
-          hostingTarget: 'CLOUDFLARE',
-          cid: '',
-          isCurrent: false,
-          createdAt: new Date().toISOString(),
-        });
-      }
-      const hosted = await new HybridHostingService({
-        cloudflare: new CloudflareHostingProvider(),
-        pinata: new PinataIpfsProvider(),
-        versions,
-      }).deploy(
-        { projectId, projectName, files: filesToPin, deployId: deploymentId, slug: projectId },
-        { ipfsAddon, deployId: deploymentId },
-      );
-
-      pinResult = { cid: hosted.cid, size: hosted.size };
-      previewUrl = hosted.previewUrl;
-      cloudflareDeploymentId = hosted.cloudflareDeploymentId;
-      hostingTarget = hosted.hostingTarget;
-      ipfsPinned = hosted.ipfsPinned;
-      ipfsAddonMessage = hosted.ipfsAddonMessage;
-    } else if (singleFile) {
-      const last = await prisma.deployment.findFirst({
-        where: { projectId, id: { not: deploymentId } },
-        orderBy: { versionNumber: 'desc' },
-        select: { versionNumber: true },
-      });
-      versionNumber = (last?.versionNumber ?? 0) + 1;
-      const versions = new InMemoryVersionStore();
-      for (let n = 1; n < versionNumber; n += 1) {
-        versions.record({
-          projectId,
-          versionNumber: n,
-          previewUrl: '',
-          cloudflareDeploymentId: '',
-          hostingTarget: 'CLOUDFLARE',
-          cid: '',
-          isCurrent: false,
-          createdAt: new Date().toISOString(),
-        });
-      }
-      const hosted = await new HybridHostingService({
-        cloudflare: new CloudflareHostingProvider(),
-        pinata: new PinataIpfsProvider(),
-        versions,
-      }).deploy(
-        {
-          projectId,
-          projectName,
-          deployId: deploymentId,
-          slug: projectId,
-          files: [
-            {
-              path: singleFile.name,
-              buffer: singleFile.buffer,
-              mimeType: singleFile.mimeType,
-            },
-          ],
-        },
-        { ipfsAddon, deployId: deploymentId },
-      );
-      pinResult = { cid: hosted.cid, size: hosted.size };
-      previewUrl = hosted.previewUrl;
-      cloudflareDeploymentId = hosted.cloudflareDeploymentId;
-      hostingTarget = hosted.hostingTarget;
-      ipfsPinned = hosted.ipfsPinned;
-      ipfsAddonMessage = hosted.ipfsAddonMessage;
-    } else {
-      throw new Error('No files to deploy.');
-    }
-
-    await completeStep(deploymentId, 'uploading', 'Upload finished.');
-    await prisma.deployment.update({
-      where: { id: deploymentId },
-      data: { status: ipfsAddon ? 'PINNING' : 'UPLOADING' },
-    });
-    await startStep(deploymentId, 'publishing', 'Publishing the site.');
-
-    const liveUrl = previewUrl;
-    await prisma.deployment.updateMany({
-      where: { projectId, isCurrent: true },
-      data: { isCurrent: false },
-    });
-    await prisma.deploymentVersion.updateMany({
-      where: { projectId, isCurrent: true },
-      data: { isCurrent: false },
-    });
-    await prisma.deployment.update({
-      where: { id: deploymentId },
-      data: {
-        cid: pinResult.cid,
-        gateway: liveUrl,
-        previewUrl,
-        entryPath,
-        size: BigInt(pinResult.size),
-        failureReason: null,
-        liveCheckStatus: 'UNCHECKED',
-        liveCheckDetail: null,
-        liveCheckAt: null,
-        hostingTarget,
-        versionNumber,
-        cloudflareDeploymentId,
-        isCurrent: true,
-        ipfsPinned,
-        ipfsAddonMessage,
-      },
-    });
-    await prisma.deploymentVersion.create({
-      data: {
-        projectId,
-        deploymentId,
-        versionNumber,
-        hostingTarget,
-        previewUrl,
-        cloudflareDeploymentId,
-        cid: pinResult.cid,
-        isCurrent: true,
-      },
-    });
-    await promoteDeploymentToActive(projectId, deploymentId);
-    await markDeploymentLive(deploymentId, 'Site published.');
-
-    await prisma.user.update({
-      where: { id: userId },
-      data: { storageUsed: { increment: BigInt(pinResult.size) } },
-    });
-
-    if (stageId) deleteStage(stageId);
-    logger.info('Deployment activated', {
+    await publishClearedDeployment({
       deploymentId,
-      cid: pinResult.cid,
-      previewUrl,
-      hostingTarget,
-      versionNumber,
+      projectId,
+      userId,
+      projectName,
+      pinFiles,
+      singleFile,
+      stageId,
+      ipfsAddon,
     });
-
-    // Best-effort AUTO snapshot of the newly live deployment + project config.
-    // Failure here never un-pins or fails the deploy.
-    void createProjectBackup(projectId, 'AUTO').catch((backupErr: unknown) => {
-      logger.warn('AUTO project snapshot skipped', {
-        projectId,
-        error: (backupErr as Error).message,
-      });
-    });
-
-    // Post-pin honesty check: fetch the live URL and confirm it actually renders
-    // (not a folder listing, not the public gateway's HTML block). A failure here
-    // NEVER un-pins or fails the deployment — the content is on IPFS — it is
-    // recorded truthfully so the client can show the real serving state.
-    try {
-      const check = await verifyLiveUrl(liveUrl, entryPath !== null);
-      await prisma.deployment.update({
-        where: { id: deploymentId },
-        data: {
-          liveCheckStatus: check.status,
-          liveCheckDetail: check.detail,
-          liveCheckAt: new Date(),
-        },
-      });
-      logger.info('Live-link verification finished', {
-        deploymentId,
-        result: check.status,
-      });
-    } catch (checkErr) {
-      logger.error('Live-link verification errored', { deploymentId, error: checkErr });
-    }
   } catch (err) {
     const failureReason = describePinError(err);
     logger.error('Deployment failed', { deploymentId, error: failureReason });
@@ -1926,7 +1962,7 @@ deploymentsRouter.post(
           liveCheckAt: new Date(),
         },
       });
-      res.json({ deployment: withLiveUrl(updated) });
+      res.json({ deployment: presentOwnerDeployment(withLiveUrl(updated)) });
     } catch (err) {
       logger.error('Live-link re-check failed', { deploymentId, error: err });
       res.status(500).json({ error: 'Failed to verify the live link.' });
@@ -2371,7 +2407,7 @@ deploymentsRouter.get('/:id', async (req: AuthenticatedRequest, res: Response): 
     const access = await assertProjectRole(req, res, deployment.projectId, 'VIEWER');
     if (!access) return;
     // Live URL is derived at read time (dedicated gateway when configured).
-    res.json({ deployment: withLiveUrl(deployment) });
+    res.json({ deployment: presentOwnerDeployment(withLiveUrl(deployment)) });
   } catch (err) {
     logger.error('Failed to get deployment', { error: err });
     res.status(500).json({ error: 'Failed to get deployment' });
@@ -2399,7 +2435,10 @@ deploymentsRouter.get(
         where: { projectId: getRouteParam(req.params.projectId) },
         orderBy: { createdAt: 'desc' },
       });
-      res.json({ deployments: deployments.map(withLiveUrl), role: access.role });
+      res.json({
+        deployments: deployments.map((d) => presentOwnerDeployment(withLiveUrl(d))),
+        role: access.role,
+      });
     } catch (err) {
       logger.error('Failed to list deployments', { error: err });
       res.status(500).json({ error: 'Failed to list deployments' });

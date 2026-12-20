@@ -17,7 +17,10 @@ export type NotificationType =
   | 'APPS_PAUSED'
   | 'APPS_RESUMED'
   | 'CAP_WARNING_80'
-  | 'CAP_REACHED_100';
+  | 'CAP_REACHED_100'
+  | 'SITE_PENDING_REVIEW'
+  | 'SITE_REVIEW_APPROVED'
+  | 'SITE_REVIEW_REJECTED';
 
 export interface CreateNotificationInput {
   userId: string;
