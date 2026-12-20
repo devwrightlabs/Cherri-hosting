@@ -33,6 +33,7 @@ model User {
   invoices      Invoice[]
   notifications Notification[]
   supportTickets SupportTicket[]
+  piPaymentLedgers PiPaymentLedger[]
   projectMemberships ProjectMember[]
   creditTopUpIntents CreditTopUpIntent[]
 
@@ -756,6 +757,40 @@ model PaymentQuote {
 
   @@index([userId])
   @@index([status, expiresAt])
+}
+
+/// Server-side audit of a Pi Platform payment. The Pi API stays authoritative
+/// for chain state; this row records what we verified, granted, cancelled, or
+/// marked for refund. Writing a row never moves Pi by itself.
+model PiPaymentLedger {
+  id              String   @id @default(uuid())
+  /// Pi Platform payment identifier.
+  paymentId       String   @unique
+  userId          String
+  user            User     @relation(fields: [userId], references: [id])
+  /// testnet | mainnet — the environment the Platform call was made against.
+  env             String
+  /// user_to_app | app_to_user
+  direction       String   @default("user_to_app")
+  /// Pi amount reported by the Platform API, never a client-supplied figure.
+  amount          Decimal  @db.Decimal(18, 8)
+  /// On-chain tx hash once the Platform reports one.
+  txid            String?  @unique
+  /// True only when the Platform reported the transaction as verified.
+  txVerified      Boolean  @default(false)
+  /// APPROVED | COMPLETED | CANCELLED | REFUND_REQUIRED | REFUNDED
+  status          String
+  reason          String?
+  /// Tier granted when status is COMPLETED. Null otherwise.
+  tier            String?
+  quoteId         String?
+  /// Platform id of a verified app-to-user refund. This app does not create it.
+  refundPaymentId String?  @unique
+  refundTxid      String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([userId, status])
 }
 
 /// A canonical, DOLLAR-denominated bill for one billing cycle. The dollar total

@@ -3,6 +3,8 @@
  * API key to use. Mirrors the client `lib/piEnv.ts` type so the `env` value
  * threaded from the browser maps cleanly to a key here.
  */
+import { mainnetReadiness } from './piMainnet';
+
 export type PiEnv = 'testnet' | 'mainnet';
 
 /** Coerce any untrusted input (request body, metadata) into a valid PiEnv. */
@@ -21,10 +23,21 @@ export function normalizePiEnv(value: unknown): PiEnv {
  *
  * Returns `undefined` when no key is configured; callers must refuse the
  * request (honest 503) rather than continue.
+ *
+ * Mainnet additionally requires the full readiness checklist
+ * (MAINNET_ENABLED, PI_NETWORK, production runtime, sandbox off). A key
+ * alone does not arm real charges, and this function never falls back to
+ * the testnet key.
  */
-export function serverKeyFor(env: PiEnv): string | undefined {
+export function serverKeyFor(
+  env: PiEnv,
+  processEnv: NodeJS.ProcessEnv = process.env,
+): string | undefined {
   if (env === 'mainnet') {
-    return process.env.PI_API_KEY_MAINNET || undefined;
+    if (!mainnetReadiness(processEnv).ready) return undefined;
+    const key = processEnv.PI_API_KEY_MAINNET?.trim();
+    return key || undefined;
   }
-  return process.env.PI_API_KEY_TESTNET || process.env.PI_API_KEY || undefined;
+  const testnet = processEnv.PI_API_KEY_TESTNET?.trim() || processEnv.PI_API_KEY?.trim();
+  return testnet || undefined;
 }

@@ -77,5 +77,5 @@ shared top-level one — it collides with the legacy `const existing` declaratio
 
 ## Still deferred — confirm before building, never fake
 - Overage (> 0) is Phase 4 metering — currently always 0, never fabricated.
-- Overpayment/refund policy and app-earnings fee bps are open.
+- Refunds are verified, not broadcast. A completed payment can be marked `REFUND_REQUIRED`; `confirmRefund` accepts an app-to-user payment only after the Pi API shows the same payer, exact amount, `metadata.refundFor`, and a verified txid. This server never signs or submits that transaction. App-earnings fee bps are still open.
 - `UpgradeBanner.tsx` (PREMIUM, 10π, no `quoteId`) intentionally left on the legacy path.

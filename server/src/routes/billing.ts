@@ -4,6 +4,7 @@ import { piAuthMiddleware, AuthenticatedRequest } from '../middleware/piAuth';
 import { logger } from '../utils/logger';
 import { IntegrationUnavailableError } from '../utils/integrations';
 import { normalizePiEnv } from '../utils/piEnv';
+import { mainnetBlockedFor } from '../utils/piMainnet';
 import {
   PAID_PLAN_KEYS,
   PLAN_CATALOG,
@@ -369,6 +370,15 @@ billingRouter.post('/quote', async (req: AuthenticatedRequest, res: Response): P
   }
   try {
     const env = normalizePiEnv(parsed.data.env);
+    const blocked = mainnetBlockedFor(env);
+    if (blocked) {
+      res.status(503).json({
+        error: `Mainnet payments are not enabled. ${blocked.blockedReasons.join(' ')}`,
+        integration: 'pi',
+        piMainnet: blocked,
+      });
+      return;
+    }
     const quote = await createQuote({ userId: req.user!.id, plan: parsed.data.plan, env });
     res.json({
       quote: {
