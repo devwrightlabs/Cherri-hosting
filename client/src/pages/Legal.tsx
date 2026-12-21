@@ -24,6 +24,13 @@ function LegalShell({ title, children }: { title: string; children: ReactNode })
         <h1 className="font-display text-3xl font-bold text-ink">{title}</h1>
         <div className="mt-6 space-y-4 text-sm leading-relaxed text-ink-mut">{children}</div>
       </main>
+      <footer className="safe-bottom border-t border-hairline px-4 py-6 text-center text-ink-mut text-xs">
+        <p className="mx-auto flex w-full max-w-[430px] flex-wrap items-center justify-center gap-4">
+          <Link to="/terms" className="inline-flex min-h-[44px] items-center underline">Terms</Link>
+          <Link to="/privacy" className="inline-flex min-h-[44px] items-center underline">Privacy</Link>
+          <Link to="/refunds" className="inline-flex min-h-[44px] items-center underline">Refunds</Link>
+        </p>
+      </footer>
     </div>
   );
 }
@@ -129,6 +136,7 @@ export function RefundsPage() {
 
   return (
     <LegalShell title="Refunds">
+      <p>Last updated: 21 December 2026</p>
       <p>
         Pi payments are confirmed in your Pi Wallet. If a payment did not activate your plan,
         open a support ticket from Account and include the payment time.

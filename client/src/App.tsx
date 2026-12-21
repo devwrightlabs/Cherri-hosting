@@ -1,4 +1,4 @@
-import { RouterProvider, createBrowserRouter } from 'react-router-dom';
+import { Navigate, RouterProvider, createBrowserRouter } from 'react-router-dom';
 import { PiSDKProvider } from './providers/PiSDKProvider';
 import { AuthProvider } from './providers/AuthProvider';
 import { ToastProvider } from './components/ui/Toast';
@@ -18,121 +18,131 @@ import { SupportList, SupportDetail } from './pages/Support';
 import OperatorReview from './pages/OperatorReview';
 import FullstackStarters from './pages/FullstackStarters';
 import { TermsPage, PrivacyPage, RefundsPage } from './pages/Legal';
+import NotFound from './pages/NotFound';
+import RouteError from './pages/RouteError';
 import ProtectedRoute from './components/ProtectedRoute';
 
 const router = createBrowserRouter([
-  { path: '/', element: <Landing /> },
-  { path: '/pricing', element: <Pricing /> },
-  { path: '/terms', element: <TermsPage /> },
-  { path: '/privacy', element: <PrivacyPage /> },
-  { path: '/refunds', element: <RefundsPage /> },
   {
-    path: '/account',
-    element: (
-      <ProtectedRoute>
-        <Account />
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: '/billing',
-    element: (
-      <ProtectedRoute>
-        <Billing />
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: '/dashboard',
-    element: (
-      <ProtectedRoute>
-        <Dashboard />
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: '/projects',
-    element: (
-      <ProtectedRoute>
-        <Projects />
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: '/analytics',
-    element: (
-      <ProtectedRoute>
-        <Analytics />
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: '/invites/:token',
-    element: <InviteAccept />,
-  },
-  {
-    path: '/projects/:id',
-    element: (
-      <ProtectedRoute>
-        <ProjectDetail />
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: '/projects/:id/deployments/:deploymentId',
-    element: (
-      <ProtectedRoute>
-        <DeploymentLogs />
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: '/starters',
-    element: (
-      <ProtectedRoute>
-        <FullstackStarters />
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: '/deploy',
-    element: (
-      <ProtectedRoute>
-        <Deploy />
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: '/templates',
-    element: (
-      <ProtectedRoute>
-        <Templates />
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: '/operator/review',
-    element: (
-      <ProtectedRoute>
-        <OperatorReview />
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: '/support',
-    element: (
-      <ProtectedRoute>
-        <SupportList />
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: '/support/:id',
-    element: (
-      <ProtectedRoute>
-        <SupportDetail />
-      </ProtectedRoute>
-    ),
+    errorElement: <RouteError />,
+    children: [
+      { path: '/', element: <Landing /> },
+      { path: '/pricing', element: <Pricing /> },
+      { path: '/terms', element: <TermsPage /> },
+      { path: '/privacy', element: <PrivacyPage /> },
+      { path: '/refunds', element: <RefundsPage /> },
+      { path: '/refund', element: <RefundsPage /> },
+      { path: '/new', element: <Navigate to="/deploy" replace /> },
+      {
+        path: '/account',
+        element: (
+          <ProtectedRoute>
+            <Account />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: '/billing',
+        element: (
+          <ProtectedRoute>
+            <Billing />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: '/dashboard',
+        element: (
+          <ProtectedRoute>
+            <Dashboard />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: '/projects',
+        element: (
+          <ProtectedRoute>
+            <Projects />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: '/analytics',
+        element: (
+          <ProtectedRoute>
+            <Analytics />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: '/invites/:token',
+        element: <InviteAccept />,
+      },
+      {
+        path: '/projects/:id',
+        element: (
+          <ProtectedRoute>
+            <ProjectDetail />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: '/projects/:id/deployments/:deploymentId',
+        element: (
+          <ProtectedRoute>
+            <DeploymentLogs />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: '/starters',
+        element: (
+          <ProtectedRoute>
+            <FullstackStarters />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: '/deploy',
+        element: (
+          <ProtectedRoute>
+            <Deploy />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: '/templates',
+        element: (
+          <ProtectedRoute>
+            <Templates />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: '/operator/review',
+        element: (
+          <ProtectedRoute>
+            <OperatorReview />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: '/support',
+        element: (
+          <ProtectedRoute>
+            <SupportList />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: '/support/:id',
+        element: (
+          <ProtectedRoute>
+            <SupportDetail />
+          </ProtectedRoute>
+        ),
+      },
+      { path: '*', element: <NotFound /> },
+    ],
   },
 ]);
 
