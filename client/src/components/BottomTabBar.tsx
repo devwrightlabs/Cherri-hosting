@@ -22,7 +22,7 @@ export default function BottomTabBar() {
 
   return (
     <nav
-      className="shrink-0 bg-surface-950/95 backdrop-blur-md border-t border-hairline overflow-visible"
+      className="shrink-0 bg-surface-950/95 backdrop-blur-md border-t border-hairline overflow-visible pt-5"
       style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
       <div className="max-w-[430px] mx-auto w-full flex overflow-visible" style={{ height: '56px' }}>

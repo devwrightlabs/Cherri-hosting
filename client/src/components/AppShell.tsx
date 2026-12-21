@@ -22,7 +22,7 @@ export default function AppShell({ children, topRight, title, bare = false }: Ap
         {bare ? (
           children
         ) : (
-          <div className="mx-auto w-full max-w-[430px] min-w-0 px-4 pt-6 pb-8 space-y-6">
+          <div className="mx-auto w-full max-w-[430px] min-w-0 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] space-y-6">
             {children}
           </div>
         )}
