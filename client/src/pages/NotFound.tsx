@@ -1,10 +1,15 @@
 import { Link } from 'react-router-dom';
 import LogoMark from '../components/ui/LogoMark';
-import Button from '../components/ui/Button';
+
+const primaryCtaClass =
+  'inline-flex w-full min-h-[48px] min-w-[44px] items-center justify-center rounded-xl bg-[#0FB5AE] px-5 text-sm font-semibold text-[#0F1117] shadow-gold-sm transition-all hover:brightness-110 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-cherry-500 focus:ring-offset-2 focus:ring-offset-surface-950';
+
+const quietActionClass =
+  'inline-flex min-h-[44px] items-center justify-center px-2 text-sm font-medium text-ink-mut underline decoration-ink-mut/40 underline-offset-4 transition-colors hover:text-ink hover:decoration-ink';
 
 export default function NotFound() {
   return (
-    <div className="min-h-[100dvh] bg-surface-950 overflow-x-hidden">
+    <div className="min-h-[100dvh] overflow-x-hidden bg-surface-950">
       <div className="mx-auto flex min-h-[100dvh] w-full max-w-[430px] flex-col px-4">
         <header className="safe-top flex h-14 items-center">
           <Link to="/" className="inline-flex min-h-[44px] items-center gap-2">
@@ -18,14 +23,12 @@ export default function NotFound() {
           <p className="mt-3 max-w-[34ch] text-sm leading-relaxed text-ink-mut">
             That address is not a Cherri Hosting page. Head home or open your dashboard to keep going.
           </p>
-          <div className="mt-8 flex w-full flex-col gap-3">
-            <Link to="/" className="block w-full">
-              <Button className="w-full justify-center">Back to home</Button>
+          <div className="mt-8 flex w-full flex-col items-center gap-2">
+            <Link to="/" className={primaryCtaClass}>
+              Back to home
             </Link>
-            <Link to="/dashboard" className="block w-full">
-              <Button variant="secondary" className="w-full justify-center">
-                Open dashboard
-              </Button>
+            <Link to="/dashboard" className={quietActionClass}>
+              Open dashboard
             </Link>
           </div>
         </main>
