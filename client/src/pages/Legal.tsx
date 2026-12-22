@@ -2,11 +2,48 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import LogoMark from '../components/ui/LogoMark';
 import Button from '../components/ui/Button';
+import LegalMarkdown from '../components/LegalMarkdown';
 import { useAuth } from '../providers/AuthProvider';
 import { useToast } from '../components/ui/Toast';
 import { billingApi, extractApiError } from '../lib/api';
+import termsSource from '../legal/terms-of-service.md?raw';
+import privacySource from '../legal/privacy-policy.md?raw';
+import refundSource from '../legal/refund-policy.md?raw';
 
-function LegalShell({ title, children }: { title: string; children: ReactNode }) {
+function LegalNav({ className }: { className?: string }) {
+  return (
+    <nav className={className} aria-label="Legal">
+      <Link to="/terms" className="inline-flex min-h-[44px] items-center underline">
+        Terms
+      </Link>
+      <Link to="/privacy" className="inline-flex min-h-[44px] items-center underline">
+        Privacy
+      </Link>
+      <Link to="/refunds" className="inline-flex min-h-[44px] items-center underline">
+        Refunds
+      </Link>
+    </nav>
+  );
+}
+
+function DraftBanner() {
+  return (
+    <div
+      role="status"
+      className="mb-5 min-w-0 break-words rounded-xl border border-cherry-400/40 bg-cherry-400/10 px-3 py-3 text-[13px] leading-relaxed text-ink"
+    >
+      <p className="font-semibold text-cherry-200">
+        Legal draft awaiting Brenden's confirmation before publication.
+      </p>
+      <p className="mt-1 text-ink-mut">
+        Highlighted [BRENDEN TO CONFIRM] and [ATTORNEY REVIEW REQUIRED] markers still need a
+        decision. This page is not approved for publication.
+      </p>
+    </div>
+  );
+}
+
+function LegalShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-[100dvh] bg-surface-950 overflow-x-hidden">
       <header className="safe-top sticky top-0 z-50 border-b border-hairline bg-surface-950/90 backdrop-blur-md">
@@ -19,17 +56,14 @@ function LegalShell({ title, children }: { title: string; children: ReactNode })
             Pricing
           </Link>
         </div>
+        <LegalNav className="mx-auto flex w-full max-w-[430px] flex-wrap items-center justify-center gap-4 px-4 pb-1 text-xs text-ink-mut" />
       </header>
       <main className="mx-auto w-full max-w-[430px] min-w-0 px-4 py-8">
-        <h1 className="font-display text-3xl font-bold text-ink">{title}</h1>
-        <div className="mt-6 space-y-4 text-sm leading-relaxed text-ink-mut">{children}</div>
+        <DraftBanner />
+        <div className="min-w-0 text-sm leading-relaxed text-ink-mut">{children}</div>
       </main>
       <footer className="safe-bottom border-t border-hairline px-4 py-6 text-center text-ink-mut text-xs">
-        <p className="mx-auto flex w-full max-w-[430px] flex-wrap items-center justify-center gap-4">
-          <Link to="/terms" className="inline-flex min-h-[44px] items-center underline">Terms</Link>
-          <Link to="/privacy" className="inline-flex min-h-[44px] items-center underline">Privacy</Link>
-          <Link to="/refunds" className="inline-flex min-h-[44px] items-center underline">Refunds</Link>
-        </p>
+        <LegalNav className="mx-auto flex w-full max-w-[430px] flex-wrap items-center justify-center gap-4" />
       </footer>
     </div>
   );
@@ -37,37 +71,16 @@ function LegalShell({ title, children }: { title: string; children: ReactNode })
 
 export function TermsPage() {
   return (
-    <LegalShell title="Terms of use">
-      <p>
-        Cherri Hosting publishes static sites to Cloudflare Edge. Optional IPFS pinning is available
-        when you turn the add-on on. You sign in with Pi Auth only.
-      </p>
-      <p>
-        You are responsible for the sites you deploy. Do not publish phishing pages, malware,
-        scams, or content that violates the Acceptable Use Policy.
-      </p>
-      <p>
-        Paid plans are billed in Pi. The checkout screen shows the plan price, any fee, and the
-        exact total before you confirm in your Pi Wallet.
-      </p>
+    <LegalShell>
+      <LegalMarkdown source={termsSource} />
     </LegalShell>
   );
 }
 
 export function PrivacyPage() {
   return (
-    <LegalShell title="Privacy">
-      <p>
-        Cherri Hosting stores your Pi username, project files, deployment history, and billing
-        records so the service can host your sites and show invoices.
-      </p>
-      <p>
-        We do not sell account data. Payment confirmation happens in your Pi Wallet. Cherri never
-        asks for a wallet seed phrase or private key.
-      </p>
-      <p>
-        Support tickets stay inside the app. There is no separate email inbox for this product.
-      </p>
+    <LegalShell>
+      <LegalMarkdown source={privacySource} />
     </LegalShell>
   );
 }
@@ -135,33 +148,19 @@ export function RefundsPage() {
   const { isAuthenticated } = useAuth();
 
   return (
-    <LegalShell title="Refunds">
-      <p>Last updated: 21 December 2026</p>
-      <p>
-        Pi payments are confirmed in your Pi Wallet. If a payment did not activate your plan,
-        open a support ticket from Account and include the payment time.
-      </p>
-      <p>
-        If Cherri Hosting charged a plan that never went live, we will review the payment record
-        and restore access or reverse the charge when the payment can be reversed.
-      </p>
-      <p>
-        Free-plan deploys are not billed. Optional IPFS pinning does not add a separate Pi charge
-        unless a paid plan is required for that feature.
-      </p>
-      <p>
-        Cherri Hosting cannot push Pi back to a wallet by itself. A refund is a request we review.
-        Sign in, then send the form on this page. That opens a support ticket.
-      </p>
-      {!isAuthenticated && (
-        <p>
-          <Link to="/" className="underline text-ink">
-            Sign in with Pi
-          </Link>{' '}
-          to send a refund request. You can read this policy before you sign in.
-        </p>
-      )}
-      {isAuthenticated && <RefundRequestForm />}
+    <LegalShell>
+      <LegalMarkdown source={refundSource} />
+      <div className="mt-6 space-y-4">
+        {!isAuthenticated && (
+          <p>
+            <Link to="/" className="underline text-ink">
+              Sign in with Pi
+            </Link>{' '}
+            to send a refund request. You can read this policy before you sign in.
+          </p>
+        )}
+        {isAuthenticated && <RefundRequestForm />}
+      </div>
     </LegalShell>
   );
 }
