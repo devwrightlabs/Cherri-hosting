@@ -171,10 +171,11 @@ test('RouteError renders one thumb-zone CTA and a quiet text action with valid H
 test('/refund renders or redirects to the dated refund policy', () => {
   const app = read('src/App.tsx');
   const legal = read('src/pages/Legal.tsx');
+  const refund = read('src/legal/refund-policy.md');
   assert.match(app, /path:\s*'\/refund'/);
   assert.match(app, /path:\s*'\/refunds'/);
-  assert.match(legal, /Last updated|Effective/);
-  assert.match(legal, /Refunds/);
+  assert.match(refund, /Last updated|Effective/);
+  assert.match(legal, /Refunds|refund-policy\.md/);
 });
 
 test('/new routes to the deploy flow or a branded 404', () => {
