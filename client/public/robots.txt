@@ -2,9 +2,7 @@ User-agent: *
 Allow: /
 Disallow: /dashboard
 Disallow: /projects
-Disallow: /deploy
 Disallow: /account
 Disallow: /billing
-Disallow: /support
 
-Sitemap: https://cherri-hosting-production.up.railway.app/sitemap.xml
+Sitemap: https://cherri-hosting-app.pages.dev/sitemap.xml

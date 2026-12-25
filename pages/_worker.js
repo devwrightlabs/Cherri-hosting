@@ -370,6 +370,31 @@ async function serveValidationKey(req, env) {
   });
 }
 
+// ── Wave 5: SEO + manifest static files ─────────────────────────────────
+// Serve these explicitly so they never fall through to the SPA shell and
+// always carry the right Content-Type + nosniff.
+const SEO_STATIC_TYPES = {
+  '/sitemap.xml': 'application/xml; charset=utf-8',
+  '/manifest.json': 'application/manifest+json; charset=utf-8',
+  '/robots.txt': 'text/plain; charset=utf-8',
+};
+
+async function serveSeoStatic(req, env, pathname) {
+  const url = new URL(req.url);
+  const res = await env.ASSETS.fetch(new Request(new URL(pathname, url.origin).toString(), { method: 'GET' }));
+  const type = res.headers.get('content-type') || '';
+  if (!res.ok || type.includes('text/html')) {
+    return withPageHeaders(new Response(req.method === 'HEAD' ? null : 'Not found', { status: 404 }), {
+      'content-type': 'text/plain; charset=utf-8',
+    });
+  }
+  const body = req.method === 'HEAD' ? null : await res.arrayBuffer();
+  return withPageHeaders(new Response(body, { status: 200 }), {
+    'content-type': SEO_STATIC_TYPES[pathname],
+    'cache-control': 'public, max-age=0, must-revalidate',
+  });
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -382,6 +407,9 @@ export default {
     }
     if (url.pathname === '/validation-key.txt' && (req.method === 'GET' || req.method === 'HEAD')) {
       return serveValidationKey(req, env);
+    }
+    if (Object.prototype.hasOwnProperty.call(SEO_STATIC_TYPES, url.pathname) && (req.method === 'GET' || req.method === 'HEAD')) {
+      return serveSeoStatic(req, env, url.pathname);
     }
 
     const res = await env.ASSETS.fetch(req);
