@@ -103,20 +103,20 @@ export default function Landing() {
 
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center">
             {isAuthenticated ? (
-              <Button to="/deploy" size="lg" className="w-full justify-center">
+              <Button to="/deploy" size="lg" className="w-full justify-center whitespace-nowrap sm:w-auto sm:flex-1">
                   Deploy to Cloudflare
                 </Button>
             ) : (
               <Button
                 size="lg"
-                className="w-full justify-center"
+                className="w-full justify-center whitespace-nowrap sm:w-auto sm:flex-1"
                 onClick={signIn}
                 isLoading={isLoading}
               >
                 Sign in with Pi
               </Button>
             )}
-            <Link to="/pricing" className="inline-flex min-h-[44px] items-center justify-center text-sm text-ink-mut underline">
+            <Link to="/pricing" className="inline-flex min-h-[44px] shrink-0 items-center justify-center whitespace-nowrap px-2 text-sm text-ink-mut underline">
               View pricing
             </Link>
           </div>
