@@ -56,6 +56,7 @@ import { startWatchdog } from './services/watchdogService';
 import { analyticsRouter } from './routes/analytics';
 import { analyticsIngestLimiter } from './middleware/analyticsIngest';
 import { invitesRouter } from './routes/members';
+import { featuresRouter, adminFeaturesRouter } from './routes/features';
 import { startProjectBackupReconciler } from './services/projectBackupReconciler';
 import { prisma } from './utils/prismaClient';
 import { logCloudflareSaasStartup } from './services/domains/cloudflareForSaas';
@@ -352,6 +353,8 @@ app.use('/api/watchdog', watchdogRouter);
 app.use('/api/domains', domainsRouter);
 app.use('/api/analytics', analyticsRouter);
 app.use('/api/invites', invitesRouter);
+app.use('/api/features', featuresRouter);
+app.use('/api/admin/features', adminFeaturesRouter);
 
 // Sandboxed staging previews (public, guarded by an unguessable stageId).
 // Mounted outside `/api` so it bypasses the rate limiter — a single preview

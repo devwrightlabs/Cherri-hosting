@@ -66,3 +66,6 @@ pgdata/
 cherri-backups/
 *.sql.gz
 *.sql.gz.sha256
+
+# QA screenshots (local verification artifacts, never committed)
+qa-screenshots/

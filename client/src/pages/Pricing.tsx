@@ -271,7 +271,7 @@ export default function Pricing() {
         {/* One-line peg note — the whole pricing model in a sentence. */}
         <p className="text-center text-xs text-ink-mut max-w-sm mx-auto leading-relaxed">
           Prices are pegged to a US-dollar value and paid in Pi at the live rate — as Pi
-          rises, the same plan costs fewer&nbsp;π.
+          rises, the same plan costs fewer&nbsp;Pi.
         </p>
         {pricingState === 'ready' && isEstimate && (
           <p className="text-center text-xs text-ink-mut max-w-sm mx-auto leading-relaxed">
@@ -489,7 +489,7 @@ function TierCardContent({
               <span className="text-4xl font-bold text-ink font-display tracking-tight">
                 {piHeadline.toLocaleString()}
               </span>
-              <span className="text-xl font-mono text-ink">π</span>
+              <span className="text-xl font-mono text-ink">Pi</span>
               <span className="text-ink-mut text-sm ml-0.5">{periodSuffix}</span>
             </div>
           ) : (
@@ -506,7 +506,7 @@ function TierCardContent({
           )}
           {isPaid && isAnnual && piReady && (
             <p className="text-ink-mut text-xs mt-0.5">
-              ≈ <span className="font-mono">{Math.round(monthlyPi as number).toLocaleString()} π</span>/mo
+              ≈ <span className="font-mono">{Math.round(monthlyPi as number).toLocaleString()} Pi</span>/mo
               billed yearly
             </p>
           )}

@@ -291,7 +291,7 @@ function TierContent({
               <span className="text-3xl font-bold text-ink font-mono">
                 {Math.round(monthlyPi as number).toLocaleString()}
               </span>
-              <span className="text-ink font-mono">π</span>
+              <span className="text-ink font-mono">Pi</span>
               <span className="text-ink-mut text-sm">/ month</span>
             </div>
           ) : (

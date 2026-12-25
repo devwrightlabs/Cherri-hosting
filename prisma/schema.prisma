@@ -1269,3 +1269,35 @@ model PreDeployScanReport {
 
   @@index([projectId, createdAt])
 }
+
+
+/// Fail-closed feature flag (FEATURE_FLAGS_SPEC.md §2B). Ships enabled = false.
+model FeatureFlag {
+  key                  String             @id
+  enabled              Boolean            @default(false)
+  stage                String             @default("wave1")
+  complianceTier       Int                @default(0) @map("compliance_tier") @db.SmallInt
+  requiresLegalSignoff Boolean            @default(false) @map("requires_legal_signoff")
+  legalSignoffRef      String?            @map("legal_signoff_ref")
+  description          String             @default("")
+  updatedBy            String             @default("system") @map("updated_by")
+  updatedAt            DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  audits               FeatureFlagAudit[]
+
+  @@map("feature_flags")
+}
+
+/// Append-only audit trail of feature flag flips.
+model FeatureFlagAudit {
+  id              BigInt      @id @default(autoincrement())
+  flagKey         String      @map("flag_key")
+  flag            FeatureFlag @relation(fields: [flagKey], references: [key])
+  previousEnabled Boolean     @map("previous_enabled")
+  newEnabled      Boolean     @map("new_enabled")
+  actor           String
+  reason          String      @default("")
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([flagKey, createdAt(sort: Desc)], map: "idx_feature_flag_audit_key_created")
+  @@map("feature_flag_audit")
+}

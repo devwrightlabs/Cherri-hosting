@@ -237,7 +237,7 @@ export default function PricingNew() {
                           <span className="text-4xl font-bold text-primary font-display">
                             {Math.round(tier.piAmount * multiplier)}
                           </span>
-                          <span className="text-lg text-ink font-mono">π</span>
+                          <span className="text-lg text-ink font-mono">Pi</span>
                           {billingPeriod === 'annual' && (
                             <span className="text-sm text-ink-mut ml-1">/yr</span>
                           )}

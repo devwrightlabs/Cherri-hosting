@@ -1,5 +1,7 @@
+import { lazy, Suspense } from 'react';
 import { Navigate, RouterProvider, createBrowserRouter } from 'react-router-dom';
 import { PiSDKProvider } from './providers/PiSDKProvider';
+import { FeatureFlagsProvider } from './providers/FeatureFlagsProvider';
 import { AuthProvider } from './providers/AuthProvider';
 import { ToastProvider } from './components/ui/Toast';
 import Landing from './pages/Landing';
@@ -19,6 +21,8 @@ import OperatorReview from './pages/OperatorReview';
 import FullstackStarters from './pages/FullstackStarters';
 import { TermsPage, PrivacyPage, RefundsPage } from './pages/Legal';
 import NotFound from './pages/NotFound';
+
+const AdminFeatures = lazy(() => import('./pages/AdminFeatures'));
 import RouteError from './pages/RouteError';
 import ProtectedRoute from './components/ProtectedRoute';
 
@@ -28,6 +32,14 @@ const router = createBrowserRouter([
     children: [
       { path: '/', element: <Landing /> },
       { path: '/pricing', element: <Pricing /> },
+      {
+        path: '/admin/features',
+        element: (
+          <Suspense fallback={<div className="min-h-[100dvh] bg-[#0F1117]" role="status">Loading feature flags…</div>}>
+            <AdminFeatures />
+          </Suspense>
+        ),
+      },
       { path: '/terms', element: <TermsPage /> },
       { path: '/privacy', element: <PrivacyPage /> },
       { path: '/refunds', element: <RefundsPage /> },
@@ -150,9 +162,11 @@ export default function App() {
   return (
     <PiSDKProvider>
       <AuthProvider>
-        <ToastProvider>
-          <RouterProvider router={router} />
-        </ToastProvider>
+        <FeatureFlagsProvider>
+          <ToastProvider>
+            <RouterProvider router={router} />
+          </ToastProvider>
+        </FeatureFlagsProvider>
       </AuthProvider>
     </PiSDKProvider>
   );
