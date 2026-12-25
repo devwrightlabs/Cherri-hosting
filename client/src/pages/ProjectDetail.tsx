@@ -392,12 +392,12 @@ export default function ProjectDetail() {
             </span>
           </div>
           <div className="flex flex-wrap gap-2 mb-3">
-            <span className="inline-flex items-center gap-1 rounded-full border border-cherry-500/30 bg-cherry-500/10 px-2 py-0.5 text-[11px] text-cherry-200">
+            <span className="inline-flex items-center gap-1 rounded-full border border-cherry-500/30 bg-cherry-500/10 px-2 py-0.5 text-[12px] text-cherry-200">
               <Cloud size={12} aria-hidden="true" />
               Cloudflare Edge
             </span>
             {(activeDeployment.ipfsPinned || activeDeployment.hostingTarget === 'CLOUDFLARE_IPFS') && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-gold/30 bg-gold/10 px-2 py-0.5 text-[11px] text-gold">
+              <span className="inline-flex items-center gap-1 rounded-full border border-gold/30 bg-gold/10 px-2 py-0.5 text-[12px] text-gold">
                 <Database size={12} aria-hidden="true" />
                 IPFS
               </span>

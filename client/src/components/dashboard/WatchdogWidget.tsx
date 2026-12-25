@@ -108,18 +108,18 @@ function DeploymentRow({ dep, onRecheck, recheckingId }: DeploymentRowProps) {
       {/* Uptime % */}
       <div className="text-right hidden sm:block w-16">
         <p className="text-xs font-mono text-gold">{formatUptime(dep.uptimePercent24h)}</p>
-        <p className="text-[10px] text-text-mut">24h uptime</p>
+        <p className="text-[12px] text-text-mut">24h uptime</p>
       </div>
 
       {/* Response time */}
       <div className="text-right hidden md:block w-14">
         <p className="text-xs font-mono text-text-mut">{formatMs(dep.responseTimeMs)}</p>
-        <p className="text-[10px] text-text-mut">{relTime(dep.lastCheckedAt)}</p>
+        <p className="text-[12px] text-text-mut">{relTime(dep.lastCheckedAt)}</p>
       </div>
 
       {/* Incident badge */}
       {dep.hasOpenIncident && (
-        <span className="bg-red-500/20 text-red-400 text-[10px] font-semibold px-1.5 py-0.5 rounded hidden sm:inline">
+        <span className="bg-red-500/20 text-red-400 text-[12px] font-semibold px-1.5 py-0.5 rounded hidden sm:inline">
           INCIDENT
         </span>
       )}
@@ -128,7 +128,7 @@ function DeploymentRow({ dep, onRecheck, recheckingId }: DeploymentRowProps) {
       <button
         onClick={() => onRecheck(dep.deploymentId)}
         disabled={isRechecking}
-        className="text-[10px] text-text-mut hover:text-gold transition-colors disabled:opacity-40 flex-shrink-0"
+        className="text-[12px] text-text-mut hover:text-gold transition-colors disabled:opacity-40 flex-shrink-0"
         title="Re-check now"
         aria-label="Manual re-check"
       >
@@ -318,7 +318,7 @@ export default function WatchdogWidget() {
               recheckingId={recheckingId}
             />
             {recheckFeedback[dep.deploymentId] && (
-              <p className="px-4 pb-2 text-[10px] text-red-400">{recheckFeedback[dep.deploymentId]}</p>
+              <p className="px-4 pb-2 text-[12px] text-red-400">{recheckFeedback[dep.deploymentId]}</p>
             )}
           </div>
         ))}
@@ -326,10 +326,10 @@ export default function WatchdogWidget() {
 
       {/* Footer */}
       <div className="px-4 py-2 border-t border-border/40 flex items-center justify-between">
-        <p className="text-[10px] text-text-mut">
+        <p className="text-[12px] text-text-mut">
           {deployments.length} site{deployments.length !== 1 ? 's' : ''} monitored · auto-refreshes every 60s
         </p>
-        <p className="text-[10px] text-text-mut">
+        <p className="text-[12px] text-text-mut">
           Checks every 60s
         </p>
       </div>

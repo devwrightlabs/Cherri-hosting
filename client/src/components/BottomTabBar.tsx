@@ -47,7 +47,7 @@ export default function BottomTabBar() {
           >
             <Rocket size={22} aria-hidden="true" />
           </span>
-          <span className={`mt-1 text-[11px] font-medium ${deployActive ? 'text-cherry-400' : 'text-ink-mut'}`}>
+          <span className={`mt-1 text-[12px] font-medium ${deployActive ? 'text-cherry-400' : 'text-ink-mut'}`}>
             Deploy
           </span>
         </NavLink>
@@ -69,7 +69,7 @@ function TabButton({ tab, active }: { tab: Tab; active: boolean }) {
       style={{ minWidth: 0 }}
     >
       <Icon size={22} aria-hidden="true" className={active ? 'text-cherry-400' : 'text-ink-mut'} />
-      <span className={`text-[11px] font-semibold leading-none ${active ? 'text-cherry-400' : 'text-ink-mut'}`}>
+      <span className={`text-[12px] font-semibold leading-none ${active ? 'text-cherry-400' : 'text-ink-mut'}`}>
         {tab.label}
       </span>
     </NavLink>

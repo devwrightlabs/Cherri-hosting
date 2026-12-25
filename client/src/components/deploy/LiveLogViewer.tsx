@@ -112,7 +112,7 @@ export default function LiveLogViewer({
       ) : (
         <div
           ref={scrollerRef}
-          className="max-h-72 overflow-auto rounded-xl border border-hairline bg-black/60 p-3 font-mono text-[11px] leading-relaxed"
+          className="max-h-72 overflow-auto rounded-xl border border-hairline bg-black/60 p-3 font-mono text-[12px] leading-relaxed"
         >
           {loading && lines.length === 0 ? (
             <p className="text-ink-mut">Loading log lines…</p>

@@ -18,7 +18,7 @@ export default function NotFound() {
           </Link>
         </header>
         <main className="flex flex-1 flex-col items-center justify-center py-10 text-center">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-cherry-400">404</p>
+          <p className="text-[12px] font-semibold uppercase tracking-wider text-cherry-400">404</p>
           <h1 className="mt-3 font-display text-3xl font-bold text-ink">Page not found</h1>
           <p className="mt-3 max-w-[34ch] text-sm leading-relaxed text-ink-mut">
             That address is not a Cherri Hosting page. Head home or open your dashboard to keep going.

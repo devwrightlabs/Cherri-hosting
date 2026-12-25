@@ -4,6 +4,10 @@ import { useAuth } from '../providers/AuthProvider';
 import Skeleton from './ui/Skeleton';
 import ErrorState from './ui/ErrorState';
 import { rememberAuthRedirect } from '../lib/authRedirect';
+import SignInPrompt from './SignInPrompt';
+
+/** Gated routes that show an in-place sign-in prompt instead of bouncing to the landing page. */
+const PROMPT_ROUTES = new Set(['/templates', '/deploy']);
 
 export default function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading, refreshUser, token } = useAuth();
@@ -38,6 +42,10 @@ export default function ProtectedRoute({ children }: { children: React.ReactNode
   if (!isAuthenticated) {
     const returnTo = `${location.pathname}${location.search}`;
     rememberAuthRedirect(returnTo);
+    const path = location.pathname.replace(/\/+$/, '') || '/';
+    if (PROMPT_ROUTES.has(path)) {
+      return <SignInPrompt />;
+    }
     return <Navigate to={`/?redirect=${encodeURIComponent(returnTo)}`} replace />;
   }
 

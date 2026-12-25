@@ -271,7 +271,7 @@ export default function OperatorReview() {
                     )}
 
                     <div className="space-y-2">
-                      <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-mut">
+                      <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-mut">
                         Scanner findings
                       </p>
                       {item.findings.length === 0 ? (
@@ -294,7 +294,7 @@ export default function OperatorReview() {
 
                     {item.events.length > 0 && (
                       <div className="space-y-2">
-                        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-mut">
+                        <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-mut">
                           Audit
                         </p>
                         <ol className="space-y-2">

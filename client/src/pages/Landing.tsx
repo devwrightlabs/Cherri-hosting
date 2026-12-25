@@ -278,7 +278,7 @@ function TierContent({
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-mut">
+        <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-mut">
           {tier.eyebrow}
         </p>
         <h3 className="text-lg font-bold text-ink font-display mt-0.5">{tier.name}</h3>
@@ -317,7 +317,7 @@ function TierContent({
             </span>
             <span className={f.soon ? 'text-ink-mut' : 'text-ink'}>{f.label}</span>
             {f.soon && (
-              <span className="ml-auto shrink-0 rounded-full border border-hairline px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-ink-mut">
+              <span className="ml-auto shrink-0 rounded-full border border-hairline px-1.5 py-0.5 text-[12px] font-medium uppercase tracking-wide text-ink-mut">
                 Soon
               </span>
             )}

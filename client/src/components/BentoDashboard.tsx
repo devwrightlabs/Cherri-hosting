@@ -71,7 +71,7 @@ export default function BentoDashboard({
           <Card className="relative overflow-hidden h-24 flex flex-col justify-between p-3">
             <div className="absolute inset-0 bg-gradient-to-br from-primary/10 to-transparent pointer-events-none" />
             <div className="relative z-10">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-ink-mut">
+              <p className="text-[12px] font-semibold uppercase tracking-wide text-ink-mut">
                 Projects
               </p>
               <p className="text-2xl font-bold text-ink font-display mt-1">
@@ -89,7 +89,7 @@ export default function BentoDashboard({
           <Card className="relative overflow-hidden h-24 flex flex-col justify-between p-3">
             <div className="absolute inset-0 bg-gradient-to-br from-live/10 to-transparent pointer-events-none" />
             <div className="relative z-10">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-ink-mut">
+              <p className="text-[12px] font-semibold uppercase tracking-wide text-ink-mut">
                 Deployments
               </p>
               <p className="text-2xl font-bold text-ink font-display mt-1">
@@ -105,7 +105,7 @@ export default function BentoDashboard({
           <Card className="relative overflow-hidden h-24 flex flex-col justify-between p-3">
             <div className="absolute inset-0 bg-gradient-to-br from-secondary/10 to-transparent pointer-events-none" />
             <div className="relative z-10">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-ink-mut">
+              <p className="text-[12px] font-semibold uppercase tracking-wide text-ink-mut">
                 Domains
               </p>
               <p className="text-2xl font-bold text-ink font-display mt-1">
@@ -122,7 +122,7 @@ export default function BentoDashboard({
         <motion.div variants={itemVariants}>
           <Card className="relative overflow-hidden h-24 flex flex-col justify-between p-3 bg-gradient-to-br from-primary/5 to-secondary/5 border-primary/30">
             <div className="relative z-10">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-ink-mut">
+              <p className="text-[12px] font-semibold uppercase tracking-wide text-ink-mut">
                 Plan
               </p>
               <Badge
@@ -205,7 +205,7 @@ export default function BentoDashboard({
                   <path d="M12 2c5.523 0 10 4.477 10 10s-4.477 10-10 10S2 17.523 2 12 6.477 2 12 2z" />
                 </svg>
                 <span className="text-sm text-ink">Custom Backend</span>
-                <Badge variant="success" className="ml-auto text-[10px]">Available</Badge>
+                <Badge variant="success" className="ml-auto text-[12px]">Available</Badge>
               </div>
             )}
           </div>
@@ -223,14 +223,14 @@ export default function BentoDashboard({
                   <path d="M12 3C6.48 3 2 5.24 2 8v8c0 2.76 4.48 5 10 5s10-2.24 10-5V8c0-2.76-4.48-5-10-5z" />
                 </svg>
                 <span className="text-sm text-ink">PostgreSQL</span>
-                <Badge variant="success" className="ml-auto text-[10px]">Available</Badge>
+                <Badge variant="success" className="ml-auto text-[12px]">Available</Badge>
               </div>
               <div className="flex items-center gap-2 pt-1.5 border-t border-hairline">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" className="text-secondary">
                   <path d="M12 3C6.48 3 2 5.24 2 8v8c0 2.76 4.48 5 10 5s10-2.24 10-5V8c0-2.76-4.48-5-10-5z" />
                 </svg>
                 <span className="text-sm text-ink">SQLite</span>
-                <Badge variant="default" className="ml-auto text-[10px]">Embedded</Badge>
+                <Badge variant="default" className="ml-auto text-[12px]">Embedded</Badge>
               </div>
             </div>
           ) : (

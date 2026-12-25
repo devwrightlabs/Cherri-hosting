@@ -3,6 +3,7 @@ import path from 'path';
 import fs from 'fs';
 import express from 'express';
 import helmet from 'helmet';
+import { isKnownSpaRoute, looksLikeStaticFile } from './spaRoutes';
 import { rateLimit } from 'express-rate-limit';
 import { requestIdMiddleware } from './middleware/requestId';
 import { centralErrorHandler } from './middleware/errorHandler';
@@ -374,9 +375,35 @@ app.get('/.well-known/verification.txt', (_req, res) => {
 const clientDist = path.join(__dirname, '..', '..', 'client', 'dist');
 if (fs.existsSync(clientDist)) {
   app.use(express.static(clientDist));
-  // SPA fallback — non-API routes serve index.html so React Router works
-  app.get('*', (_req, res) => {
-    res.sendFile(path.join(clientDist, 'index.html'));
+
+  // Pi domain-validation alias: /validation-key.txt mirrors the public
+  // /pi-app-validation.txt file (same bytes, text/plain, nosniff).
+  app.get(['/validation-key.txt', '/pi-app-validation.txt'], (req, res, next) => {
+    const candidates = [
+      path.join(clientDist, 'validation-key.txt'),
+      path.join(clientDist, 'pi-app-validation.txt'),
+    ];
+    const file = candidates.find((f) => fs.existsSync(f));
+    if (!file) return next();
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(file);
+  });
+
+  // SPA fallback — known client routes serve index.html with 200 so React
+  // Router works; unknown routes serve the same shell (branded "Page not
+  // found" UI) with a real HTTP 404. Missing static files are plain 404s.
+  app.get('*', (req, res) => {
+    if (req.path.startsWith('/api/') || req.path === '/api') {
+      res.status(404).json({ error: 'Route not found' });
+      return;
+    }
+    if (looksLikeStaticFile(req.path)) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    res.status(isKnownSpaRoute(req.path) ? 200 : 404).sendFile(path.join(clientDist, 'index.html'));
   });
 } else {
   // 404 handler (dev only — Vite handles client requests separately)

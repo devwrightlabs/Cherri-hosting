@@ -2,14 +2,30 @@
 <html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <meta name="theme-color" content="#0F1117" />
     <meta name="description" content="Deploy static sites to Cloudflare Edge. Instant previews, version history, and one-click rollback. Optional IPFS pinning." />
     <title>Cherri Hosting · Deploy to Cloudflare Edge</title>
+    <!-- Open Graph -->
+    <meta property="og:site_name" content="Cherri Hosting" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Cherri Hosting · Deploy to Cloudflare Edge" />
+    <meta property="og:description" content="Deploy static sites to Cloudflare Edge. Instant previews, version history, and one-click rollback. Pay with Pi." />
+    <meta property="og:url" content="https://cherri-hosting-app.pages.dev/" />
+    <meta property="og:image" content="https://cherri-hosting-app.pages.dev/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Cherri Hosting — Deploy to Cloudflare Edge" />
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Cherri Hosting · Deploy to Cloudflare Edge" />
+    <meta name="twitter:description" content="Deploy static sites to Cloudflare Edge. Instant previews, version history, and one-click rollback. Pay with Pi." />
+    <meta name="twitter:image" content="https://cherri-hosting-app.pages.dev/og-image.png" />
     <!-- Foundation Pi SDK — must load before any window.Pi.* call. Loaded
          statically here (not injected via JS) so window.Pi exists as early as
          possible; PiSDKProvider still awaits Pi.init() before treating the

@@ -23,5 +23,6 @@ export const CHERRI_CSP = [
 export function piSecurityHeaders(_req: Request, res: Response, next: NextFunction): void {
   res.removeHeader('X-Frame-Options');
   res.setHeader('Content-Security-Policy', CHERRI_CSP);
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
   next();
 }

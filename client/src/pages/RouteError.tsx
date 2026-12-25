@@ -19,7 +19,7 @@ export function RouteErrorScreen() {
           </Link>
         </header>
         <main className="flex flex-1 flex-col items-center justify-center py-10 text-center">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-cherry-400">
+          <p className="text-[12px] font-semibold uppercase tracking-wider text-cherry-400">
             Something went wrong
           </p>
           <h1 className="mt-3 font-display text-3xl font-bold text-ink">This screen could not load</h1>

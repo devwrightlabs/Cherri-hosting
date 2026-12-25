@@ -203,7 +203,7 @@ export default function Dashboard() {
           <div className="space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-[11px] uppercase tracking-wider font-semibold text-gold">
+                <p className="text-[12px] uppercase tracking-wider font-semibold text-gold">
                   Resume / latest deploy
                 </p>
                 <h2 className="text-xl font-bold text-ink font-display mt-1 truncate">
@@ -214,7 +214,7 @@ export default function Dashboard() {
                   {deploymentStatusLabel(latest.status)}
                 </p>
               </div>
-              <span className="shrink-0 inline-flex items-center gap-1.5 rounded-full border border-cherry-500/30 bg-cherry-500/10 px-2.5 py-1 text-[11px] text-cherry-200">
+              <span className="shrink-0 inline-flex items-center gap-1.5 rounded-full border border-cherry-500/30 bg-cherry-500/10 px-2.5 py-1 text-[12px] text-cherry-200">
                 <Cloud size={12} aria-hidden="true" />
                 Cloudflare Edge
               </span>
@@ -237,7 +237,7 @@ export default function Dashboard() {
           </div>
         ) : (
           <div className="space-y-3">
-            <p className="text-[11px] uppercase tracking-wider font-semibold text-gold">
+            <p className="text-[12px] uppercase tracking-wider font-semibold text-gold">
               Resume / latest deploy
             </p>
             <h2 className="text-xl font-bold text-ink font-display">No deploys yet</h2>
@@ -278,7 +278,7 @@ export default function Dashboard() {
         <Card className="border-gold/30 hover:border-gold/50">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-[11px] uppercase tracking-wider font-semibold text-gold">Full-Stack Pi Starters</p>
+              <p className="text-[12px] uppercase tracking-wider font-semibold text-gold">Full-Stack Pi Starters</p>
               <h2 className="text-lg font-bold text-ink font-display mt-1">Create a Pi app from a starter</h2>
               <p className="text-ink-mut text-sm mt-1">Storefront, booking, community, or merchant checkout.</p>
             </div>

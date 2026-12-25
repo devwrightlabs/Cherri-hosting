@@ -144,7 +144,7 @@ export function SupportList() {
                     </p>
                   </div>
                   <span
-                    className={`text-[11px] font-semibold uppercase tracking-wide shrink-0 px-2 py-1 rounded-full ${
+                    className={`text-[12px] font-semibold uppercase tracking-wide shrink-0 px-2 py-1 rounded-full ${
                       t.status === 'CLOSED'
                         ? 'bg-surface-700 text-ink-mut'
                         : t.status === 'AWAITING_OPERATOR'
@@ -234,7 +234,7 @@ export function SupportDetail() {
             key={m.id}
             className={m.fromOperator ? 'border-gold/40' : ''}
           >
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-mut mb-1.5">
+            <p className="text-[12px] font-semibold uppercase tracking-wide text-ink-mut mb-1.5">
               {m.fromOperator ? 'Cherri Hosting' : 'You'} \u00b7{' '}
               {new Date(m.createdAt).toLocaleString()}
             </p>

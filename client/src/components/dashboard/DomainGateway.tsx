@@ -47,8 +47,8 @@ function CopyLine({ label, value, hint }: { label: string; value: string; hint?:
   };
   return (
     <div>
-      <p className="text-[10px] uppercase tracking-wider text-ink-mut mb-1">{label}</p>
-      {hint && <p className="text-surface-500 text-[11px] leading-relaxed mb-1.5">{hint}</p>}
+      <p className="text-[12px] uppercase tracking-wider text-ink-mut mb-1">{label}</p>
+      {hint && <p className="text-surface-500 text-[12px] leading-relaxed mb-1.5">{hint}</p>}
       <div className="flex items-stretch gap-2">
         <div className="flex-1 min-w-0 rounded-lg bg-surface-900 border border-hairline px-3 py-2 flex items-center">
           <span className="font-mono text-xs text-ink break-all">{value}</span>
@@ -318,7 +318,7 @@ export default function DomainGateway({ projects }: DomainGatewayProps) {
                 </section>
               )}
 
-              <p className="text-[11px] text-ink-mut leading-relaxed">{routing.dnsPublishDetail}</p>
+              <p className="text-[12px] text-ink-mut leading-relaxed">{routing.dnsPublishDetail}</p>
 
               <section className="border-t border-hairline pt-4 space-y-3">
                 <div>
@@ -358,7 +358,7 @@ export default function DomainGateway({ projects }: DomainGatewayProps) {
                       <li key={binding.id} className="rounded-xl border border-hairline p-3 space-y-2">
                         <div className="min-w-0">
                           <p className="font-mono text-xs text-ink break-all">{binding.hostname}</p>
-                          <p className="text-[10px] uppercase tracking-wider text-ink-mut mt-1">
+                          <p className="text-[12px] uppercase tracking-wider text-ink-mut mt-1">
                             {binding.kind === 'PI' ? '.pi domain' : 'Custom domain'}
                             {binding.dnsPublished ? ' · DNS record written' : ' · DNS not written by Cherri'}
                           </p>

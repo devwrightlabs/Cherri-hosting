@@ -27,7 +27,7 @@ export default function TopBar({ right, title }: TopBarProps) {
           </span>
         </Link>
         {env === 'testnet' && (
-          <span className="shrink-0 rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-gold">
+          <span className="shrink-0 rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 font-mono text-[12px] font-semibold uppercase tracking-wider text-gold">
             testnet
           </span>
         )}

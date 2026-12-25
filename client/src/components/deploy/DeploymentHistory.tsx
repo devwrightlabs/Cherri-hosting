@@ -92,7 +92,7 @@ export default function DeploymentHistory({
                   {item.sourceNote || 'Published version'} · {item.hostingTarget} ·{' '}
                   {formatBytes(Number(item.size))} · {formatDuration(item.durationMs)}
                 </p>
-                <p className="mt-1 text-[11px] text-ink-mut">
+                <p className="mt-1 text-[12px] text-ink-mut">
                   {new Date(item.createdAt).toLocaleString()}
                 </p>
               </div>

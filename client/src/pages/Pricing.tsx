@@ -333,7 +333,7 @@ export default function Pricing() {
                 key={tier.key}
                 className="relative bg-gold-gradient p-px rounded-2xl shadow-gold"
               >
-                <span className="absolute -top-2 right-4 z-10 inline-flex items-center gap-1 rounded-full bg-gold px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-surface-950">
+                <span className="absolute -top-2 right-4 z-10 inline-flex items-center gap-1 rounded-full bg-gold px-2.5 py-0.5 text-[12px] font-bold uppercase tracking-wide text-surface-950">
                   <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                     <path d="M12 2l2.9 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14l-5-4.87 7.1-1.01z" />
                   </svg>
@@ -474,7 +474,7 @@ function TierCardContent({
   return (
     <>
       <div>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-mut">
+        <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-mut">
           {tier.eyebrow}
         </p>
         <h2 className="text-lg font-bold text-ink font-display mt-0.5">{tier.name}</h2>
@@ -525,7 +525,7 @@ function TierCardContent({
             </span>
             <span className={f.soon ? 'text-ink-mut' : 'text-ink'}>{f.label}</span>
             {f.soon && (
-              <span className="ml-auto shrink-0 rounded-full border border-hairline px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-ink-mut">
+              <span className="ml-auto shrink-0 rounded-full border border-hairline px-1.5 py-0.5 text-[12px] font-medium uppercase tracking-wide text-ink-mut">
                 Soon
               </span>
             )}

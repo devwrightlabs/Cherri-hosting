@@ -135,7 +135,7 @@ export default function PiReadinessScorecard({
             {data.customDomain ? data.customDomain : 'No .pi domain saved yet'}
           </p>
           {data.liveUrl && (
-            <p className="text-[11px] font-mono text-ink-mut mt-1 break-all">{data.liveUrl}</p>
+            <p className="text-[12px] font-mono text-ink-mut mt-1 break-all">{data.liveUrl}</p>
           )}
         </div>
       </div>
@@ -189,7 +189,7 @@ export default function PiReadinessScorecard({
                     {item.passed ? 'Done' : 'Open'}
                   </Badge>
                 </div>
-                <p className="text-[11px] text-ink-mut mt-1 leading-relaxed">{item.detail}</p>
+                <p className="text-[12px] text-ink-mut mt-1 leading-relaxed">{item.detail}</p>
               </li>
             ))}
           </ul>

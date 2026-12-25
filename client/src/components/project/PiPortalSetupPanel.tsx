@@ -290,7 +290,7 @@ function CopyField({
 }) {
   return (
     <div>
-      <p className="text-[10px] uppercase tracking-wider text-ink-mut mb-1">{label}</p>
+      <p className="text-[12px] uppercase tracking-wider text-ink-mut mb-1">{label}</p>
       <div className="flex flex-col sm:flex-row items-stretch gap-2">
         <div className="flex-1 min-w-0 rounded-lg bg-surface-900 border border-hairline px-3 py-2 flex items-center">
           <span className="font-mono text-xs text-ink break-all">{value}</span>

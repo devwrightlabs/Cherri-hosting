@@ -28,7 +28,7 @@ export default function PageHeader({
     <header className={`flex items-start justify-between gap-4 animate-fade-in ${className}`}>
       <div className="min-w-0">
         {eyebrow && (
-          <div className="text-[11px] uppercase tracking-wider font-semibold text-ink-mut mb-1.5">{eyebrow}</div>
+          <div className="text-[12px] uppercase tracking-wider font-semibold text-ink-mut mb-1.5">{eyebrow}</div>
         )}
         <h1 className="text-3xl leading-tight font-bold text-ink font-display tracking-tight">
           {title}

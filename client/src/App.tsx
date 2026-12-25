@@ -16,7 +16,7 @@ import ProjectDetail from './pages/ProjectDetail';
 import Analytics from './pages/Analytics';
 import InviteAccept from './pages/InviteAccept';
 import DeploymentLogs from './pages/DeploymentLogs';
-import { SupportList, SupportDetail } from './pages/Support';
+import { SupportDetail } from './pages/Support';
 import OperatorReview from './pages/OperatorReview';
 import FullstackStarters from './pages/FullstackStarters';
 import { TermsPage, PrivacyPage, RefundsPage } from './pages/Legal';
@@ -25,6 +25,7 @@ import NotFound from './pages/NotFound';
 const AdminFeatures = lazy(() => import('./pages/AdminFeatures'));
 import RouteError from './pages/RouteError';
 import ProtectedRoute from './components/ProtectedRoute';
+import SupportRoute from './components/SupportRoute';
 
 const router = createBrowserRouter([
   {
@@ -139,11 +140,7 @@ const router = createBrowserRouter([
       },
       {
         path: '/support',
-        element: (
-          <ProtectedRoute>
-            <SupportList />
-          </ProtectedRoute>
-        ),
+        element: <SupportRoute />,
       },
       {
         path: '/support/:id',

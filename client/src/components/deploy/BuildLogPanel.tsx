@@ -54,7 +54,7 @@ export default function BuildLogPanel({ info, onRetry, onReset }: BuildLogPanelP
             {STATUS_LABEL[info.status]}
           </h2>
         </div>
-        <span className="text-[10px] uppercase tracking-wider text-ink-mut font-mono flex-shrink-0">
+        <span className="text-[12px] uppercase tracking-wider text-ink-mut font-mono flex-shrink-0">
           {info.packageManager}
         </span>
       </div>
@@ -78,7 +78,7 @@ export default function BuildLogPanel({ info, onRetry, onReset }: BuildLogPanelP
             </summary>
             <pre
               ref={logRef}
-              className="mt-2 bg-black/60 border border-hairline rounded-xl p-3.5 text-[11px] leading-relaxed text-ink-mut font-mono overflow-auto max-h-72 whitespace-pre-wrap break-words"
+              className="mt-2 bg-black/60 border border-hairline rounded-xl p-3.5 text-[12px] leading-relaxed text-ink-mut font-mono overflow-auto max-h-72 whitespace-pre-wrap break-words"
             >
               {info.logs || info.error || 'The build failed before producing any output.'}
             </pre>
@@ -104,7 +104,7 @@ export default function BuildLogPanel({ info, onRetry, onReset }: BuildLogPanelP
 
           <pre
             ref={logRef}
-            className="bg-black/60 border border-hairline rounded-xl p-3.5 text-[11px] leading-relaxed text-ink-mut font-mono overflow-auto max-h-72 whitespace-pre-wrap break-words"
+            className="bg-black/60 border border-hairline rounded-xl p-3.5 text-[12px] leading-relaxed text-ink-mut font-mono overflow-auto max-h-72 whitespace-pre-wrap break-words"
           >
             {info.logs || 'Starting…'}
           </pre>

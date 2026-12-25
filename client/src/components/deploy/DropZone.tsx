@@ -113,8 +113,8 @@ function CapacityPanel({ totalBytes }: { totalBytes: number }) {
             <rect x="13" y="7" width="3" height="10" />
           </svg>
         </span>
-        <span className="text-ink-mut text-[11px] font-medium">Apps this size per plan</span>
-        <span className="text-ink-mut text-[11px] font-mono ml-auto">{formatBytes(totalBytes)}/app</span>
+        <span className="text-ink-mut text-[12px] font-medium">Apps this size per plan</span>
+        <span className="text-ink-mut text-[12px] font-mono ml-auto">{formatBytes(totalBytes)}/app</span>
       </div>
 
       <div className="divide-y divide-hairline">
@@ -128,7 +128,7 @@ function CapacityPanel({ totalBytes }: { totalBytes: number }) {
               {/* Tier label + storage */}
               <div className="w-14 shrink-0 leading-tight">
                 <div className={`text-xs font-semibold ${tier.color}`}>{tier.label}</div>
-                <div className="text-[10px] text-ink-mut font-mono">{formatBytes(tier.storageBytes)}</div>
+                <div className="text-[12px] text-ink-mut font-mono">{formatBytes(tier.storageBytes)}</div>
               </div>
 
               {/* Bar */}
@@ -146,7 +146,7 @@ function CapacityPanel({ totalBytes }: { totalBytes: number }) {
               {/* Count */}
               <div className="shrink-0 text-right min-w-[44px]">
                 {tooBig ? (
-                  <span className="text-[10px] text-red-400">too large</span>
+                  <span className="text-[12px] text-red-400">too large</span>
                 ) : (
                   <span className={`text-sm font-bold font-mono ${tier.color}`}>
                     ×{count.toLocaleString()}
@@ -402,7 +402,7 @@ export default function DropZone({ onFilesAccepted }: DropZoneProps) {
                 <p className="text-ink text-sm font-medium truncate">
                   {folderName || 'Selected files'}
                 </p>
-                <p className="text-ink-mut text-[11px] font-mono">
+                <p className="text-ink-mut text-[12px] font-mono">
                   {entries.length.toLocaleString()} file{entries.length !== 1 ? 's' : ''} ·{' '}
                   {formatBytes(totalBytes)}
                 </p>
@@ -416,7 +416,7 @@ export default function DropZone({ onFilesAccepted }: DropZoneProps) {
               </button>
             </div>
             {/* Path preview */}
-            <div className="px-3 py-2 space-y-0.5 font-mono text-[11px] text-ink-mut max-h-28 overflow-y-auto">
+            <div className="px-3 py-2 space-y-0.5 font-mono text-[12px] text-ink-mut max-h-28 overflow-y-auto">
               {entries.slice(0, 10).map((e) => (
                 <div key={e.path} className="truncate">
                   {e.path}

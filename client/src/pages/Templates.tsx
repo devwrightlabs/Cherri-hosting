@@ -247,7 +247,7 @@ export default function Templates() {
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 text-cherry-400 mb-1">
                       <TemplateIcon template={template} />
-                      <span className="text-[11px] uppercase tracking-wider font-semibold">
+                      <span className="text-[12px] uppercase tracking-wider font-semibold">
                         {template.category}
                       </span>
                     </div>
@@ -262,7 +262,7 @@ export default function Templates() {
                   {template.tags.map((tag) => (
                     <span
                       key={tag}
-                      className="rounded-full border border-hairline bg-surface-800 px-2.5 py-1 text-[11px] text-ink-mut"
+                      className="rounded-full border border-hairline bg-surface-800 px-2.5 py-1 text-[12px] text-ink-mut"
                     >
                       {tag}
                     </span>

@@ -81,9 +81,9 @@ export default function PiPaymentProxyPanel({ projectId, enabled = false }: PiPa
       {issuedKey && urls && (
         <div className="mt-4 rounded-xl border border-hairline bg-surface-800 p-3 space-y-2">
           <p className="text-xs text-ink font-medium">Proxy key (shown once)</p>
-          <p className="font-mono text-[11px] text-ink break-all">{issuedKey}</p>
-          <p className="text-[11px] text-ink-mut break-all">Approve: {urls.approveUrl}</p>
-          <p className="text-[11px] text-ink-mut break-all">Complete: {urls.completeUrl}</p>
+          <p className="font-mono text-[12px] text-ink break-all">{issuedKey}</p>
+          <p className="text-[12px] text-ink-mut break-all">Approve: {urls.approveUrl}</p>
+          <p className="text-[12px] text-ink-mut break-all">Complete: {urls.completeUrl}</p>
         </div>
       )}
     </Card>

@@ -309,7 +309,7 @@ export default function DeployReveal({
         </div>
 
         <p
-          className="mt-3 font-mono text-[11px] text-ink-mut break-all reveal-item"
+          className="mt-3 font-mono text-[12px] text-ink-mut break-all reveal-item"
           style={{ animationDelay: '0.8s' }}
         >
           {dep.previewUrl || dep.gateway || dep.cid}
@@ -328,7 +328,7 @@ export default function DeployReveal({
               still points to the old CID. Update your DNSLink TXT record to:
             </p>
             <div className="flex items-stretch gap-2">
-              <code className="flex-1 min-w-0 font-mono text-[11px] bg-surface-800 border border-hairline rounded-lg px-2 py-1.5 text-ink break-all">
+              <code className="flex-1 min-w-0 font-mono text-[12px] bg-surface-800 border border-hairline rounded-lg px-2 py-1.5 text-ink break-all">
                 dnslink=/ipfs/{dep.cid}
               </code>
               <Button
@@ -424,7 +424,7 @@ export default function DeployReveal({
                     i + 1
                   )}
                 </span>
-                <span className={`text-[10px] ${isActive ? 'text-ink' : 'text-ink-mut'}`}>
+                <span className={`text-[12px] ${isActive ? 'text-ink' : 'text-ink-mut'}`}>
                   {step.label}
                 </span>
               </div>

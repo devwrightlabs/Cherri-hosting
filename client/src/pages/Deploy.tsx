@@ -49,7 +49,7 @@ const PILL_TONES: Record<PillTone, string> = {
 function Pill({ tone, children }: { tone: PillTone; children: ReactNode }) {
   return (
     <span
-      className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${PILL_TONES[tone]}`}
+      className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium ${PILL_TONES[tone]}`}
     >
       {children}
     </span>
@@ -634,7 +634,7 @@ export default function Deploy() {
             <div className="pt-1">
               <div className="flex items-center gap-3 mb-3">
                 <span className="h-px flex-1 bg-hairline" />
-                <span className="text-[10px] uppercase tracking-wider text-ink-mut">or</span>
+                <span className="text-[12px] uppercase tracking-wider text-ink-mut">or</span>
                 <span className="h-px flex-1 bg-hairline" />
               </div>
               <h3 className="text-sm font-semibold text-ink mb-1">Import from GitHub</h3>

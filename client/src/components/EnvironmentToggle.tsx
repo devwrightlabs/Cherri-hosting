@@ -54,7 +54,7 @@ export default function EnvironmentToggle({
 
       {/* Environment info */}
       <div className="mt-3 pt-3 border-t border-hairline space-y-1.5">
-        <p className="text-[11px] font-semibold text-ink-mut uppercase tracking-[0.08em]">
+        <p className="text-[12px] font-semibold text-ink-mut uppercase tracking-[0.08em]">
           {isLive ? 'Production' : 'Sandbox'}
         </p>
         <p className="text-xs text-ink-mut leading-relaxed">

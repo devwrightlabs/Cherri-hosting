@@ -174,7 +174,7 @@ export default function SecurityIsolationPanel({
                 />
               </div>
             </div>
-            <p className="text-[11px] text-ink-mut">
+            <p className="text-[12px] text-ink-mut">
               Burst {quota.limits.burstLimit} / {Math.round(quota.limits.burstWindowMs / 1000)}s · payload cap{' '}
               {formatCap(quota.limits.payloadSizeCap)} · plan {quota.tier}
             </p>
@@ -206,9 +206,9 @@ export default function SecurityIsolationPanel({
                         <Badge variant={scanBadgeVariant(scan.status)} dot>
                           {scanStatusLabel(scan.status)}
                         </Badge>
-                        <span className="text-[11px] text-ink-mut">{scan.trigger.toLowerCase()}</span>
+                        <span className="text-[12px] text-ink-mut">{scan.trigger.toLowerCase()}</span>
                       </div>
-                      <p className="text-[11px] text-ink-mut mt-1">
+                      <p className="text-[12px] text-ink-mut mt-1">
                         {new Date(scan.createdAt).toLocaleString()} · {scan.filesScanned} files ·{' '}
                         {scan.findings.length} finding{scan.findings.length === 1 ? '' : 's'}
                       </p>
@@ -234,11 +234,11 @@ export default function SecurityIsolationPanel({
                               >
                                 {severityLabel(finding.severity)}
                               </Badge>
-                              <span className="font-mono text-[11px] text-ink">{finding.ruleId}</span>
-                              <span className="text-[11px] text-ink-mut truncate">{finding.file}</span>
+                              <span className="font-mono text-[12px] text-ink">{finding.ruleId}</span>
+                              <span className="text-[12px] text-ink-mut truncate">{finding.file}</span>
                             </div>
                             <p className="text-xs text-ink leading-relaxed">{finding.message}</p>
-                            <p className="text-[11px] font-mono text-ink-mut mt-1 break-all">{finding.snippet}</p>
+                            <p className="text-[12px] font-mono text-ink-mut mt-1 break-all">{finding.snippet}</p>
                             <p className="text-xs text-ink-mut mt-2 leading-relaxed">{finding.remediation}</p>
                           </div>
                         ))

@@ -30,7 +30,7 @@ function CopyField({ label, value }: { label: string; value: string }) {
   };
   return (
     <div className="min-w-0">
-      <p className="text-[10px] uppercase tracking-wider text-ink-mut mb-1">{label}</p>
+      <p className="text-[12px] uppercase tracking-wider text-ink-mut mb-1">{label}</p>
       <div className="flex items-stretch gap-2">
         <div className="flex-1 min-w-0 rounded-lg bg-surface-950 border border-hairline px-3 py-2 flex items-center min-h-[44px]">
           <span className="font-mono text-xs text-ink break-all">{value}</span>
@@ -260,7 +260,7 @@ export default function CustomHttpsDomains({ projectId, canMutate = true }: Cust
                     >
                       <div className="min-w-0">
                         <p className="text-xs font-medium text-ink">{step.label}</p>
-                        <p className="text-[11px] text-ink-mut truncate">{step.detail}</p>
+                        <p className="text-[12px] text-ink-mut truncate">{step.detail}</p>
                       </div>
                       <Badge variant={stepVariant(step.state)}>{stepText(step)}</Badge>
                     </div>

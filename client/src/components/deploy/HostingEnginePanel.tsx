@@ -24,7 +24,7 @@ export default function HostingEnginePanel({
             <Cloud size={20} aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <p className="text-[11px] uppercase tracking-wider font-semibold text-gold">
+            <p className="text-[12px] uppercase tracking-wider font-semibold text-gold">
               Default hosting engine
             </p>
             <p className="text-sm font-semibold text-ink mt-1 leading-snug">

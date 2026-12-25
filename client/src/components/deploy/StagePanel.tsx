@@ -126,7 +126,7 @@ function PiSdkHelper({
   // Site already has the SDK (fully or partially) — never double-inject.
   if (detected && !sdk?.ready) {
     return (
-      <p className="ml-7 mt-1 text-ink-mut text-[11px] leading-relaxed">
+      <p className="ml-7 mt-1 text-ink-mut text-[12px] leading-relaxed">
         Your site already references the Pi SDK, so Cherri won&rsquo;t add it again (injecting
         twice could break Pi features). Adjust it in your source code if needed.
       </p>
@@ -150,7 +150,7 @@ function PiSdkHelper({
 
   if (alreadyPresent) {
     return (
-      <p className="ml-7 mt-1 text-ink-mut text-[11px] leading-relaxed">
+      <p className="ml-7 mt-1 text-ink-mut text-[12px] leading-relaxed">
         ✓ Pi SDK already present — nothing was added.
       </p>
     );
@@ -159,7 +159,7 @@ function PiSdkHelper({
   return (
     <div className="ml-7 mt-2 rounded-lg bg-surface-900 border border-hairline p-3">
       <p className="text-xs font-medium text-ink">Add the Pi SDK for me</p>
-      <p className="text-ink-mut text-[11px] mt-1 leading-relaxed">
+      <p className="text-ink-mut text-[12px] mt-1 leading-relaxed">
         Cherri adds the official SDK script and a{' '}
         <span className="font-mono">Pi.init()</span> call to your site&rsquo;s{' '}
         <span className="font-mono">&lt;head&gt;</span>. Pick which Pi network{' '}
@@ -185,7 +185,7 @@ function PiSdkHelper({
             }`}
           >
             <span className="block text-xs font-medium">{opt.label}</span>
-            <span className="block text-[10px] text-ink-mut mt-0.5">{opt.hint}</span>
+            <span className="block text-[12px] text-ink-mut mt-0.5">{opt.hint}</span>
           </button>
         ))}
       </div>
@@ -198,7 +198,7 @@ function PiSdkHelper({
       >
         Add Pi SDK to my site
       </Button>
-      <p className="text-ink-mut text-[10px] mt-2 leading-relaxed">
+      <p className="text-ink-mut text-[12px] mt-2 leading-relaxed">
         Only added if your site doesn&rsquo;t load it already — Cherri checks first and never
         injects twice.
       </p>
@@ -231,14 +231,14 @@ function PiSetupChecklist() {
   ];
   return (
     <div className="rounded-xl bg-surface-800 border border-hairline p-4">
-      <p className="text-[11px] uppercase tracking-wide text-ink-mut">Getting Pi-ready</p>
+      <p className="text-[12px] uppercase tracking-wide text-ink-mut">Getting Pi-ready</p>
       <p className="text-ink-mut text-xs mt-1.5 leading-relaxed">
         None of this blocks your deploy — it&rsquo;s the path to a verified Pi app.
       </p>
       <ol className="mt-3 space-y-2.5">
         {steps.map((step, i) => (
           <li key={i} className="flex items-start gap-2.5">
-            <span className="shrink-0 mt-0.5 inline-flex items-center justify-center w-5 h-5 rounded-full bg-surface-900 border border-hairline text-[10px] font-semibold text-ink-mut">
+            <span className="shrink-0 mt-0.5 inline-flex items-center justify-center w-5 h-5 rounded-full bg-surface-900 border border-hairline text-[12px] font-semibold text-ink-mut">
               {i + 1}
             </span>
             <p className="text-ink-mut text-xs leading-relaxed min-w-0">{step}</p>
@@ -292,20 +292,20 @@ export default function StagePanel({
 
         {result.fileTree.length > 0 && (
           <div className="mt-4 rounded-lg bg-surface-900 border border-hairline p-3">
-            <p className="text-[11px] uppercase tracking-wide text-ink-mut mb-2">
+            <p className="text-[12px] uppercase tracking-wide text-ink-mut mb-2">
               We received {result.fileCount} file{result.fileCount === 1 ? '' : 's'}
             </p>
             <ul className="space-y-1 max-h-40 overflow-y-auto">
               {result.fileTree.slice(0, 12).map((f) => (
                 <li key={f.path} className="flex items-center justify-between gap-3">
-                  <span className="font-mono text-[11px] text-ink truncate">{f.path}</span>
-                  <span className="font-mono text-[11px] text-ink-mut shrink-0">
+                  <span className="font-mono text-[12px] text-ink truncate">{f.path}</span>
+                  <span className="font-mono text-[12px] text-ink-mut shrink-0">
                     {formatBytes(f.size)}
                   </span>
                 </li>
               ))}
               {result.fileTree.length > 12 && (
-                <li className="text-[11px] text-ink-mut">+ {result.fileCount - 12} more</li>
+                <li className="text-[12px] text-ink-mut">+ {result.fileCount - 12} more</li>
               )}
             </ul>
           </div>
@@ -339,7 +339,7 @@ export default function StagePanel({
     <div className="space-y-4">
       {/* What we checked */}
       <div className="rounded-xl bg-surface-800 border border-hairline p-4 space-y-3">
-        <p className="text-[11px] uppercase tracking-wide text-ink-mut">Verification</p>
+        <p className="text-[12px] uppercase tracking-wide text-ink-mut">Verification</p>
         <CheckRow
           ok
           okText="Build succeeded — your site is a deployable static bundle"
@@ -361,7 +361,7 @@ export default function StagePanel({
         <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-hairline">
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-sm font-semibold text-ink">Preview</span>
-            <span className="font-mono text-[11px] text-ink-mut truncate">{result.entryPoint}</span>
+            <span className="font-mono text-[12px] text-ink-mut truncate">{result.entryPoint}</span>
           </div>
         </div>
 

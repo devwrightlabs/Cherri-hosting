@@ -23,7 +23,7 @@ function CopyRow({ label, value }: { label: string; value: string }) {
   };
   return (
     <div>
-      <p className="text-[10px] uppercase tracking-wider text-ink-mut mb-1">{label}</p>
+      <p className="text-[12px] uppercase tracking-wider text-ink-mut mb-1">{label}</p>
       <div className="flex items-stretch gap-2">
         <div className="flex-1 min-w-0 rounded-lg bg-surface-900 border border-hairline px-3 py-2 flex items-center">
           <span className="font-mono text-xs text-ink break-all">{value}</span>
@@ -109,7 +109,7 @@ export default function DeployDomainPanel({ deployment, projectId }: DeployDomai
       <div className="mt-3 space-y-3">
         {projectId && (
           <div className="space-y-2">
-            <p className="text-[10px] uppercase tracking-wider text-ink-mut">PiNet address</p>
+            <p className="text-[12px] uppercase tracking-wider text-ink-mut">PiNet address</p>
             {routing?.subdomain ? (
               <CopyRow label="Reserved PiNet name" value={routing.subdomain.url} />
             ) : (

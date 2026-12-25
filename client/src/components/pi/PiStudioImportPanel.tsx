@@ -154,7 +154,7 @@ export default function PiStudioImportPanel({ projectId, onDeployed }: PiStudioI
                       {check.passed ? 'Passed' : 'Needed a fix'}
                     </Badge>
                   </div>
-                  <p className="text-[11px] text-ink-mut mt-1 leading-relaxed">{check.detail}</p>
+                  <p className="text-[12px] text-ink-mut mt-1 leading-relaxed">{check.detail}</p>
                 </li>
               ))}
             </ul>

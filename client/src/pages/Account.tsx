@@ -81,7 +81,7 @@ export default function Account() {
       <Card className="animate-fade-in" style={{ animationDelay: '50ms' }}>
         <div className="flex items-center justify-between gap-3 flex-wrap mb-6">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-mut mb-1.5">
+            <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-mut mb-1.5">
               Current plan
             </p>
             {isLoading ? <Skeleton className="h-6 w-20" /> : <TierBadge tier={tier} />}

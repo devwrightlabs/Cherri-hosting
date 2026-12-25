@@ -94,7 +94,7 @@ export default function BuildTimeline({ steps, loading = false, error }: BuildTi
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
               <p className="text-sm font-medium text-ink">{STEP_LABEL[step.step]}</p>
-              <span className="shrink-0 font-mono text-[11px] text-ink-mut">
+              <span className="shrink-0 font-mono text-[12px] text-ink-mut">
                 {step.status === 'running' ? 'now' : formatDuration(step.durationMs)}
               </span>
             </div>

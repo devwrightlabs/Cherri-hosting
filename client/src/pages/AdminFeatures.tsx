@@ -154,7 +154,7 @@ export default function AdminFeatures() {
     <AppShell title="Features">
       <div className="mx-auto w-full max-w-[430px] min-w-0">
         <header className="mb-4">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#0FB5AE]">Owner</p>
+          <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-[#0FB5AE]">Owner</p>
           <h1 className="mt-1 text-2xl font-bold text-ink font-display">Feature flags</h1>
           <p className="mt-1 text-sm text-ink-mut">Fail-closed toggles. New flags ship off.</p>
         </header>
