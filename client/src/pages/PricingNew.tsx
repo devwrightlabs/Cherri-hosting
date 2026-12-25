@@ -337,7 +337,7 @@ export default function PricingNew() {
         </div>
       </header>
 
-      <main className="max-w-2xl mx-auto px-4 pt-6 pb-12 space-y-8">
+      <main id="main" tabIndex={-1} className="max-w-2xl mx-auto px-4 pt-6 pb-12 space-y-8">
         {body}
       </main>
     </div>

@@ -15,19 +15,19 @@ export default function ProtectedRoute({ children }: { children: React.ReactNode
 
   if (isLoading) {
     return (
-      <div className="min-h-[100dvh] bg-surface-950 px-4 py-8">
+      <main id="main" tabIndex={-1} className="block min-h-[100dvh] bg-surface-950 px-4 py-8">
         <div className="mx-auto w-full max-w-[430px] space-y-4">
           <Skeleton className="h-8 w-40" />
           <Skeleton className="h-24 w-full" />
           <Skeleton className="h-40 w-full" />
         </div>
-      </div>
+      </main>
     );
   }
 
   if (!isAuthenticated && token) {
     return (
-      <div className="min-h-[100dvh] bg-surface-950 px-4 py-8">
+      <main id="main" tabIndex={-1} className="block min-h-[100dvh] bg-surface-950 px-4 py-8">
         <div className="mx-auto w-full max-w-[430px]">
           <ErrorState
             title="Could not restore your session"
@@ -35,7 +35,7 @@ export default function ProtectedRoute({ children }: { children: React.ReactNode
             onRetry={() => void refreshUser()}
           />
         </div>
-      </div>
+      </main>
     );
   }
 

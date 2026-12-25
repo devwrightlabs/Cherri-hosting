@@ -419,7 +419,7 @@ export default function Pricing() {
           </Link>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-[430px] px-4 pt-6 pb-8 space-y-6">
+      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[430px] px-4 pt-6 pb-8 space-y-6">
         {body}
       </main>
     </div>

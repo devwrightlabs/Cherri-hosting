@@ -18,7 +18,7 @@ export default function AppShell({ children, topRight, title, bare = false }: Ap
     <div className="flex flex-col h-[100dvh] overflow-hidden overflow-x-hidden bg-surface-950">
       <TopBar right={topRight} title={title} />
 
-      <main className="flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain">
+      <main id="main" tabIndex={-1} className="flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain">
         {bare ? (
           children
         ) : (

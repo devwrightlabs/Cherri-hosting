@@ -26,9 +26,11 @@ const AdminFeatures = lazy(() => import('./pages/AdminFeatures'));
 import RouteError from './pages/RouteError';
 import ProtectedRoute from './components/ProtectedRoute';
 import SupportRoute from './components/SupportRoute';
+import RouteChrome from './components/RouteChrome';
 
 const router = createBrowserRouter([
   {
+    element: <RouteChrome />,
     errorElement: <RouteError />,
     children: [
       { path: '/', element: <Landing /> },
@@ -36,7 +38,13 @@ const router = createBrowserRouter([
       {
         path: '/admin/features',
         element: (
-          <Suspense fallback={<div className="min-h-[100dvh] bg-[#0F1117]" role="status">Loading feature flags…</div>}>
+          <Suspense
+            fallback={
+              <main id="main" tabIndex={-1} className="min-h-[100dvh] bg-[#0F1117]" role="status">
+                Loading feature flags…
+              </main>
+            }
+          >
             <AdminFeatures />
           </Suspense>
         ),

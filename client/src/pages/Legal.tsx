@@ -20,7 +20,7 @@ function LegalShell({ title, children }: { title: string; children: ReactNode })
           </Link>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-[430px] min-w-0 px-4 py-8">
+      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[430px] min-w-0 px-4 py-8">
         <h1 className="font-display text-3xl font-bold text-ink">{title}</h1>
         <div className="mt-6 space-y-4 text-sm leading-relaxed text-ink-mut">{children}</div>
       </main>

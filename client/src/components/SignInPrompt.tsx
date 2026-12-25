@@ -74,7 +74,7 @@ export default function SignInPrompt() {
           </Link>
         </header>
 
-        <main className="flex flex-1 flex-col justify-center py-8">
+        <main id="main" tabIndex={-1} className="flex flex-1 flex-col justify-center py-8">
           <section
             aria-labelledby="signin-prompt-title"
             className="animate-fade-up relative overflow-hidden rounded-3xl border border-hairline bg-surface-900 p-6 shadow-card"

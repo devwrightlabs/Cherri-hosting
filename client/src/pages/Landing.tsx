@@ -84,7 +84,7 @@ export default function Landing() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[430px] min-w-0 px-4">
+      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[430px] min-w-0 px-4">
         {/* Hero */}
         <section className="pt-12 pb-10 text-center animate-fade-in">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gold/10 border border-gold/20 text-gold text-xs mb-6">
@@ -139,7 +139,7 @@ export default function Landing() {
                 {row.icon}
               </span>
               <div>
-                <h3 className="font-semibold text-ink text-sm">{row.title}</h3>
+                <h2 className="font-semibold text-ink text-sm">{row.title}</h2>
                 <p className="text-ink-mut text-sm mt-0.5">{row.description}</p>
               </div>
             </div>

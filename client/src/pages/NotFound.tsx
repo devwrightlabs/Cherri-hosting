@@ -17,7 +17,7 @@ export default function NotFound() {
             <span className="font-display text-[15px] font-bold text-ink">Cherri Hosting</span>
           </Link>
         </header>
-        <main className="flex flex-1 flex-col items-center justify-center py-10 text-center">
+        <main id="main" tabIndex={-1} className="flex flex-1 flex-col items-center justify-center py-10 text-center">
           <p className="text-[12px] font-semibold uppercase tracking-wider text-cherry-400">404</p>
           <h1 className="mt-3 font-display text-3xl font-bold text-ink">Page not found</h1>
           <p className="mt-3 max-w-[34ch] text-sm leading-relaxed text-ink-mut">

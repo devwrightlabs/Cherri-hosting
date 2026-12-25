@@ -51,7 +51,7 @@ export default function PublicSupport() {
           </Link>
         </header>
 
-        <main className="flex-1 pb-8">
+        <main id="main" tabIndex={-1} className="flex-1 pb-8">
           <section className="animate-fade-in pt-6 text-center">
             <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#0FB5AE]/30 bg-[#0FB5AE]/10 text-[#0FB5AE]">
               <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

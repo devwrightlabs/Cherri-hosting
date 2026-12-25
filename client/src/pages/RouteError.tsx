@@ -1,6 +1,9 @@
 import { Link, isRouteErrorResponse, useRouteError } from 'react-router-dom';
 import LogoMark from '../components/ui/LogoMark';
 import NotFound from './NotFound';
+import SkipLink from '../components/SkipLink';
+import { NOT_FOUND_TITLE } from '../lib/routeTitles';
+import { useEffect } from 'react';
 
 const primaryCtaClass =
   'inline-flex w-full min-h-[48px] min-w-[44px] items-center justify-center rounded-xl bg-[#0FB5AE] px-5 text-sm font-semibold text-[#0F1117] shadow-gold-sm transition-all hover:brightness-110 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-cherry-500 focus:ring-offset-2 focus:ring-offset-surface-950';
@@ -11,6 +14,7 @@ const quietActionClass =
 export function RouteErrorScreen() {
   return (
     <div className="min-h-[100dvh] overflow-x-hidden bg-surface-950">
+      <SkipLink />
       <div className="mx-auto flex min-h-[100dvh] w-full max-w-[430px] flex-col px-4">
         <header className="safe-top flex h-14 items-center">
           <Link to="/" className="inline-flex min-h-[44px] items-center gap-2">
@@ -18,7 +22,7 @@ export function RouteErrorScreen() {
             <span className="font-display text-[15px] font-bold text-ink">Cherri Hosting</span>
           </Link>
         </header>
-        <main className="flex flex-1 flex-col items-center justify-center py-10 text-center">
+        <main id="main" tabIndex={-1} className="flex flex-1 flex-col items-center justify-center py-10 text-center">
           <p className="text-[12px] font-semibold uppercase tracking-wider text-cherry-400">
             Something went wrong
           </p>
@@ -43,11 +47,21 @@ export function RouteErrorScreen() {
 
 export function routeErrorElement(error: unknown) {
   if (isRouteErrorResponse(error) && error.status === 404) {
-    return <NotFound />;
+    return (
+      <>
+        <SkipLink />
+        <NotFound />
+      </>
+    );
   }
   return <RouteErrorScreen />;
 }
 
 export default function RouteError() {
-  return routeErrorElement(useRouteError());
+  const error = useRouteError();
+  const is404 = isRouteErrorResponse(error) && error.status === 404;
+  useEffect(() => {
+    document.title = is404 ? NOT_FOUND_TITLE : 'Something Went Wrong — Cherri Hosting';
+  }, [is404]);
+  return routeErrorElement(error);
 }
