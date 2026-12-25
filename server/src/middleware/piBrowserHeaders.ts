@@ -12,7 +12,7 @@ export const PI_BROWSER_CSP = [
   "default-src 'self'",
   "script-src 'self' https://sdk.minepi.com",
   "connect-src 'self' https://socialchain.app",
-  "frame-ancestors 'self' https://*.pinet.com https://*.minepi.com",
+  "frame-ancestors 'self' https://*.pinet.com https://*.minepi.com https://sandbox.minepi.com",
   "img-src 'self' data: https:",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:",

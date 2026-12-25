@@ -51,7 +51,7 @@ function rejectNonPiSignIn(body: Record<string, unknown>, res: Response): boolea
 
 /**
  * POST /api/auth/signin
- * Exchange a Pi accessToken via App Studio and issue a Cherri session.
+ * Verify a Pi accessToken with Pi Platform GET /v2/me and issue a Cherri session.
  */
 authRouter.post('/signin', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const body = (req.body ?? {}) as Record<string, unknown>;
@@ -66,7 +66,7 @@ authRouter.post('/signin', async (req: AuthenticatedRequest, res: Response): Pro
   const accessToken = parsed.data.accessToken ?? parsed.data.piAccessToken!;
 
   try {
-    // Identity comes ONLY from App Studio. Ignore any uid/username in the body.
+    // Identity comes ONLY from Pi Platform /v2/me. Ignore any uid/username in the body.
     const exchanged = await exchangeAccessToken(accessToken);
     const uid = exchanged.user.uid;
     const username = exchanged.user.username;
@@ -107,7 +107,7 @@ authRouter.post('/signin', async (req: AuthenticatedRequest, res: Response): Pro
       res.status(401).json({ error: 'Invalid Pi access token' });
       return;
     }
-    logger.error('Failed to sign in via App Studio', { error: err });
+    logger.error('Failed to sign in via Pi Platform /v2/me', { error: err });
     res.status(401).json({ error: 'Authentication failed' });
   }
 });

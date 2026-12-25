@@ -1,8 +1,8 @@
 /**
  * Optional Cloudflare Worker adapter for Cherri Hosting.
  *
- * Pi Auth only: POST /api/auth/signin exchanges a Pi accessToken with App
- * Studio. Browser-supplied uid/username are ignored. No email/password routes.
+ * Pi Auth only: POST /api/auth/signin verifies a Pi accessToken with the Pi
+ * Platform API (GET /v2/me). Browser-supplied uid/username are ignored.
  */
 
 import { withPiSecurityHeaders } from './securityHeaders';
@@ -13,10 +13,47 @@ export interface Env {
   BUNDLES?: R2Bucket;
   DEFAULT_HOSTING_ENGINE: string;
   JWT_SECRET?: string;
+  PI_API_URL?: string;
+  PI_PLATFORM_API_URL?: string;
+  PI_PLATFORM_ME_URL?: string;
 }
 
-const APP_STUDIO_LOGIN_URL =
-  'https://backend.appstudio-u7cm9zhmha0ruwv8.piappengine.com/pi/auth/v1/login';
+const DEFAULT_PI_API_BASE = 'https://api.minepi.com';
+
+function piPlatformMeUrl(env: Env): string {
+  const explicit = env.PI_PLATFORM_ME_URL?.trim();
+  if (explicit) return explicit;
+  const base = (env.PI_API_URL?.trim() || env.PI_PLATFORM_API_URL?.trim() || DEFAULT_PI_API_BASE).replace(/\/+$/, '');
+  if (base.endsWith('/v2/me')) return base;
+  if (base.endsWith('/v2')) return `${base}/me`;
+  return `${base}/v2/me`;
+}
+
+async function verifyWithPiPlatformMe(
+  env: Env,
+  accessToken: string,
+): Promise<{ uid: string; username: string } | null> {
+  let res: Response;
+  try {
+    res = await fetch(piPlatformMeUrl(env), {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+    });
+  } catch {
+    return null;
+  }
+  if (res.status !== 200) return null;
+  let body: { uid?: unknown; username?: unknown } | null;
+  try {
+    body = (await res.json()) as { uid?: unknown; username?: unknown };
+  } catch {
+    return null;
+  }
+  const uid = body?.uid;
+  const username = body?.username;
+  if (typeof uid !== 'string' || !uid.trim() || typeof username !== 'string' || !username.trim()) return null;
+  return { uid: uid.trim(), username: username.trim() };
+}
 
 function json(data: unknown, status = 200, extraHeaders?: HeadersInit): Response {
   const headers = new Headers(extraHeaders);
@@ -127,23 +164,12 @@ export default {
         return json({ error: 'accessToken is required' }, 400);
       }
 
-      // Ignore browser-supplied uid/username even if present.
-      const exchanged = await fetch(APP_STUDIO_LOGIN_URL, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ accessToken }),
-      });
-      if (!exchanged.ok) {
+      // Identity comes ONLY from Pi /v2/me. Ignore browser-supplied uid/username.
+      const identity = await verifyWithPiPlatformMe(env, accessToken);
+      if (!identity) {
         return json({ error: 'Authentication failed' }, 401);
       }
-      const data = (await exchanged.json()) as {
-        user?: { uid?: string; username?: string };
-      };
-      const uid = data.user?.uid;
-      const username = data.user?.username;
-      if (!uid || !username) {
-        return json({ error: 'Authentication failed' }, 401);
-      }
+      const { uid, username } = identity;
 
       await env.DB.prepare(
         'INSERT INTO users (id, pi_user_id, username) VALUES (?, ?, ?) ON CONFLICT(pi_user_id) DO UPDATE SET username = excluded.username',

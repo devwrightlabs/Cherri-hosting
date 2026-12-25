@@ -125,7 +125,130 @@ const previewHtml = (title) => '<!doctype html><html><head><meta charset="utf-8"
   '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:Inter,system-ui,sans-serif;background:radial-gradient(circle at 30% 20%,#3a2412,#0f1117 60%);color:#fff}main{max-width:420px;padding:32px;text-align:center;border:1px solid rgba(232,184,75,.4);border-radius:20px;background:rgba(255,255,255,.03)}h1{font-family:"Space Grotesk",sans-serif;color:#f2c766;margin:0 0 8px}p{color:#c9c3b6;line-height:1.5}</style></head>' +
   '<body><main><h1>Cherri preview site</h1><p>' + title + '</p><p>This staged preview is simulated in the Cherri Hosting preview deployment. Nothing was pinned to IPFS.</p></main></body></html>';
 
-async function api(req, url) {
+// ── Pi sign-in (Pi Developer Portal / sandbox.minepi.com path) ───────────────
+// The Pages preview answers /api/* itself (no Railway proxy). Sign-in verifies
+// the Pi accessToken server-side with Pi Platform GET https://api.minepi.com/v2/me
+// and trusts ONLY the uid/username Pi returns. Cherri then issues its own
+// HMAC-signed session token, which /api/auth/me checks.
+const DEFAULT_PI_API_BASE = 'https://api.minepi.com';
+const PREVIEW_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function piPlatformMeUrl(env) {
+  const explicit = env && typeof env.PI_PLATFORM_ME_URL === 'string' ? env.PI_PLATFORM_ME_URL.trim() : '';
+  if (explicit) return explicit;
+  const base = String((env && (env.PI_API_URL || env.PI_PLATFORM_API_URL)) || DEFAULT_PI_API_BASE).trim().replace(/\/+$/, '');
+  if (base.endsWith('/v2/me')) return base;
+  if (base.endsWith('/v2')) return base + '/me';
+  return base + '/v2/me';
+}
+
+async function verifyWithPiPlatformMe(env, accessToken) {
+  let res;
+  try {
+    res = await fetch(piPlatformMeUrl(env), {
+      method: 'GET',
+      headers: { Authorization: 'Bearer ' + accessToken, Accept: 'application/json' },
+    });
+  } catch {
+    return { error: 'Pi identity verification failed (Pi /v2/me unreachable)' };
+  }
+  if (res.status !== 200) return { error: 'Pi identity verification failed (Pi /v2/me HTTP ' + res.status + ')' };
+  let body;
+  try { body = await res.json(); } catch { return { error: 'Pi identity verification failed (Pi /v2/me returned invalid JSON)' }; }
+  const uid = body && body.uid;
+  const username = body && body.username;
+  if (typeof uid !== 'string' || !uid.trim() || typeof username !== 'string' || !username.trim()) {
+    return { error: 'Pi identity verification failed (Pi /v2/me response missing uid/username)' };
+  }
+  return { uid: uid.trim(), username: username.trim() };
+}
+
+// Session signing secret: JWT_SECRET when configured; otherwise a random
+// per-isolate secret (sessions simply require signing in again after recycle).
+let previewSessionSecret = null;
+function sessionSecret(env) {
+  if (env && typeof env.JWT_SECRET === 'string' && env.JWT_SECRET.trim()) return env.JWT_SECRET.trim();
+  if (!previewSessionSecret) {
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    previewSessionSecret = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return previewSessionSecret;
+}
+
+const b64urlEncode = (str) => btoa(Array.from(new TextEncoder().encode(str), (b) => String.fromCharCode(b)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+const b64urlDecode = (str) => {
+  const b64 = str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4);
+  const bin = atob(b64);
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+};
+
+async function hmacB64url(secret, payload) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload)));
+  return btoa(String.fromCharCode(...sig)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function safeEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+async function issuePreviewSession(env, identity) {
+  const body = b64urlEncode(JSON.stringify({ uid: identity.uid, username: identity.username, exp: Date.now() + PREVIEW_SESSION_TTL_MS }));
+  return body + '.' + (await hmacB64url(sessionSecret(env), body));
+}
+
+async function verifyPreviewSession(env, token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  const expected = await hmacB64url(sessionSecret(env), parts[0]);
+  if (!safeEqual(parts[1], expected)) return null;
+  try {
+    const payload = JSON.parse(b64urlDecode(parts[0]));
+    if (typeof payload.uid !== 'string' || !payload.uid || typeof payload.username !== 'string' || !payload.username) return null;
+    if (typeof payload.exp !== 'number' || payload.exp < Date.now()) return null;
+    return { uid: payload.uid, username: payload.username };
+  } catch {
+    return null;
+  }
+}
+
+function piUser(identity) {
+  return {
+    id: identity.uid,
+    piUserId: identity.uid,
+    username: identity.username,
+    tier: 'FREE',
+    storageUsed: 0,
+    storageLimit: 524288000,
+    createdAt: now(),
+    isOperator: false,
+  };
+}
+
+function sessionCookie(token) {
+  return 'cherri_session=' + encodeURIComponent(token) + '; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=' + Math.floor(PREVIEW_SESSION_TTL_MS / 1000);
+}
+
+function readRequestSession(req) {
+  const auth = req.headers.get('authorization') || '';
+  if (auth.startsWith('Bearer ')) return auth.slice(7).trim();
+  const cookie = req.headers.get('cookie') || '';
+  for (const part of cookie.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    if (part.slice(0, idx).trim() === 'cherri_session') {
+      try { return decodeURIComponent(part.slice(idx + 1).trim()); } catch { return part.slice(idx + 1).trim(); }
+    }
+  }
+  return '';
+}
+
+async function api(req, url, env) {
   const p = url.pathname.replace(/\/+$/, '') || '/';
   const m = req.method.toUpperCase();
   const seg = p.split('/').filter(Boolean); // ['api', ...]
@@ -157,11 +280,39 @@ async function api(req, url) {
         { key: 'TIER4', label: 'Business', usdCents: 35000, storageLabel: '50 GB' },
       ] }, p === '/api/billing/pricing' ? 503 : 200);
 
-  // Auth
-  if (p === '/api/auth/signin' && m === 'POST') return json({ user, preview: true });
+  // Auth — Pi Auth only, verified with Pi Platform GET /v2/me.
+  if (p === '/api/auth/signin' && m === 'POST') {
+    const { fields } = await readBody(req);
+    const body = fields && typeof fields === 'object' ? fields : {};
+    for (const f of ['email', 'password', 'gmail', 'google', 'magicLink', 'magic_link', 'otp']) {
+      if (body[f] != null && body[f] !== '') {
+        return json({ error: 'Cherri Hosting accepts Pi Auth only. Email, password, Google, and magic-link sign-in are not supported.' }, 400);
+      }
+    }
+    const accessToken =
+      (typeof body.accessToken === 'string' && body.accessToken.trim()) ||
+      (typeof body.piAccessToken === 'string' && body.piAccessToken.trim()) ||
+      '';
+    if (!accessToken) return json({ error: 'accessToken is required' }, 400);
+    // Identity comes ONLY from Pi /v2/me; browser-supplied uid/username are ignored.
+    const identity = await verifyWithPiPlatformMe(env, accessToken);
+    if (!identity || identity.error) {
+      return json({ error: 'Invalid Pi access token', detail: identity && identity.error }, 401);
+    }
+    const sessionToken = await issuePreviewSession(env, identity);
+    return json(
+      { user: piUser(identity), sessionToken, preview: true },
+      200,
+      { 'set-cookie': sessionCookie(sessionToken) },
+    );
+  }
   if (p === '/api/auth/me') {
-    if (!req.headers.get('authorization')) return json({ error: 'Not authenticated' }, 401);
-    return json({ user });
+    const session = await verifyPreviewSession(env, readRequestSession(req));
+    if (!session) return json({ error: 'Not authenticated' }, 401);
+    return json({ user: piUser(session) });
+  }
+  if ((p === '/api/auth/signout' || p === '/api/auth/logout') && m === 'POST') {
+    return json({ ok: true }, 200, { 'set-cookie': 'cherri_session=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0' });
   }
 
   // Projects
@@ -332,7 +483,7 @@ function looksLikeStaticFile(pathname) {
 }
 
 const PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=()';
-const CHERRI_CSP = "default-src 'self'; script-src 'self' https://sdk.minepi.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://socialchain.app; frame-ancestors 'self' https://*.pinet.com https://*.minepi.com; base-uri 'self'; form-action 'self'";
+const CHERRI_CSP = "default-src 'self'; script-src 'self' https://sdk.minepi.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://socialchain.app; frame-ancestors 'self' https://*.pinet.com https://*.minepi.com https://sandbox.minepi.com; base-uri 'self'; form-action 'self'";
 
 function withPageHeaders(res, extra) {
   const out = new Response(res.body, res);
@@ -404,7 +555,7 @@ export default {
     const url = new URL(req.url);
     if (url.pathname.startsWith('/api/') || url.pathname === '/api' || ['/health', '/healthz'].includes(url.pathname)) {
       if (req.method === 'OPTIONS') return new Response(null, { status: 204 });
-      return api(req, url);
+      return api(req, url, env);
     }
     if (url.pathname.startsWith('/preview/')) {
       return new Response(previewHtml('Staged upload preview'), { headers: { 'content-type': 'text/html; charset=utf-8', 'x-robots-tag': 'noindex' } });

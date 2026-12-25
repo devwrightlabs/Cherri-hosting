@@ -3,12 +3,9 @@
  * Nothing in this module invents visits, sign-ins, or transactions.
  */
 
-import axios from 'axios';
 import { prisma } from '../../utils/prismaClient';
 import type { OrganicEvent, OrganicKind } from './readinessScorecard';
-
-const APP_STUDIO_LOGIN_URL =
-  'https://backend.appstudio-u7cm9zhmha0ruwv8.piappengine.com/pi/auth/v1/login';
+import { exchangeAccessToken } from '../appStudioAuth';
 
 export function isPiBrowserUserAgent(ua: string | undefined): boolean {
   if (!ua) return false;
@@ -39,18 +36,13 @@ export async function listOrganicEvents(projectId: string, since: Date): Promise
 }
 
 /**
- * Verify a Pi access token through App Studio's login exchange.
- * Returns true only when App Studio confirms the identity.
+ * Verify a Pi access token with Pi Platform GET /v2/me.
+ * Returns true only when Pi confirms the identity.
  */
 export async function verifyPiAccessToken(accessToken: string): Promise<boolean> {
   try {
-    const response = await axios.post(
-      APP_STUDIO_LOGIN_URL,
-      { accessToken },
-      { timeout: 10000, headers: { 'Content-Type': 'application/json' } },
-    );
-    const uid = (response.data as { user?: { uid?: string } })?.user?.uid;
-    return typeof uid === 'string' && uid.length > 0;
+    const verified = await exchangeAccessToken(accessToken);
+    return typeof verified.user?.uid === 'string' && verified.user.uid.length > 0;
   } catch {
     return false;
   }

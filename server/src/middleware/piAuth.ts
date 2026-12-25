@@ -67,7 +67,7 @@ function extractSessionToken(req: Request): string | null {
 /**
  * Authenticate subsequent API calls with Cherri's own signed session.
  * Login itself is handled by POST /api/auth/signin, which exchanges the Pi
- * accessToken with App Studio. This middleware never calls api.minepi.com.
+ * accessToken with Pi Platform GET /v2/me. This middleware only checks Cherri sessions.
  */
 export async function piAuthMiddleware(
   req: AuthenticatedRequest,

@@ -1,7 +1,7 @@
 /**
  * Cherri Hosting session tokens.
  *
- * Issued only after App Studio returns a verified user.uid / user.username.
+ * Issued only after Pi Platform /v2/me returns a verified uid / username.
  * Signed with JWT_SECRET using HMAC-SHA256. Never derived from browser-
  * supplied identity fields.
  */

@@ -15,7 +15,7 @@ export const CHERRI_CSP = [
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data:",
   "connect-src 'self' https://socialchain.app",
-  "frame-ancestors 'self' https://*.pinet.com https://*.minepi.com",
+  "frame-ancestors 'self' https://*.pinet.com https://*.minepi.com https://sandbox.minepi.com",
   "base-uri 'self'",
   "form-action 'self'",
 ].join('; ');

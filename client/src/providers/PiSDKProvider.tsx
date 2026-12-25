@@ -8,13 +8,14 @@ import React, {
 } from 'react';
 import Spinner from '../components/ui/Spinner';
 import type { PiEnv } from '../lib/piEnv';
+import { piInitOptions } from '../lib/piSandbox';
 
 type SDKState = 'idle' | 'loading' | 'ready' | 'error';
 
 interface PiSDKContextValue {
   state: SDKState;
   retry: () => void;
-  /** Re-run Pi.init() after an env switch. Sandbox is auto-detected by Pi Browser. */
+  /** Re-run Pi.init() after an env switch. sandbox: true is passed only inside sandbox.minepi.com. */
   reinit: (env: PiEnv) => Promise<void>;
 }
 
@@ -72,7 +73,7 @@ async function initWithRetry(attempt = 0): Promise<void> {
     await loadPiSDKScript();
     // Pi.init() may return a Promise — always await it so authentication
     // never starts before initialisation fully completes.
-    await Promise.resolve(window.Pi!.init({ version: '2.0' }));
+    await Promise.resolve(window.Pi!.init(piInitOptions()));
   } catch (err) {
     if (attempt < MAX_RETRIES) {
       const delay = Math.min(BASE_RETRY_DELAY_MS * Math.pow(2, attempt), MAX_RETRY_DELAY_MS);
@@ -108,7 +109,7 @@ export function PiSDKProvider({ children }: { children: React.ReactNode }) {
 
   const reinit = useCallback(async (_env: PiEnv) => {
     if (!window.Pi) throw new Error('Pi SDK not ready');
-    await Promise.resolve(window.Pi.init({ version: '2.0' }));
+    await Promise.resolve(window.Pi.init(piInitOptions()));
   }, []);
 
   useEffect(() => {
