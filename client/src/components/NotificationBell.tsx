@@ -87,7 +87,7 @@ export default function NotificationBell() {
     <div className="relative" ref={panelRef}>
       <button
         aria-label={`Notifications${unread > 0 ? ` (${unread} unread)` : ''}`}
-        className="relative flex items-center justify-center w-8 h-8 rounded-lg text-ink-mut hover:text-ink hover:bg-surface-800 transition-colors"
+        className="relative flex items-center justify-center w-11 h-11 rounded-lg text-ink-mut hover:text-ink hover:bg-surface-800 transition-colors"
         onClick={() => setOpen((v) => !v)}
       >
         <svg

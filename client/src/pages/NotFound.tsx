@@ -34,13 +34,13 @@ export default function NotFound() {
         </main>
         <footer className="safe-bottom border-t border-hairline py-6 text-center text-xs text-ink-mut">
           <p className="flex flex-wrap items-center justify-center gap-4">
-            <Link to="/terms" className="inline-flex min-h-[44px] items-center underline">
+            <Link to="/terms" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">
               Terms
             </Link>
-            <Link to="/privacy" className="inline-flex min-h-[44px] items-center underline">
+            <Link to="/privacy" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">
               Privacy
             </Link>
-            <Link to="/refunds" className="inline-flex min-h-[44px] items-center underline">
+            <Link to="/refunds" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">
               Refunds
             </Link>
           </p>

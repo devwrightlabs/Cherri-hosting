@@ -1,5 +1,4 @@
 import { useCallback, useRef, useState, type DragEvent } from 'react';
-import { Link } from 'react-router-dom';
 import Card from '../ui/Card';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
@@ -202,11 +201,9 @@ export default function PiStudioImportPanel({ projectId, onDeployed }: PiStudioI
             <Button size="sm" disabled={deploying || !agreed} onClick={() => void deployNow()}>
               {deploying ? 'Publishing…' : 'Deploy now'}
             </Button>
-            <Link to={`/deploy?projectId=${projectId}`}>
-              <Button size="sm" variant="secondary">
+            <Button to={`/deploy?projectId=${projectId}`} size="sm" variant="secondary">
                 Open deploy page
               </Button>
-            </Link>
           </div>
         </div>
       )}

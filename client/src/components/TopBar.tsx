@@ -20,7 +20,7 @@ export default function TopBar({ right, title }: TopBarProps) {
   return (
     <header className="safe-top shrink-0 relative z-50 bg-surface-950/90 backdrop-blur-md border-b border-hairline">
       <div className="h-14 px-4 flex items-center gap-2 max-w-[430px] mx-auto w-full">
-        <Link to="/dashboard" className="flex items-center gap-2 min-w-0">
+        <Link to="/dashboard" className="flex min-h-[44px] items-center gap-2 min-w-0">
           <LogoMark size={26} />
           <span className="font-display font-bold text-ink text-[15px] tracking-tight truncate">
             {title ?? 'Cherri'}

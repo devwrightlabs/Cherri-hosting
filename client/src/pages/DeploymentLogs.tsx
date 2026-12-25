@@ -39,9 +39,7 @@ export default function DeploymentLogs() {
           title="Version not found"
           description={error || 'This deployment may have been removed.'}
           action={
-            <Link to={id ? `/projects/${id}` : '/projects'}>
-              <Button variant="secondary">Back to project</Button>
-            </Link>
+            <Button to={id ? `/projects/${id}` : '/projects'} variant="secondary">Back to project</Button>
           }
         />
       </AppShell>

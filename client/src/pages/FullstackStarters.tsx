@@ -1,3 +1,4 @@
+import { withPreviewStorageShim } from '../lib/previewSandbox';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import AppShell from '../components/AppShell';
@@ -192,7 +193,7 @@ export default function FullstackStarters() {
                 ) : (
                   <iframe
                     title={`${current.name} preview`}
-                    srcDoc={previewHtml}
+                    srcDoc={withPreviewStorageShim(previewHtml)}
                     className="w-full bg-white"
                     style={{ height: 560, border: 0 }}
                     sandbox="allow-scripts"

@@ -230,11 +230,9 @@ export default function Dashboard() {
                   <Button className="w-full justify-center">Open live preview</Button>
                 </a>
               )}
-              <Link to={latestProject ? `/deploy?projectId=${latestProject.id}` : '/deploy'} className="flex-1">
-                <Button variant="secondary" className="w-full justify-center" leftIcon={<Rocket size={16} />}>
+              <Button to={latestProject ? `/deploy?projectId=${latestProject.id}` : '/deploy'} variant="secondary" className="w-full justify-center flex-1" leftIcon={<Rocket size={16} />}>
                   Deploy to Cloudflare
                 </Button>
-              </Link>
             </div>
           </div>
         ) : (
@@ -246,9 +244,7 @@ export default function Dashboard() {
             <p className="text-sm text-ink-mut leading-relaxed">
               Create a project, then deploy a folder or ZIP to Cloudflare Edge.
             </p>
-            <Link to="/deploy">
-              <Button className="w-full justify-center">Deploy to Cloudflare</Button>
-            </Link>
+            <Button to="/deploy" className="w-full justify-center">Deploy to Cloudflare</Button>
           </div>
         )}
       </section>
@@ -272,9 +268,7 @@ export default function Dashboard() {
               ) : (
                 <p className="text-xs text-ink-mut">More storage on paid plans.</p>
               )}
-              <Link to="/account" className="shrink-0">
-                <Button size="sm">Upgrade</Button>
-              </Link>
+              <Button to="/account" size="sm" className="shrink-0">Upgrade</Button>
             </div>
           )}
         </section>
@@ -364,12 +358,8 @@ export default function Dashboard() {
             description="Start from a starter template, or create a project and drop your files into the deploy zone."
             action={
               <div className="w-full space-y-2">
-                <Link to="/templates" className="block w-full">
-                  <Button className="w-full justify-center">Browse templates</Button>
-                </Link>
-                <Link to="/projects" className="block w-full">
-                  <Button variant="secondary" className="w-full justify-center">Create project</Button>
-                </Link>
+                <Button to="/templates" className="w-full justify-center block w-full">Browse templates</Button>
+                <Button to="/projects" variant="secondary" className="w-full justify-center block w-full">Create project</Button>
               </div>
             }
           />

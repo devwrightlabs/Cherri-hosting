@@ -236,7 +236,9 @@ app.use(requestIdMiddleware);
 // Rate limiting
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100,
+  // A signed-in dashboard load makes ~10 API calls, so 100 per 15 min locked
+  // active users out with 429s after a handful of page views.
+  max: 600,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests, please try again later.' },

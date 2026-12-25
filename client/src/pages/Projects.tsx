@@ -171,12 +171,8 @@ export default function Projects() {
           description="Start from a template, or create an empty project."
           action={
             <div className="w-full space-y-2">
-              <Link to="/templates" className="block w-full">
-                <Button className="w-full justify-center">Browse templates</Button>
-              </Link>
-              <Link to="/starters" className="block">
-                <Button variant="secondary" className="w-full justify-center">Open full-stack starters</Button>
-              </Link>
+              <Button to="/templates" className="w-full justify-center block w-full">Browse templates</Button>
+              <Button to="/starters" variant="secondary" className="w-full justify-center block">Open full-stack starters</Button>
               <Button variant="secondary" onClick={() => setShowSheet(true)} className="w-full justify-center">Create project</Button>
             </div>
           }

@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
@@ -90,13 +89,9 @@ export default function Account() {
           {!isLoading && (
             <div className="flex gap-2">
               {tier === 'FREE' && (
-                <Link to="/pricing">
-                  <Button size="sm">Upgrade</Button>
-                </Link>
+                <Button to="/pricing" size="sm">Upgrade</Button>
               )}
-              <Link to="/billing">
-                <Button size="sm" variant="secondary">Billing</Button>
-              </Link>
+              <Button to="/billing" size="sm" variant="secondary">Billing</Button>
             </div>
           )}
         </div>
@@ -171,9 +166,7 @@ export default function Account() {
               <h2 className="text-xl font-bold text-ink font-display tracking-tight">Operator review</h2>
               <p className="text-xs text-ink-mut mt-1">Sites the content scanner held before they can go live.</p>
             </div>
-            <Link to="/operator/review">
-              <Button size="sm">Open queue</Button>
-            </Link>
+            <Button to="/operator/review" size="sm">Open queue</Button>
           </div>
         </Card>
       )}
@@ -185,9 +178,7 @@ export default function Account() {
             <h2 className="text-xl font-bold text-ink font-display tracking-tight">Support</h2>
             <p className="text-xs text-ink-mut mt-1">Have a problem? Open a ticket — we reply here in the app.</p>
           </div>
-          <Link to="/support">
-            <Button size="sm" variant="secondary">Open</Button>
-          </Link>
+          <Button to="/support" size="sm" variant="secondary">Open</Button>
         </div>
       </Card>
     </AppShell>

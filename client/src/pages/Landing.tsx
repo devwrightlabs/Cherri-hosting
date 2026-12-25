@@ -28,7 +28,7 @@ const valueRows = [
       </svg>
     ),
     title: 'Pi-native payments',
-    description: 'Pay with Pi from your wallet. No credit cards, no KYC, no lock-in.',
+    description: 'Pay with Pi from your wallet. No credit cards, no server setup, no lock-in.',
   },
   {
     icon: (
@@ -44,7 +44,7 @@ const valueRows = [
 const features = [
   { title: 'Deploy to Cloudflare', description: 'Drag a folder or ZIP. Cherri publishes it to Cloudflare Edge.' },
   { title: 'Instant previews', description: 'Every successful deploy gets a live preview URL and version history.' },
-  { title: 'Pi payments', description: 'Pay with Pi cryptocurrency — no credit cards, no KYC.' },
+  { title: 'Pi payments', description: 'Pay with Pi cryptocurrency — no credit cards, no server setup.' },
   { title: 'Pi auth', description: 'Sign in with your Pi Network identity, one account across the ecosystem.' },
   { title: 'Live dashboard', description: 'Track deployments, storage and plan from a mobile-native dashboard.' },
   { title: 'Optional IPFS pin', description: 'Turn on the IPFS add-on only if you also want a content-addressed copy.' },
@@ -78,9 +78,7 @@ export default function Landing() {
               Pricing
             </Link>
             {isAuthenticated && (
-              <Link to="/dashboard">
-                <Button size="sm">Dashboard</Button>
-              </Link>
+              <Button to="/dashboard" size="sm">Dashboard</Button>
             )}
           </div>
         </div>
@@ -105,11 +103,9 @@ export default function Landing() {
 
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center">
             {isAuthenticated ? (
-              <Link to="/deploy">
-                <Button size="lg" className="w-full justify-center">
+              <Button to="/deploy" size="lg" className="w-full justify-center">
                   Deploy to Cloudflare
                 </Button>
-              </Link>
             ) : (
               <Button
                 size="lg"
@@ -252,9 +248,9 @@ export default function Landing() {
       <footer className="safe-bottom border-t border-hairline px-4 py-6 text-center text-ink-mut text-xs">
         <p>© {new Date().getFullYear()} Cherri Hosting · Cloudflare Edge · Pi Network</p>
         <p className="mt-3 flex flex-wrap items-center justify-center gap-4">
-          <Link to="/terms" className="inline-flex min-h-[44px] items-center underline">Terms</Link>
-          <Link to="/privacy" className="inline-flex min-h-[44px] items-center underline">Privacy</Link>
-          <Link to="/refunds" className="inline-flex min-h-[44px] items-center underline">Refunds</Link>
+          <Link to="/terms" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Terms</Link>
+          <Link to="/privacy" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Privacy</Link>
+          <Link to="/refunds" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Refunds</Link>
         </p>
       </footer>
     </div>
@@ -329,11 +325,9 @@ function TierContent({
         ))}
       </ul>
       {isAuthenticated ? (
-        <Link to="/dashboard">
-          <Button variant={tier.popular ? 'primary' : 'secondary'} className="w-full justify-center">
+        <Button to="/dashboard" variant={tier.popular ? 'primary' : 'secondary'} className="w-full justify-center">
             Go to dashboard
           </Button>
-        </Link>
       ) : (
         <Button
           variant={tier.popular ? 'primary' : 'secondary'}

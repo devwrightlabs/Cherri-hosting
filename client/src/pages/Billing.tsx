@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Card from '../components/ui/Card';
 import Badge from '../components/ui/Badge';
@@ -149,9 +148,7 @@ export default function Billing() {
         title="Billing"
         subtitle="Usage, spend caps, credit top-ups, and invoices."
         action={
-          <Link to="/account">
-            <Button size="sm" variant="secondary">Account settings</Button>
-          </Link>
+          <Button to="/account" size="sm" variant="secondary">Account settings</Button>
         }
       />
 
@@ -192,9 +189,7 @@ export default function Billing() {
             title="No projects yet"
             description="Create a project to see bandwidth, compute, and storage usage."
             action={
-              <Link to="/projects" className="block w-full">
-                <Button className="w-full justify-center">Go to projects</Button>
-              </Link>
+              <Button to="/projects" className="w-full justify-center block w-full">Go to projects</Button>
             }
           />
         ) : (
@@ -258,9 +253,7 @@ export default function Billing() {
           title="No invoices yet"
           description="Your billing history will appear here once you have been charged."
           action={
-            <Link to="/pricing" className="block w-full">
-              <Button className="w-full justify-center">View plans</Button>
-            </Link>
+            <Button to="/pricing" className="w-full justify-center block w-full">View plans</Button>
           }
         />
       ) : (

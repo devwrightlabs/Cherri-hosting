@@ -278,9 +278,7 @@ export default function ProjectDetail() {
             )}
           </div>
           {canDeploy(project.role ?? 'ADMIN') && (
-            <Link to={`/deploy?projectId=${project.id}`} className="shrink-0">
-              <Button size="sm">Deploy to Cloudflare</Button>
-            </Link>
+            <Button to={`/deploy?projectId=${project.id}`} size="sm" className="shrink-0">Deploy to Cloudflare</Button>
           )}
         </div>
       </div>
@@ -454,11 +452,9 @@ export default function ProjectDetail() {
             >
               Copy URL
             </Button>
-            <Link to={`/projects/${project.id}/deployments/${activeDeployment.id}`}>
-              <Button size="sm" variant="secondary">
+            <Button to={`/projects/${project.id}/deployments/${activeDeployment.id}`} size="sm" variant="secondary">
                 View logs
               </Button>
-            </Link>
           </div>
         </Card>
       )}

@@ -1,9 +1,15 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 type Size = 'sm' | 'md' | 'lg';
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  /**
+   * When set, the button renders as a react-router <Link> instead of a <button>,
+   * so navigation CTAs are a single interactive element (never <a><button></a>).
+   */
+  to?: string;
   variant?: Variant;
   size?: Size;
   isLoading?: boolean;
@@ -35,20 +41,30 @@ export default function Button({
   children,
   className = '',
   disabled,
+  to,
   ...props
 }: ButtonProps) {
-  return (
-    <button
-      {...props}
-      disabled={disabled || isLoading}
-      className={`inline-flex items-center justify-center gap-2 font-medium rounded-xl transition-all focus:outline-none focus:ring-2 focus:ring-cherry-500 focus:ring-offset-2 focus:ring-offset-surface-950 ${variantClasses[variant]} ${sizeClasses[size]} ${className}`}
-    >
+  const classes = `inline-flex items-center justify-center gap-2 font-medium rounded-xl transition-all focus:outline-none focus:ring-2 focus:ring-cherry-500 focus:ring-offset-2 focus:ring-offset-surface-950 ${variantClasses[variant]} ${sizeClasses[size]} ${className}`;
+  const content = (
+    <>
       {isLoading ? (
         <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
       ) : (
         leftIcon
       )}
       {children}
+    </>
+  );
+  if (to && !(disabled || isLoading)) {
+    return (
+      <Link to={to} className={classes}>
+        {content}
+      </Link>
+    );
+  }
+  return (
+    <button {...props} disabled={disabled || isLoading} className={classes}>
+      {content}
     </button>
   );
 }

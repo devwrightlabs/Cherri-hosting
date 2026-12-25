@@ -86,9 +86,10 @@ interface HostingerDnsRecord {
  * ```
  */
 function makeClient(_token: string) {
-  // TODO (T3.2): return an axios instance with the Hostinger API base URL and
-  // Bearer auth header.  The stub below is intentionally not-callable so
-  // TypeScript proves the gate is closed until the real call is wired in.
+  // Intentionally fail-closed (T3.2 not wired): the real Hostinger client would
+  // be an axios instance with HOSTINGER_API_BASE and a Bearer auth header.
+  // Until that wire-up is approved, every method below throws
+  // DomainProviderNotConfiguredError, so this stub is deliberately not callable.
   return {
     get: (_path: string): never => {
       throw new DomainProviderNotConfiguredError(
@@ -134,11 +135,11 @@ export class HostingerDomainProvider implements DomainProvider {
     const token = requireToken();
     const _client = makeClient(token);
 
-    // TODO (T3.2): Real implementation —
-    // 1. POST to Hostinger to link/verify the domain
-    // 2. Return required nameserver / TXT verification steps
-    //
-    // Stub: token gate is exercised (throws if absent); client call not yet wired.
+    // Pending T3.2 wire-up (not enabled): POST to Hostinger to link/verify the
+    // domain, then return the required nameserver / TXT verification steps.
+    // Fail-closed today: the token gate runs first (throws if absent), and this
+    // method then throws DomainProviderNotConfiguredError instead of pretending
+    // the domain was connected.
     void _client; // suppress unused-var lint while stub is in place
     throw new DomainProviderNotConfiguredError(
       PROVIDER,

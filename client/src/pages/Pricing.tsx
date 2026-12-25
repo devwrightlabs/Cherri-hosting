@@ -562,14 +562,12 @@ function TierCardContent({
           </Button>
         ) : null
       ) : (
-        <Link to="/">
-          <Button
+        <Button to="/"
             variant={tier.popular ? 'primary' : 'secondary'}
             className="w-full justify-center"
           >
             {!isPaid ? tier.cta : 'Sign in to upgrade'}
           </Button>
-        </Link>
       )}
     </>
   );

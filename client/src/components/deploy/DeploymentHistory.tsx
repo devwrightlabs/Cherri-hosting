@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { History, RotateCcw, ScrollText } from 'lucide-react';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
@@ -57,9 +56,7 @@ export default function DeploymentHistory({
         description="Publish this project once and every version will land here, ready to inspect or restore."
         action={
           allowDeploy ? (
-            <Link to={`/deploy?projectId=${projectId}`}>
-              <Button>Deploy now</Button>
-            </Link>
+            <Button to={`/deploy?projectId=${projectId}`}>Deploy now</Button>
           ) : undefined
         }
       />
@@ -102,11 +99,9 @@ export default function DeploymentHistory({
             </div>
 
             <div className="mt-3 flex flex-wrap gap-2">
-              <Link to={`/projects/${projectId}/deployments/${item.id}`}>
-                <Button size="sm" variant="secondary" leftIcon={<ScrollText size={16} />}>
+              <Button to={`/projects/${projectId}/deployments/${item.id}`} size="sm" variant="secondary" leftIcon={<ScrollText size={16} />}>
                   View logs
                 </Button>
-              </Link>
               {canRollback && !confirming && (
                 <Button
                   size="sm"

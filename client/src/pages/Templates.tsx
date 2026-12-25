@@ -1,3 +1,4 @@
+import { withPreviewStorageShim } from '../lib/previewSandbox';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -236,7 +237,7 @@ export default function Templates() {
               >
                 <iframe
                   title={`${template.name} thumbnail`}
-                  srcDoc={template.previewHtml}
+                  srcDoc={withPreviewStorageShim(template.previewHtml)}
                   sandbox="allow-scripts"
                   className="w-[200%] h-[200%] origin-top-left scale-50 pointer-events-none"
                 />
@@ -330,7 +331,7 @@ export default function Templates() {
             <div className="flex-1 min-w-0 overflow-auto bg-surface-950 p-4 flex justify-center">
               <iframe
                 title={`${preview.name} live preview`}
-                srcDoc={preview.previewHtml}
+                srcDoc={withPreviewStorageShim(preview.previewHtml)}
                 sandbox="allow-scripts allow-forms"
                 className="bg-white rounded-xl border border-hairline max-w-full"
                 style={{

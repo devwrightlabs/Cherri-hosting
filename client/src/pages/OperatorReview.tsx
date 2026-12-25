@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Card from '../components/ui/Card';
 import Badge from '../components/ui/Badge';
@@ -172,9 +171,7 @@ export default function OperatorReview() {
           title="Operator access required"
           description={accessMessage || 'Only operators can review flagged sites.'}
           action={
-            <Link to="/account">
-              <Button variant="secondary">Back to account</Button>
-            </Link>
+            <Button to="/account" variant="secondary">Back to account</Button>
           }
         />
       )}

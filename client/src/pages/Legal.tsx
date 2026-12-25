@@ -26,9 +26,9 @@ function LegalShell({ title, children }: { title: string; children: ReactNode })
       </main>
       <footer className="safe-bottom border-t border-hairline px-4 py-6 text-center text-ink-mut text-xs">
         <p className="mx-auto flex w-full max-w-[430px] flex-wrap items-center justify-center gap-4">
-          <Link to="/terms" className="inline-flex min-h-[44px] items-center underline">Terms</Link>
-          <Link to="/privacy" className="inline-flex min-h-[44px] items-center underline">Privacy</Link>
-          <Link to="/refunds" className="inline-flex min-h-[44px] items-center underline">Refunds</Link>
+          <Link to="/terms" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Terms</Link>
+          <Link to="/privacy" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Privacy</Link>
+          <Link to="/refunds" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Refunds</Link>
         </p>
       </footer>
     </div>
@@ -155,7 +155,7 @@ export function RefundsPage() {
       </p>
       {!isAuthenticated && (
         <p>
-          <Link to="/" className="underline text-ink">
+          <Link to="/" className="inline-flex min-h-[44px] items-center underline text-ink">
             Sign in with Pi
           </Link>{' '}
           to send a refund request. You can read this policy before you sign in.
