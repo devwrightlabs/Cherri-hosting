@@ -11,6 +11,12 @@ import { prisma } from '../utils/prismaClient';
 
 export const FEATURE_FLAG_CACHE_TTL_MS = 30_000;
 export const MAX_INACTIVE_FLAGS = 3;
+
+/** Tier 1 monetization stays paused unless ALLOW_TIER1_FLAGS === "true". */
+export function isTier1Paused(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.ALLOW_TIER1_FLAGS !== 'true';
+}
+
 export const FLAG_KEY_RE = /^[a-z0-9_]{2,64}$/;
 
 export interface FeatureFlagRow {
@@ -149,12 +155,13 @@ function serializeAudit(row: {
 export async function listAdminFeatures(): Promise<{
   flags: ReturnType<typeof serializeFlag>[];
   audit: ReturnType<typeof serializeAudit>[];
+  tier1_paused: boolean;
 }> {
   const [flags, audit] = await Promise.all([
     prisma.featureFlag.findMany({ orderBy: [{ complianceTier: 'asc' }, { key: 'asc' }] }),
     prisma.featureFlagAudit.findMany({ orderBy: { createdAt: 'desc' }, take: 25 }),
   ]);
-  return { flags: flags.map(serializeFlag), audit: audit.map(serializeAudit) };
+  return { flags: flags.map(serializeFlag), audit: audit.map(serializeAudit), tier1_paused: isTier1Paused() };
 }
 
 export class FeatureFlagError extends Error {
@@ -247,17 +254,18 @@ export async function patchFeatureFlag(input: PatchFeatureFlagInput) {
     }
   }
 
-  // Max 3 inactive flags: turning a flag off adds a dormant flag.
-  if (enabled === false && existing.enabled === true) {
-    const inactive = await countInactiveFlags();
-    if (inactive >= MAX_INACTIVE_FLAGS) {
-      throw new FeatureFlagError(409, {
-        error: 'INACTIVE_FLAG_LIMIT',
-        flag: input.key,
-        message: 'At most 3 inactive feature flags may exist.',
-      });
-    }
+
+  // Tier 1 monetization pause (server-controlled via ALLOW_TIER1_FLAGS).
+  if (enabled === true && existing.complianceTier === 1 && isTier1Paused()) {
+    throw new FeatureFlagError(403, {
+      error: 'TIER1_PAUSED',
+      flag: input.key,
+      message: 'Tier 1 monetization is paused.',
+    });
   }
+
+  // Emergency kill switch: ON -> OFF is never blocked by the inactive-flag cap.
+  // The max-3 inactive cap applies only to createFeatureFlag.
 
   const [flag, audit] = await prisma.$transaction([
     prisma.featureFlag.update({

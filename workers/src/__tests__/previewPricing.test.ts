@@ -29,3 +29,16 @@ test('preview worker pricing route returns a flagged fallback payload', async ()
   assert.equal(plans.length, 3);
   assert.ok(plans.every((p) => p.quotedPiAmount > 0));
 });
+
+test('worker GET /api/features fails closed with 200 and no-store', async () => {
+  const res = await worker.fetch(
+    new Request('https://preview.example/api/features'),
+    { DB: {}, DEFAULT_HOSTING_ENGINE: 'cloudflare' } as never,
+  );
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  const body = (await res.json()) as { flags: Record<string, boolean>; degraded: boolean; updatedAt: string };
+  assert.deepEqual(body.flags, {});
+  assert.equal(body.degraded, true);
+  assert.ok(!Number.isNaN(Date.parse(body.updatedAt)));
+});

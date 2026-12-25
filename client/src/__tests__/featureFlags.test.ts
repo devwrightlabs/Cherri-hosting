@@ -53,3 +53,11 @@ test('pricing cards say Pi instead of the pi glyph', () => {
   assert.match(read('src/pages/Pricing.tsx'), />Pi</);
   assert.match(read('src/pages/Landing.tsx'), />Pi</);
 });
+
+test('admin panel uses server tier1_paused instead of a hardcoded Tier 1 pause', () => {
+  const page = read('src/pages/AdminFeatures.tsx');
+  assert.match(page, /tier1_paused/);
+  assert.match(page, /tier1Paused && flag\.compliance_tier === 1 && !flag\.enabled/);
+  assert.equal(page.includes('const pausedTier1 = flag.compliance_tier === 1 && !flag.enabled'), false);
+  assert.match(page, /useState\(true\)/);
+});

@@ -189,6 +189,60 @@ test('feature flags fail closed and admin toggle round-trip', { skip: !hasDb }, 
       return true;
     });
 
+    // Emergency kill switch: ON -> OFF succeeds even when 3 other flags are already inactive.
+    await prisma.featureFlag.update({ where: { key: 'saved_searches' }, data: { enabled: true } });
+    invalidateFeatureFlagCache();
+    assert.equal(await prisma.featureFlag.count({ where: { enabled: false } }), 3);
+    res = await fetch(`${url}/api/admin/features/saved_searches`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'X-Admin-Token': ADMIN },
+      body: JSON.stringify({ enabled: false, reason: 'emergency kill switch' }),
+    });
+    assert.equal(res.status, 200);
+    const killed = await res.json() as { flag: { enabled: boolean }; audit: { previous_enabled: boolean; new_enabled: boolean } };
+    assert.equal(killed.flag.enabled, false);
+    assert.equal(killed.audit.previous_enabled, true);
+    assert.equal(killed.audit.new_enabled, false);
+    assert.equal(await isFeatureEnabled('saved_searches'), false);
+
+    // tier1_paused defaults true and is returned by GET /api/admin/features.
+    const prevTier1 = process.env.ALLOW_TIER1_FLAGS;
+    delete process.env.ALLOW_TIER1_FLAGS;
+    res = await fetch(`${url}/api/admin/features`, { headers: { 'X-Admin-Token': ADMIN } });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json() as { tier1_paused: boolean }).tier1_paused, true);
+
+    await prisma.featureFlag.update({ where: { key: 'fourth_flag' }, data: { enabled: false } });
+    res = await fetch(`${url}/api/admin/features/fourth_flag`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'X-Admin-Token': ADMIN },
+      body: JSON.stringify({ enabled: true }),
+    });
+    assert.equal(res.status, 403);
+    assert.equal((await res.json() as { error: string }).error, 'TIER1_PAUSED');
+
+    process.env.ALLOW_TIER1_FLAGS = 'true';
+    res = await fetch(`${url}/api/admin/features`, { headers: { 'X-Admin-Token': ADMIN } });
+    assert.equal((await res.json() as { tier1_paused: boolean }).tier1_paused, false);
+    res = await fetch(`${url}/api/admin/features/fourth_flag`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'X-Admin-Token': ADMIN },
+      body: JSON.stringify({ enabled: true }),
+    });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json() as { flag: { enabled: boolean } }).flag.enabled, true);
+
+    // Turning a live Tier 1 flag off still works while paused.
+    delete process.env.ALLOW_TIER1_FLAGS;
+    res = await fetch(`${url}/api/admin/features/fourth_flag`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'X-Admin-Token': ADMIN },
+      body: JSON.stringify({ enabled: false }),
+    });
+    assert.equal(res.status, 200);
+    if (prevTier1 === undefined) delete process.env.ALLOW_TIER1_FLAGS;
+    else process.env.ALLOW_TIER1_FLAGS = prevTier1;
+
     // cache TTL: flip DB directly, cached value remains until TTL or invalidation
     await prisma.featureFlag.update({ where: { key: 'saved_searches' }, data: { enabled: true } });
     invalidateFeatureFlagCache();

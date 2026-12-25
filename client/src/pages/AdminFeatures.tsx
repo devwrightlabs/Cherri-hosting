@@ -69,6 +69,8 @@ export default function AdminFeatures() {
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [error, setError] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  // Fail closed until the server says Tier 1 is unpaused.
+  const [tier1Paused, setTier1Paused] = useState(true);
 
   const load = useCallback(async (adminToken: string) => {
     setState('loading');
@@ -89,7 +91,8 @@ export default function AdminFeatures() {
         setState('error');
         return;
       }
-      const payload = body as { flags?: AdminFlag[]; audit?: AuditEntry[] };
+      const payload = body as { flags?: AdminFlag[]; audit?: AuditEntry[]; tier1_paused?: boolean };
+      setTier1Paused(payload.tier1_paused !== false);
       const nextFlags = Array.isArray(payload.flags) ? payload.flags : [];
       const nextAudit = Array.isArray(payload.audit) ? payload.audit : [];
       setFlags(nextFlags);
@@ -220,7 +223,7 @@ export default function AdminFeatures() {
                   <ul className="mt-3 space-y-3">
                     {section.flags.map((flag) => {
                       const locked = tier2Locked(flag);
-                      const pausedTier1 = flag.compliance_tier === 1 && !flag.enabled;
+                      const pausedTier1 = tier1Paused && flag.compliance_tier === 1 && !flag.enabled;
                       const disabled = busyKey === flag.key || (locked && !flag.enabled) || pausedTier1;
                       return (
                         <li key={flag.key} className="flex items-center justify-between gap-3">

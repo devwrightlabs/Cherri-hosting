@@ -72,6 +72,16 @@ export default {
       });
     }
 
+    if (url.pathname === '/api/features' && request.method === 'GET') {
+      // Preview/worker mount has no feature-flag store. Fail closed with 200 so
+      // the client treats every flag as off without 404/503 console noise.
+      return json(
+        { flags: {}, degraded: true, updatedAt: new Date().toISOString() },
+        200,
+        { 'Cache-Control': 'no-store' },
+      );
+    }
+
     if (url.pathname === '/api/billing/pricing' && request.method === 'GET') {
       return json(previewPricingPayload());
     }
