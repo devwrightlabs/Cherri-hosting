@@ -3,6 +3,7 @@ import LogoMark from './ui/LogoMark';
 import Button from './ui/Button';
 import { usePiAuth } from '../hooks/usePiAuth';
 import { rememberAuthRedirect } from '../lib/authRedirect';
+import { ariaCurrentProps } from '../lib/navCurrent';
 
 interface PromptCopy {
   eyebrow: string;
@@ -62,12 +63,13 @@ export default function SignInPrompt() {
     <div className="min-h-[100dvh] overflow-x-hidden bg-dark-gradient">
       <div className="mx-auto flex min-h-[100dvh] w-full max-w-[430px] flex-col px-4">
         <header className="safe-top flex h-14 items-center justify-between">
-          <Link to="/" className="inline-flex min-h-[44px] items-center gap-2">
+          <Link to="/" {...ariaCurrentProps(location.pathname, '/')} className="inline-flex min-h-[44px] items-center gap-2">
             <LogoMark size={26} />
             <span className="font-display text-[15px] font-bold text-ink">Cherri Hosting</span>
           </Link>
           <Link
             to="/pricing"
+            {...ariaCurrentProps(location.pathname, '/pricing')}
             className="inline-flex min-h-[44px] items-center px-1 text-sm text-ink-mut transition-colors hover:text-ink"
           >
             Pricing

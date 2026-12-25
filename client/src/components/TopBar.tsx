@@ -1,9 +1,10 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import LogoMark from './ui/LogoMark';
 import NotificationBell from './NotificationBell';
 import { usePiEnv } from '../lib/piEnv';
 import { useAuth } from '../providers/AuthProvider';
+import { ariaCurrentProps } from '../lib/navCurrent';
 
 interface TopBarProps {
   right?: React.ReactNode;
@@ -17,10 +18,11 @@ interface TopBarProps {
 export default function TopBar({ right, title }: TopBarProps) {
   const env = usePiEnv();
   const { isAuthenticated } = useAuth();
+  const { pathname } = useLocation();
   return (
     <header className="safe-top shrink-0 relative z-50 bg-surface-950/90 backdrop-blur-md border-b border-hairline">
       <div className="h-14 px-4 flex items-center gap-2 max-w-[430px] mx-auto w-full">
-        <Link to="/dashboard" className="flex min-h-[44px] items-center gap-2 min-w-0">
+        <Link to="/dashboard" {...ariaCurrentProps(pathname, '/dashboard')} className="flex min-h-[44px] items-center gap-2 min-w-0">
           <LogoMark size={26} />
           <span className="font-display font-bold text-ink text-[15px] tracking-tight truncate">
             {title ?? 'Cherri'}
@@ -35,6 +37,7 @@ export default function TopBar({ right, title }: TopBarProps) {
           {isAuthenticated && (
             <Link
               to="/templates"
+              {...ariaCurrentProps(pathname, '/templates')}
               className="min-h-[44px] px-2 inline-flex items-center text-xs font-semibold text-ink-mut hover:text-ink"
             >
               Templates

@@ -1,8 +1,9 @@
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import LogoMark from '../components/ui/LogoMark';
 import Button from '../components/ui/Button';
 import { usePiAuth } from '../hooks/usePiAuth';
 import { rememberAuthRedirect } from '../lib/authRedirect';
+import { ariaCurrentProps } from '../lib/navCurrent';
 
 const faqs = [
   {
@@ -29,6 +30,7 @@ const faqs = [
  */
 export default function PublicSupport() {
   const { signIn, isLoading, error } = usePiAuth();
+  const { pathname } = useLocation();
 
   const handleSignIn = () => {
     rememberAuthRedirect('/support');
@@ -39,12 +41,13 @@ export default function PublicSupport() {
     <div className="min-h-[100dvh] overflow-x-hidden bg-dark-gradient">
       <div className="mx-auto flex min-h-[100dvh] w-full max-w-[430px] flex-col px-4">
         <header className="safe-top flex h-14 items-center justify-between">
-          <Link to="/" className="inline-flex min-h-[44px] items-center gap-2">
+          <Link to="/" {...ariaCurrentProps(pathname, '/')} className="inline-flex min-h-[44px] items-center gap-2">
             <LogoMark size={26} />
             <span className="font-display text-[15px] font-bold text-ink">Cherri Hosting</span>
           </Link>
           <Link
             to="/pricing"
+            {...ariaCurrentProps(pathname, '/pricing')}
             className="inline-flex min-h-[44px] items-center px-1 text-sm text-ink-mut transition-colors hover:text-ink"
           >
             Pricing
@@ -100,13 +103,13 @@ export default function PublicSupport() {
 
         <footer className="safe-bottom border-t border-hairline py-6 text-center text-xs text-ink-mut">
           <p className="flex flex-wrap items-center justify-center gap-4">
-            <Link to="/terms" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">
+            <Link to="/terms" {...ariaCurrentProps(pathname, '/terms')} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">
               Terms
             </Link>
-            <Link to="/privacy" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">
+            <Link to="/privacy" {...ariaCurrentProps(pathname, '/privacy')} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">
               Privacy
             </Link>
-            <Link to="/refunds" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">
+            <Link to="/refunds" {...ariaCurrentProps(pathname, '/refunds')} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">
               Refunds
             </Link>
           </p>

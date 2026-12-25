@@ -1,5 +1,6 @@
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { FolderKanban, Home, Rocket, User } from 'lucide-react';
+import { ariaCurrentForActive } from '../lib/navCurrent';
 
 interface Tab {
   to: string;
@@ -30,9 +31,10 @@ export default function BottomTabBar() {
           <TabButton key={tab.to} tab={tab} active={tab.match(pathname)} />
         ))}
 
-        <NavLink
+        <Link
           to="/deploy"
           aria-label="Deploy to Cloudflare"
+          {...ariaCurrentForActive(deployActive)}
           className="flex-1 flex flex-col items-center justify-end pb-2 overflow-visible min-h-[44px]"
         >
           <span
@@ -50,7 +52,7 @@ export default function BottomTabBar() {
           <span className={`mt-1 text-[12px] font-medium ${deployActive ? 'text-cherry-400' : 'text-ink-mut'}`}>
             Deploy
           </span>
-        </NavLink>
+        </Link>
 
         {right.map((tab) => (
           <TabButton key={tab.to} tab={tab} active={tab.match(pathname)} />
@@ -63,8 +65,9 @@ export default function BottomTabBar() {
 function TabButton({ tab, active }: { tab: Tab; active: boolean }) {
   const Icon = tab.icon;
   return (
-    <NavLink
+    <Link
       to={tab.to}
+      {...ariaCurrentForActive(active)}
       className="flex-1 flex flex-col items-center justify-end gap-1 pb-2 min-h-[44px]"
       style={{ minWidth: 0 }}
     >
@@ -72,6 +75,6 @@ function TabButton({ tab, active }: { tab: Tab; active: boolean }) {
       <span className={`text-[12px] font-semibold leading-none ${active ? 'text-cherry-400' : 'text-ink-mut'}`}>
         {tab.label}
       </span>
-    </NavLink>
+    </Link>
   );
 }

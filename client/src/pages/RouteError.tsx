@@ -3,6 +3,7 @@ import LogoMark from '../components/ui/LogoMark';
 import NotFound from './NotFound';
 import SkipLink from '../components/SkipLink';
 import { NOT_FOUND_TITLE } from '../lib/routeTitles';
+import { ROBOTS_NOINDEX } from '../lib/robotsMeta';
 import { useEffect } from 'react';
 
 const primaryCtaClass =
@@ -62,6 +63,16 @@ export default function RouteError() {
   const is404 = isRouteErrorResponse(error) && error.status === 404;
   useEffect(() => {
     document.title = is404 ? NOT_FOUND_TITLE : 'Something Went Wrong — Cherri Hosting';
+    // Route errors render outside RouteChrome: never index an error screen and
+    // never advertise a canonical URL for it.
+    document.head.querySelector('link[rel="canonical"]')?.remove();
+    let meta = document.head.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.setAttribute('name', 'robots');
+      document.head.appendChild(meta);
+    }
+    meta.setAttribute('content', ROBOTS_NOINDEX);
   }, [is404]);
   return routeErrorElement(error);
 }

@@ -10,10 +10,11 @@
  */
 
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import AppShell from '../components/AppShell';
 import LogoMark from '../components/ui/LogoMark';
+import { ariaCurrentProps } from '../lib/navCurrent';
 import Card from '../components/ui/Card';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
@@ -106,6 +107,7 @@ const TIERS: TierDef[] = [
 ];
 
 export default function PricingNew() {
+  const { pathname } = useLocation();
   const { isAuthenticated } = useAuth();
   const { success, error: toastError } = useToast();
   const [environment, setEnvironment] = useState<'Live' | 'Test'>('Live');
@@ -328,7 +330,7 @@ export default function PricingNew() {
     <div className="min-h-[100dvh] bg-surface-950">
       <header className="safe-top bg-surface-950/90 backdrop-blur-md border-b border-hairline">
         <div className="h-14 px-4 flex items-center max-w-[430px] mx-auto">
-          <Link to="/" className="flex items-center gap-2">
+          <Link to="/" {...ariaCurrentProps(pathname, '/')} className="flex items-center gap-2">
             <LogoMark size={26} />
             <span className="font-display font-bold text-ink text-[15px] tracking-tight">
               Cherri Hosting

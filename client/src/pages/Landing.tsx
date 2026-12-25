@@ -1,4 +1,4 @@
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useEffect } from 'react';
 import { usePiAuth } from '../hooks/usePiAuth';
 import { usePublicPricing } from '../hooks/usePublicPricing';
@@ -8,6 +8,7 @@ import Button from '../components/ui/Button';
 import Skeleton from '../components/ui/Skeleton';
 import ErrorState from '../components/ui/ErrorState';
 import { PLAN_TIERS, estimateRateLabel, type PlanTier } from '../lib/pricingCatalog';
+import { ariaCurrentProps } from '../lib/navCurrent';
 
 const valueRows = [
   {
@@ -62,19 +63,21 @@ export default function Landing() {
     if (next && next !== '/') navigate(next, { replace: true });
   }, [isAuthenticated, navigate, searchParams]);
 
+  const { pathname } = useLocation();
+
   return (
     <div className="min-h-[100dvh] bg-dark-gradient overflow-x-hidden">
       {/* Nav */}
       <header className="safe-top sticky top-0 z-50 bg-surface-950/85 backdrop-blur-md border-b border-hairline">
         <div className="mx-auto flex h-14 w-full max-w-[430px] items-center justify-between px-4">
-          <Link to="/" className="inline-flex min-h-[44px] items-center gap-2">
+          <Link to="/" {...ariaCurrentProps(pathname, '/')} className="inline-flex min-h-[44px] items-center gap-2">
             <LogoMark size={26} />
             <span className="font-display font-bold text-ink text-[15px] tracking-tight">
               Cherri Hosting
             </span>
           </Link>
           <div className="flex items-center gap-3">
-            <Link to="/pricing" className="inline-flex min-h-[44px] items-center text-ink-mut hover:text-ink text-sm transition-colors">
+            <Link to="/pricing" {...ariaCurrentProps(pathname, '/pricing')} className="inline-flex min-h-[44px] items-center text-ink-mut hover:text-ink text-sm transition-colors">
               Pricing
             </Link>
             {isAuthenticated && (
@@ -248,9 +251,9 @@ export default function Landing() {
       <footer className="safe-bottom border-t border-hairline px-4 py-6 text-center text-ink-mut text-xs">
         <p>© {new Date().getFullYear()} Cherri Hosting · Cloudflare Edge · Pi Network</p>
         <p className="mt-3 flex flex-wrap items-center justify-center gap-4">
-          <Link to="/terms" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Terms</Link>
-          <Link to="/privacy" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Privacy</Link>
-          <Link to="/refunds" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Refunds</Link>
+          <Link to="/terms" {...ariaCurrentProps(pathname, '/terms')} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Terms</Link>
+          <Link to="/privacy" {...ariaCurrentProps(pathname, '/privacy')} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Privacy</Link>
+          <Link to="/refunds" {...ariaCurrentProps(pathname, '/refunds')} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Refunds</Link>
         </p>
       </footer>
     </div>

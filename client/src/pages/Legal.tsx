@@ -1,21 +1,23 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import LogoMark from '../components/ui/LogoMark';
 import Button from '../components/ui/Button';
 import { useAuth } from '../providers/AuthProvider';
 import { useToast } from '../components/ui/Toast';
 import { billingApi, extractApiError } from '../lib/api';
+import { ariaCurrentProps } from '../lib/navCurrent';
 
 function LegalShell({ title, children }: { title: string; children: ReactNode }) {
+  const { pathname } = useLocation();
   return (
     <div className="min-h-[100dvh] bg-surface-950 overflow-x-hidden">
       <header className="safe-top sticky top-0 z-50 border-b border-hairline bg-surface-950/90 backdrop-blur-md">
         <div className="mx-auto flex h-14 w-full max-w-[430px] items-center justify-between px-4">
-          <Link to="/" className="flex min-h-[44px] items-center gap-2">
+          <Link to="/" {...ariaCurrentProps(pathname, '/')} className="flex min-h-[44px] items-center gap-2">
             <LogoMark size={26} />
             <span className="font-display text-[15px] font-bold text-ink">Cherri Hosting</span>
           </Link>
-          <Link to="/pricing" className="inline-flex min-h-[44px] items-center text-sm text-ink-mut">
+          <Link to="/pricing" {...ariaCurrentProps(pathname, '/pricing')} className="inline-flex min-h-[44px] items-center text-sm text-ink-mut">
             Pricing
           </Link>
         </div>
@@ -26,9 +28,9 @@ function LegalShell({ title, children }: { title: string; children: ReactNode })
       </main>
       <footer className="safe-bottom border-t border-hairline px-4 py-6 text-center text-ink-mut text-xs">
         <p className="mx-auto flex w-full max-w-[430px] flex-wrap items-center justify-center gap-4">
-          <Link to="/terms" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Terms</Link>
-          <Link to="/privacy" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Privacy</Link>
-          <Link to="/refunds" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Refunds</Link>
+          <Link to="/terms" {...ariaCurrentProps(pathname, '/terms')} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Terms</Link>
+          <Link to="/privacy" {...ariaCurrentProps(pathname, '/privacy')} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Privacy</Link>
+          <Link to="/refunds" {...ariaCurrentProps(pathname, '/refunds')} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Refunds</Link>
         </p>
       </footer>
     </div>

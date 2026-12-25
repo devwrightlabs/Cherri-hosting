@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import SkipLink from './SkipLink';
 import { titleForPath } from '../lib/routeTitles';
 import { canonicalUrlForPath } from '../lib/canonicalUrl';
+import { robotsContentForPath } from '../lib/robotsMeta';
 
 /** Keeps document.title in sync with the active route. */
 export function useDocumentTitle() {
@@ -35,12 +36,30 @@ export function useCanonicalLink() {
 }
 
 /**
+ * Keeps <meta name="robots"> in sync with the active route: unknown (404)
+ * routes get "noindex, nofollow"; valid routes get "index, follow".
+ */
+export function useRobotsMeta() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    let meta = document.head.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.setAttribute('name', 'robots');
+      document.head.appendChild(meta);
+    }
+    meta.setAttribute('content', robotsContentForPath(pathname));
+  }, [pathname]);
+}
+
+/**
  * Root layout for every route: skip link first in DOM order, then the page.
- * Also syncs the per-route document title and canonical URL.
+ * Also syncs the per-route document title, canonical URL, and robots meta.
  */
 export default function RouteChrome() {
   useDocumentTitle();
   useCanonicalLink();
+  useRobotsMeta();
   return (
     <>
       <SkipLink />
