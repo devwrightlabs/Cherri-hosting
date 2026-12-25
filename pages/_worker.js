@@ -336,7 +336,11 @@ const CHERRI_CSP = "default-src 'self'; script-src 'self' https://sdk.minepi.com
 
 function withPageHeaders(res, extra) {
   const out = new Response(res.body, res);
-  out.headers.set('x-robots-tag', 'noindex');
+  // Wave 8: only 404/unknown routes are noindex. Valid routes must not carry
+  // X-Robots-Tag at all (also strip any inherited upstream/asset value) so the
+  // page-level <meta name="robots" content="index, follow"> is honoured.
+  if (out.status === 404) out.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  else out.headers.delete('X-Robots-Tag');
   out.headers.set('Permissions-Policy', PERMISSIONS_POLICY);
   out.headers.set('X-Content-Type-Options', 'nosniff');
   // PiNet embeds the app: never send X-Frame-Options; framing is governed by CSP frame-ancestors.
