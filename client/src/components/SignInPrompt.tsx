@@ -2,6 +2,8 @@ import { Link, useLocation } from 'react-router-dom';
 import LogoMark from './ui/LogoMark';
 import Button from './ui/Button';
 import DeployPreflightLab from './deploy/DeployPreflightLab';
+import PiNetReadinessInspector from './deploy/PiNetReadinessInspector';
+import PiBrowserFrameSimulator from './deploy/PiBrowserFrameSimulator';
 import { usePiAuth } from '../hooks/usePiAuth';
 import { rememberAuthRedirect } from '../lib/authRedirect';
 import { ariaCurrentProps } from '../lib/navCurrent';
@@ -135,7 +137,15 @@ export default function SignInPrompt() {
             </div>
           </section>
 
-          {path === '/deploy' && <DeployPreflightLab />}
+          {path === '/deploy' && (
+            <>
+              <DeployPreflightLab />
+              <div className="mt-6 space-y-6">
+                <PiNetReadinessInspector />
+                <PiBrowserFrameSimulator />
+              </div>
+            </>
+          )}
         </main>
 
         <footer className="safe-bottom py-6 text-center text-xs text-ink-mut">

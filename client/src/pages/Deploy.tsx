@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react'
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import DropZone from '../components/deploy/DropZone';
+import PiNetReadinessInspector from '../components/deploy/PiNetReadinessInspector';
+import PiBrowserFrameSimulator from '../components/deploy/PiBrowserFrameSimulator';
 import DeployReveal from '../components/deploy/DeployReveal';
 import StagePanel from '../components/deploy/StagePanel';
 import DeployDomainPanel from '../components/deploy/DeployDomainPanel';
@@ -762,6 +764,10 @@ export default function Deploy() {
           </div>
         )}
       </StageCard>
+
+      {/* Pi Browser & PiNet readiness tools (client-side only) */}
+      <PiNetReadinessInspector />
+      <PiBrowserFrameSimulator />
 
       {deployError && (
         isUpgradeError(deployError.kind) ? (

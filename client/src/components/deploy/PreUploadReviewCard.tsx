@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, FileWarning, FolderSearch, ShieldAlert, Upload } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileWarning, FolderSearch, ShieldAlert, ShieldCheck, Upload } from 'lucide-react';
 import Card from '../ui/Card';
 import Button from '../ui/Button';
 import type { PreUploadReview } from '../../lib/preUploadReview';
@@ -13,6 +13,14 @@ export interface PreUploadReviewCardProps {
   onChooseDifferent?: () => void;
   confirmLabel?: string;
   isPreviewOnly?: boolean;
+  /**
+   * 1-tap "Exclude secret files & continue": strips flagged secret files from
+   * the staged list in place and re-runs the review. Shown only while the
+   * review reports a secret-file warning.
+   */
+  onExcludeSecrets?: () => void;
+  /** Inline confirmation shown after secrets were excluded (in addition to the toast). */
+  excludedNotice?: string;
 }
 
 export default function PreUploadReviewCard({
@@ -25,6 +33,8 @@ export default function PreUploadReviewCard({
   onChooseDifferent,
   confirmLabel,
   isPreviewOnly = false,
+  onExcludeSecrets,
+  excludedNotice = '',
 }: PreUploadReviewCardProps) {
   if (isLoading) {
     return (
@@ -175,8 +185,33 @@ export default function PreUploadReviewCard({
             </p>
             <p className="mt-1 text-xs leading-relaxed text-ink-mut">
               Files like .env or private keys are skipped automatically so credentials are never published to the edge.
+              {onExcludeSecrets
+                ? ' Remove them from your selection in one tap and keep going — no need to pick your files again.'
+                : ''}
             </p>
           </div>
+        </div>
+      )}
+
+      {onExcludeSecrets && review.hasSecretWarning && (
+          <button
+            type="button"
+            onClick={onExcludeSecrets}
+            data-testid="exclude-secret-files"
+            className="inline-flex w-full min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#0FB5AE] px-4 text-sm font-semibold text-[#0F1117] hover:bg-[#0FB5AE]/90 focus:outline-none focus:ring-2 focus:ring-[#0FB5AE] focus:ring-offset-2 focus:ring-offset-[#0F1117] transition-colors"
+          >
+            <ShieldCheck size={18} aria-hidden="true" />
+            <span>Exclude secret files &amp; continue</span>
+          </button>
+      )}
+
+      {excludedNotice && !review.hasSecretWarning && (
+        <div
+          className="rounded-xl border border-[#0FB5AE]/35 bg-[#0FB5AE]/10 p-3.5 flex items-start gap-2.5"
+          role="status"
+        >
+          <ShieldCheck size={18} className="mt-0.5 shrink-0 text-[#0FB5AE]" aria-hidden="true" />
+          <p className="min-w-0 flex-1 text-xs font-medium leading-relaxed text-ink">{excludedNotice}</p>
         </div>
       )}
 

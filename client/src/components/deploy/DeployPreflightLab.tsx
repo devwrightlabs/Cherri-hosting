@@ -4,9 +4,12 @@ import PreUploadReviewCard from './PreUploadReviewCard';
 import DeployFailureExplainerCard from './DeployFailureExplainerCard';
 import {
   analyzePreUploadFiles,
+  excludeSecretFiles,
+  secretExclusionToast,
   SAMPLE_PREUPLOAD_BUNDLES,
-  type PreUploadReview,
+  type PreUploadFileInput,
 } from '../../lib/preUploadReview';
+import { useToast } from '../ui/Toast';
 import { SAMPLE_DEPLOY_FAILURE_LOGS } from '../../lib/deployFailureExplainer';
 
 /**
@@ -18,9 +21,14 @@ import { SAMPLE_DEPLOY_FAILURE_LOGS } from '../../lib/deployFailureExplainer';
 export default function DeployPreflightLab() {
   const [activeTab, setActiveTab] = useState<'preflight' | 'explainer'>('preflight');
   const [selectedSampleId, setSelectedSampleId] = useState<string>(SAMPLE_PREUPLOAD_BUNDLES[0].id);
-  const [customReview, setCustomReview] = useState<{ name: string; review: PreUploadReview } | null>(
+  // Source file lists are kept (not just the computed review) so the 1-tap
+  // "Exclude secret files & continue" action can strip secrets in place.
+  const [customFiles, setCustomFiles] = useState<{ name: string; files: PreUploadFileInput[] } | null>(
     null,
   );
+  const [sampleOverrides, setSampleOverrides] = useState<Record<string, PreUploadFileInput[]>>({});
+  const [excludedNotice, setExcludedNotice] = useState('');
+  const { success } = useToast();
   const [selectedFailureId, setSelectedFailureId] = useState<string>(
     SAMPLE_DEPLOY_FAILURE_LOGS[0].id,
   );
@@ -29,8 +37,24 @@ export default function DeployPreflightLab() {
   const activeSample =
     SAMPLE_PREUPLOAD_BUNDLES.find((b) => b.id === selectedSampleId) ??
     SAMPLE_PREUPLOAD_BUNDLES[0];
-  const activeReview = customReview?.review ?? analyzePreUploadFiles(activeSample.files);
-  const activeBundleName = customReview?.name ?? activeSample.label;
+  const activeFiles =
+    customFiles?.files ?? sampleOverrides[activeSample.id] ?? activeSample.files;
+  const activeReview = analyzePreUploadFiles(activeFiles);
+  const activeBundleName = customFiles?.name ?? activeSample.label;
+
+  function handleExcludeSecrets(): void {
+    const { kept, excluded } = excludeSecretFiles(activeFiles);
+    if (excluded.length === 0) return;
+    if (customFiles) {
+      setCustomFiles({ ...customFiles, files: kept });
+    } else {
+      setSampleOverrides((prev) => ({ ...prev, [activeSample.id]: kept }));
+    }
+    const computed = analyzePreUploadFiles(kept);
+    const message = secretExclusionToast(excluded.length, computed.readyToDeploy);
+    setExcludedNotice(message);
+    success(message);
+  }
 
   const activeFailure =
     SAMPLE_DEPLOY_FAILURE_LOGS.find((f) => f.id === selectedFailureId) ??
@@ -43,10 +67,11 @@ export default function DeployPreflightLab() {
       path: (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name,
       size: f.size,
     }));
-    setCustomReview({
+    setCustomFiles({
       name: `Local selection (${files.length} files)`,
-      review: analyzePreUploadFiles(files),
+      files,
     });
+    setExcludedNotice('');
     e.target.value = '';
   }
 
@@ -103,14 +128,15 @@ export default function DeployPreflightLab() {
         <div className="space-y-3">
           <div className="flex flex-wrap gap-2">
             {SAMPLE_PREUPLOAD_BUNDLES.map((bundle) => {
-              const selected = !customReview && selectedSampleId === bundle.id;
+              const selected = !customFiles && selectedSampleId === bundle.id;
               return (
                 <button
                   key={bundle.id}
                   type="button"
                   onClick={() => {
-                    setCustomReview(null);
+                    setCustomFiles(null);
                     setSelectedSampleId(bundle.id);
+                    setExcludedNotice('');
                   }}
                   className={`min-h-[44px] rounded-xl border px-3 text-xs font-medium transition-colors ${
                     selected
@@ -144,6 +170,8 @@ export default function DeployPreflightLab() {
             review={activeReview}
             bundleName={activeBundleName}
             isPreviewOnly
+            onExcludeSecrets={handleExcludeSecrets}
+            excludedNotice={excludedNotice}
           />
         </div>
       ) : (

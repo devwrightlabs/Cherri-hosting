@@ -292,3 +292,42 @@ export const SAMPLE_PREUPLOAD_BUNDLES: SamplePreUploadBundle[] = [
     ],
   },
 ];
+
+// ── 1-tap "Exclude secret files & continue" ─────────────────────────────────
+
+/** True when a staged path is a secret file (.env, .env.*, *.pem, *.key, id_rsa, …). */
+export function isSecretFilePath(rawPath: string): boolean {
+  const normalized = normalizePath(rawPath);
+  if (!normalized) return false;
+  const parts = normalized.split('/').filter(Boolean);
+  const baseName = parts[parts.length - 1] ?? normalized;
+  return isSecretFile(baseName, normalized.toLowerCase());
+}
+
+export interface SecretExclusionResult<T extends { path: string }> {
+  kept: T[];
+  excluded: T[];
+  excludedPaths: string[];
+}
+
+/**
+ * Strip flagged secret files from a staged file list in place (returns a new
+ * list) so the Pioneer can continue without re-selecting the whole bundle.
+ * Works for real File entries ({ path }) and sample bundle inputs alike.
+ */
+export function excludeSecretFiles<T extends { path: string }>(files: T[]): SecretExclusionResult<T> {
+  const kept: T[] = [];
+  const excluded: T[] = [];
+  for (const file of files) {
+    if (isSecretFilePath(file.path)) excluded.push(file);
+    else kept.push(file);
+  }
+  return { kept, excluded, excludedPaths: excluded.map((f) => f.path) };
+}
+
+/** Success toast copy after a 1-tap secret exclusion. */
+export function secretExclusionToast(excludedCount: number, readyToDeploy: boolean): string {
+  return readyToDeploy
+    ? `Excluded ${excludedCount} secret file(s) — ready to deploy`
+    : `Excluded ${excludedCount} secret file(s) — review the remaining checks before you deploy`;
+}

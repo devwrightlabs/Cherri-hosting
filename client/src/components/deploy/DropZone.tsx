@@ -2,9 +2,13 @@ import { useState, useRef, useCallback, useEffect, DragEvent } from 'react';
 import PreUploadReviewCard from './PreUploadReviewCard';
 import {
   analyzePreUploadFiles,
+  excludeSecretFiles,
+  secretExclusionToast,
   SAMPLE_PREUPLOAD_BUNDLES,
+  type PreUploadFileInput,
   type PreUploadReview,
 } from '../../lib/preUploadReview';
+import { useToast } from '../ui/Toast';
 
 interface FileEntry {
   file: File;
@@ -135,6 +139,12 @@ export default function DropZone({ onFilesAccepted }: DropZoneProps) {
   const [sampleBundleIdx, setSampleBundleIdx] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [folderName, setFolderName] = useState('');
+  // Sample bundle preview keeps its own mutable file list so the 1-tap secret
+  // exclusion can strip files in place, just like a real selection.
+  const [sampleFiles, setSampleFiles] = useState<PreUploadFileInput[] | null>(null);
+  const [excludedNotice, setExcludedNotice] = useState('');
+  const [sampleExcludedNotice, setSampleExcludedNotice] = useState('');
+  const { success } = useToast();
 
   const folderInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -159,6 +169,7 @@ export default function DropZone({ onFilesAccepted }: DropZoneProps) {
     setConfirmed(false);
     setFolderName(name);
     setError('');
+    setExcludedNotice('');
   }, []);
 
   const confirmUploadSelection = useCallback(() => {
@@ -273,6 +284,32 @@ export default function DropZone({ onFilesAccepted }: DropZoneProps) {
     e.target.value = '';
   };
 
+  // 1-tap "Exclude secret files & continue" — real selected files.
+  const excludeSecretsFromSelection = useCallback(() => {
+    const { kept, excluded } = excludeSecretFiles(entries);
+    if (excluded.length === 0) return;
+    const computed = analyzePreUploadFiles(
+      kept.map((e) => ({ path: e.path, size: e.file.size })),
+    );
+    setEntries(kept);
+    setReview(computed);
+    const message = secretExclusionToast(excluded.length, computed.readyToDeploy);
+    setExcludedNotice(message);
+    success(message);
+  }, [entries, success]);
+
+  // 1-tap "Exclude secret files & continue" — interactive sample bundle preview.
+  const excludeSecretsFromSample = useCallback(() => {
+    if (!sampleFiles) return;
+    const { kept, excluded } = excludeSecretFiles(sampleFiles);
+    if (excluded.length === 0) return;
+    const computed = analyzePreUploadFiles(kept);
+    setSampleFiles(kept);
+    const message = secretExclusionToast(excluded.length, computed.readyToDeploy);
+    setSampleExcludedNotice(message);
+    success(message);
+  }, [sampleFiles, success]);
+
   const reset = () => {
     setEntries([]);
     setReview(null);
@@ -281,6 +318,7 @@ export default function DropZone({ onFilesAccepted }: DropZoneProps) {
     setFolderName('');
     setError('');
     setScanCount(0);
+    setExcludedNotice('');
     onFilesAccepted([], []);
   };
 
@@ -288,7 +326,9 @@ export default function DropZone({ onFilesAccepted }: DropZoneProps) {
   const isSelected = entries.length > 0 && review !== null;
   const sampleBundle =
     sampleBundleIdx !== null ? SAMPLE_PREUPLOAD_BUNDLES[sampleBundleIdx] : null;
-  const sampleReview = sampleBundle ? analyzePreUploadFiles(sampleBundle.files) : null;
+  const sampleReview = sampleBundle
+    ? analyzePreUploadFiles(sampleFiles ?? sampleBundle.files)
+    : null;
 
   return (
     <div className="space-y-3">
@@ -363,11 +403,15 @@ export default function DropZone({ onFilesAccepted }: DropZoneProps) {
                 </div>
                 <button
                   type="button"
-                  onClick={() =>
-                    setSampleBundleIdx((prev) =>
-                      prev === null ? 0 : (prev + 1) % SAMPLE_PREUPLOAD_BUNDLES.length,
-                    )
-                  }
+                  onClick={() => {
+                    const next =
+                      sampleBundleIdx === null
+                        ? 0
+                        : (sampleBundleIdx + 1) % SAMPLE_PREUPLOAD_BUNDLES.length;
+                    setSampleBundleIdx(next);
+                    setSampleFiles(SAMPLE_PREUPLOAD_BUNDLES[next].files.map((f) => ({ ...f })));
+                    setSampleExcludedNotice('');
+                  }}
                   className="inline-flex min-h-[44px] items-center justify-center px-3 text-xs font-medium text-[#0FB5AE] underline underline-offset-4 hover:text-[#0FB5AE]/80"
                 >
                   {sampleBundle ? 'Switch sample bundle preview' : 'Inspect sample bundle'}
@@ -382,6 +426,8 @@ export default function DropZone({ onFilesAccepted }: DropZoneProps) {
                 review={sampleReview}
                 bundleName={`Sample: ${sampleBundle.label}`}
                 isPreviewOnly
+                onExcludeSecrets={excludeSecretsFromSample}
+                excludedNotice={sampleExcludedNotice}
               />
               <button
                 type="button"
@@ -401,6 +447,8 @@ export default function DropZone({ onFilesAccepted }: DropZoneProps) {
           bundleName={folderName || 'Selected files'}
           onConfirmDeploy={confirmUploadSelection}
           onChooseDifferent={reset}
+          onExcludeSecrets={excludeSecretsFromSelection}
+          excludedNotice={excludedNotice}
         />
       )}
 
