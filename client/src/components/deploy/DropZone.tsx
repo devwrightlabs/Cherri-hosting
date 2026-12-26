@@ -1,6 +1,10 @@
 import { useState, useRef, useCallback, useEffect, DragEvent } from 'react';
-
-// ─── Types ───────────────────────────────────────────────────────────────────
+import PreUploadReviewCard from './PreUploadReviewCard';
+import {
+  analyzePreUploadFiles,
+  SAMPLE_PREUPLOAD_BUNDLES,
+  type PreUploadReview,
+} from '../../lib/preUploadReview';
 
 interface FileEntry {
   file: File;
@@ -11,8 +15,6 @@ export interface DropZoneProps {
   onFilesAccepted: (files: File[], paths: string[]) => void;
 }
 
-// ─── Tier definitions (mirrors server constants) ──────────────────────────────
-
 const TIERS = [
   { key: 'FREE', label: 'Free', storageBytes: 500 * 1024 * 1024, color: 'text-ink-mut', bar: 'bg-ink-mut' },
   { key: 'TIER1', label: 'Builder', storageBytes: 2 * 1024 * 1024 * 1024, color: 'text-ink', bar: 'bg-cherry-400/60' },
@@ -20,14 +22,6 @@ const TIERS = [
   { key: 'TIER3', label: 'Business', storageBytes: 50 * 1024 * 1024 * 1024, color: 'text-cherry-400', bar: 'bg-cherry-400' },
   { key: 'TIER4', label: 'Scale', storageBytes: 100 * 1024 * 1024 * 1024, color: 'text-live', bar: 'bg-live' },
 ] as const;
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-const IGNORED_NAMES = new Set(['node_modules', '.git', '__MACOSX', '.DS_Store', 'Thumbs.db', '.env']);
-
-function shouldIgnore(name: string): boolean {
-  return IGNORED_NAMES.has(name);
-}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -57,31 +51,35 @@ async function traverseDirectory(
   entry: FileSystemDirectoryEntry,
   basePath = '',
   result: FileEntry[] = [],
+  depth = 0,
 ): Promise<FileEntry[]> {
   const reader = entry.createReader();
   const entries = await readAllEntries(reader);
 
   for (const child of entries) {
-    if (shouldIgnore(child.name)) continue;
     const childPath = basePath ? `${basePath}/${child.name}` : child.name;
+
+    // Avoid walking deep node_modules / .git trees, but record a representative entry so Pre-Upload Review reports it
+    if (child.isDirectory && (child.name === 'node_modules' || child.name === '.git')) {
+      result.push({ file: new File([], child.name), path: `${childPath}/index` });
+      continue;
+    }
 
     if (child.isFile) {
       const file = await new Promise<File>((resolve, reject) =>
         (child as FileSystemFileEntry).file(resolve, reject),
       );
       result.push({ file, path: childPath });
-    } else if (child.isDirectory) {
-      await traverseDirectory(child as FileSystemDirectoryEntry, childPath, result);
+    } else if (child.isDirectory && depth < 12) {
+      await traverseDirectory(child as FileSystemDirectoryEntry, childPath, result, depth + 1);
     }
   }
   return result;
 }
 
-// ─── Icons ───────────────────────────────────────────────────────────────────
-
 function UploadIcon() {
   return (
-    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M12 16V4M7 9l5-5 5 5" />
       <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
     </svg>
@@ -90,68 +88,34 @@ function UploadIcon() {
 
 function FolderIcon() {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
     </svg>
   );
 }
 
-// ─── Sub-component: Capacity Calculator ──────────────────────────────────────
-
 function CapacityPanel({ totalBytes }: { totalBytes: number }) {
   if (totalBytes <= 0) return null;
-
-  const maxApps = appsPerTier(totalBytes, TIERS[TIERS.length - 1].storageBytes);
-
   return (
-    <div className="rounded-xl border border-hairline bg-surface-900 overflow-hidden">
-      <div className="px-3 py-2.5 border-b border-hairline flex items-center gap-2">
-        <span className="text-ink-mut">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M3 3v18h18" />
-            <rect x="7" y="11" width="3" height="6" />
-            <rect x="13" y="7" width="3" height="10" />
-          </svg>
-        </span>
-        <span className="text-ink-mut text-[12px] font-medium">Apps this size per plan</span>
-        <span className="text-ink-mut text-[12px] font-mono ml-auto">{formatBytes(totalBytes)}/app</span>
+    <div className="rounded-xl border border-hairline bg-surface-800/50 p-3 space-y-2">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="font-medium text-ink">Storage fit across plans</span>
+        <span className="font-mono text-ink-mut">{formatBytes(totalBytes)}</span>
       </div>
-
-      <div className="divide-y divide-hairline">
+      <div className="space-y-1.5">
         {TIERS.map((tier) => {
           const count = appsPerTier(totalBytes, tier.storageBytes);
-          const pct = maxApps > 0 ? Math.min((count / maxApps) * 100, 100) : 0;
-          const tooBig = count === 0;
-
+          const pct = Math.min(100, Math.max(2, (totalBytes / tier.storageBytes) * 100));
           return (
-            <div key={tier.key} className={`flex items-center gap-2.5 px-3 py-2 ${tooBig ? 'opacity-40' : ''}`}>
-              {/* Tier label + storage */}
-              <div className="w-14 shrink-0 leading-tight">
-                <div className={`text-xs font-semibold ${tier.color}`}>{tier.label}</div>
-                <div className="text-[12px] text-ink-mut font-mono">{formatBytes(tier.storageBytes)}</div>
+            <div key={tier.key} className="space-y-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className={tier.color}>{tier.label}</span>
+                <span className="font-mono text-ink-mut">
+                  {count >= 1000 ? '1,000+ deploys' : `${count.toLocaleString()} deploys`}
+                </span>
               </div>
-
-              {/* Bar */}
-              <div className="flex-1 min-w-0">
-                <div className="h-1.5 rounded-full bg-surface-800 overflow-hidden">
-                  {!tooBig && (
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${tier.bar}`}
-                      style={{ width: `${pct}%` }}
-                    />
-                  )}
-                </div>
-              </div>
-
-              {/* Count */}
-              <div className="shrink-0 text-right min-w-[44px]">
-                {tooBig ? (
-                  <span className="text-[12px] text-red-400">too large</span>
-                ) : (
-                  <span className={`text-sm font-bold font-mono ${tier.color}`}>
-                    ×{count.toLocaleString()}
-                  </span>
-                )}
+              <div className="h-1.5 rounded-full bg-surface-700 overflow-hidden">
+                <div className={`h-full rounded-full ${tier.bar}`} style={{ width: `${pct}%` }} />
               </div>
             </div>
           );
@@ -161,13 +125,14 @@ function CapacityPanel({ totalBytes }: { totalBytes: number }) {
   );
 }
 
-// ─── Component ───────────────────────────────────────────────────────────────
-
 export default function DropZone({ onFilesAccepted }: DropZoneProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [scanCount, setScanCount] = useState(0);
   const [entries, setEntries] = useState<FileEntry[]>([]);
+  const [review, setReview] = useState<PreUploadReview | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [sampleBundleIdx, setSampleBundleIdx] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [folderName, setFolderName] = useState('');
 
@@ -180,24 +145,36 @@ export default function DropZone({ onFilesAccepted }: DropZoneProps) {
     }
   }, []);
 
-  const commit = useCallback(
-    (newEntries: FileEntry[], name = '') => {
-      if (newEntries.length === 0) {
-        setError('No deployable files found. Make sure the folder contains web files.');
-        return;
-      }
-      setEntries(newEntries);
-      setFolderName(name);
-      setError('');
-      onFilesAccepted(
-        newEntries.map((e) => e.file),
-        newEntries.map((e) => e.path),
-      );
-    },
-    [onFilesAccepted],
-  );
+  const stageForReview = useCallback((newEntries: FileEntry[], name = '') => {
+    if (newEntries.length === 0) {
+      setError('No deployable files found. Make sure the folder contains web files.');
+      return;
+    }
+    const computed = analyzePreUploadFiles(
+      newEntries.map((e) => ({ path: e.path, size: e.file.size })),
+    );
+    setSampleBundleIdx(null);
+    setEntries(newEntries);
+    setReview(computed);
+    setConfirmed(false);
+    setFolderName(name);
+    setError('');
+  }, []);
 
-  // ── Drag & drop ──────────────────────────────────────────────────────────
+  const confirmUploadSelection = useCallback(() => {
+    if (!review) return;
+    const includedSet = new Set(review.includedPaths);
+    const cleanEntries = entries.filter((e) => includedSet.has(e.path));
+    if (cleanEntries.length === 0) {
+      setError('All selected files were skipped. Choose a folder with web assets.');
+      return;
+    }
+    setConfirmed(true);
+    onFilesAccepted(
+      cleanEntries.map((e) => e.file),
+      cleanEntries.map((e) => e.path),
+    );
+  }, [entries, onFilesAccepted, review]);
 
   const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -222,11 +199,10 @@ export default function DropZone({ onFilesAccepted }: DropZoneProps) {
       const firstEntry = items[0]?.webkitGetAsEntry?.();
       const hasDirectory = items.some((item) => item.webkitGetAsEntry?.()?.isDirectory);
 
-      // Single file (ZIP or plain) — no traversal needed.
       if (!hasDirectory && items.length === 1) {
         const f = e.dataTransfer.files[0];
         if (!f) return;
-        commit([{ file: f, path: f.name }], f.name);
+        stageForReview([{ file: f, path: f.name }], f.name);
         return;
       }
 
@@ -239,7 +215,6 @@ export default function DropZone({ onFilesAccepted }: DropZoneProps) {
         for (const item of items) {
           const entry = item.webkitGetAsEntry?.();
           if (!entry) continue;
-          if (shouldIgnore(entry.name)) continue;
 
           if (entry.isDirectory) {
             rootName = rootName || entry.name;
@@ -256,17 +231,15 @@ export default function DropZone({ onFilesAccepted }: DropZoneProps) {
           }
         }
 
-        commit(collected, rootName || firstEntry?.name || '');
+        stageForReview(collected, rootName || firstEntry?.name || '');
       } catch {
         setError('Could not read the dropped folder. Try "Select folder" below instead.');
       } finally {
         setIsProcessing(false);
       }
     },
-    [commit],
+    [stageForReview],
   );
-
-  // ── Folder browse (webkitdirectory) ──────────────────────────────────────
 
   const handleFolderInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = Array.from(e.target.files ?? []);
@@ -280,42 +253,45 @@ export default function DropZone({ onFilesAccepted }: DropZoneProps) {
         (file as File & { webkitRelativePath?: string }).webkitRelativePath ?? file.name;
       const parts = relativePath.split('/');
       if (!rootName) rootName = parts[0];
-      if (parts.some((p) => shouldIgnore(p))) continue;
 
       const cleanPath = parts.length > 1 ? parts.slice(1).join('/') : file.name;
       if (!cleanPath) continue;
       result.push({ file, path: cleanPath });
     }
 
-    commit(result, rootName);
+    stageForReview(result, rootName);
     e.target.value = '';
   };
-
-  // ── ZIP / file browse ────────────────────────────────────────────────────
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = Array.from(e.target.files ?? []);
     if (fileList.length === 0) return;
-    commit(fileList.map((f) => ({ file: f, path: f.name })), fileList[0].name);
+    stageForReview(
+      fileList.map((f) => ({ file: f, path: f.name })),
+      fileList[0].name,
+    );
     e.target.value = '';
   };
 
   const reset = () => {
     setEntries([]);
+    setReview(null);
+    setConfirmed(false);
+    setSampleBundleIdx(null);
     setFolderName('');
     setError('');
     setScanCount(0);
     onFilesAccepted([], []);
   };
 
-  const totalBytes = entries.reduce((acc, e) => acc + e.file.size, 0);
-  const isSelected = entries.length > 0;
-
-  // ── Render ────────────────────────────────────────────────────────────────
+  const totalBytes = review?.totalBytes ?? 0;
+  const isSelected = entries.length > 0 && review !== null;
+  const sampleBundle =
+    sampleBundleIdx !== null ? SAMPLE_PREUPLOAD_BUNDLES[sampleBundleIdx] : null;
+  const sampleReview = sampleBundle ? analyzePreUploadFiles(sampleBundle.files) : null;
 
   return (
     <div className="space-y-3">
-      {/* Hidden inputs */}
       <input ref={folderInputRef} type="file" multiple className="hidden" onChange={handleFolderInputChange} />
       <input
         ref={fileInputRef}
@@ -326,76 +302,113 @@ export default function DropZone({ onFilesAccepted }: DropZoneProps) {
         onChange={handleFileInputChange}
       />
 
-      {/* Drop target — shown until files are selected */}
       {!isSelected && (
-        <div
-          onDragOver={handleDragOver}
-          onDragLeave={handleDragLeave}
-          onDrop={(e) => void handleDrop(e)}
-          className={`flex flex-col items-center justify-center gap-4 border-2 border-dashed rounded-2xl px-5 py-16 text-center transition-all duration-200 ${
-            isDragging
-              ? 'border-cherry-400 bg-cherry-400/10 scale-[1.01] shadow-[0_0_40px_-12px] shadow-cherry-400/40'
-              : 'border-surface-600 bg-surface-800/40 hover:border-cherry-400/50 hover:bg-surface-800/70'
-          }`}
-        >
-          {isProcessing ? (
-            <>
-              <span className="flex items-center justify-center w-16 h-16 rounded-2xl border border-cherry-400/40 bg-cherry-400/10 text-cherry-400 animate-pulse">
-                <UploadIcon />
-              </span>
-              <p className="text-ink text-sm font-medium">Reading folder…</p>
-              <p className="text-ink-mut text-xs">
-                {scanCount > 0
-                  ? `${scanCount.toLocaleString()} files scanned`
-                  : 'Scanning directory tree…'}
-              </p>
-            </>
-          ) : (
-            <>
-              <span
-                className={`flex items-center justify-center w-16 h-16 rounded-2xl border transition-all ${
-                  isDragging
-                    ? 'border-cherry-400/40 bg-cherry-400/10 text-cherry-400 scale-110'
-                    : 'border-hairline bg-surface-800 text-cherry-400/80'
-                }`}
+        <div className="space-y-3">
+          <div
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={(e) => void handleDrop(e)}
+            className={`flex flex-col items-center justify-center gap-4 border-2 border-dashed rounded-2xl px-5 py-14 text-center transition-all duration-200 ${
+              isDragging
+                ? 'border-cherry-400 bg-cherry-400/10 scale-[1.01] shadow-[0_0_40px_-12px] shadow-cherry-400/40'
+                : 'border-surface-600 bg-surface-800/40 hover:border-cherry-400/50 hover:bg-surface-800/70'
+            }`}
+          >
+            {isProcessing ? (
+              <>
+                <span className="flex items-center justify-center w-16 h-16 rounded-2xl border border-cherry-400/40 bg-cherry-400/10 text-cherry-400 animate-pulse">
+                  <UploadIcon />
+                </span>
+                <p className="text-ink text-sm font-medium">Reading folder…</p>
+                <p className="text-ink-mut text-xs">
+                  {scanCount > 0
+                    ? `${scanCount.toLocaleString()} files scanned`
+                    : 'Scanning directory tree…'}
+                </p>
+              </>
+            ) : (
+              <>
+                <span
+                  className={`flex items-center justify-center w-16 h-16 rounded-2xl border transition-all ${
+                    isDragging
+                      ? 'border-cherry-400/40 bg-cherry-400/10 text-cherry-400 scale-110'
+                      : 'border-hairline bg-surface-800 text-cherry-400/80'
+                  }`}
+                >
+                  <UploadIcon />
+                </span>
+                <div>
+                  <p className="text-ink font-semibold text-lg font-display">
+                    {isDragging ? 'Drop to review' : 'Drag your project here'}
+                  </p>
+                  <p className="text-ink-mut text-xs mt-1.5">
+                    Folder or ZIP · reviewed locally before upload · .env &amp; node_modules auto-skipped
+                  </p>
+                </div>
+                <div className="flex flex-row gap-2 pt-1 w-full max-w-[280px]">
+                  <button
+                    type="button"
+                    onClick={() => folderInputRef.current?.click()}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[48px] px-3 text-sm font-semibold rounded-xl bg-cherry-400 hover:bg-cherry-500 text-surface-950 transition-colors"
+                  >
+                    <FolderIcon /> Select folder
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[48px] px-3 text-sm font-medium rounded-xl border border-hairline bg-surface-800 hover:bg-surface-700 text-ink transition-colors"
+                  >
+                    ZIP or files
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSampleBundleIdx((prev) =>
+                      prev === null ? 0 : (prev + 1) % SAMPLE_PREUPLOAD_BUNDLES.length,
+                    )
+                  }
+                  className="inline-flex min-h-[44px] items-center justify-center px-3 text-xs font-medium text-[#0FB5AE] underline underline-offset-4 hover:text-[#0FB5AE]/80"
+                >
+                  {sampleBundle ? 'Switch sample bundle preview' : 'Inspect sample bundle'}
+                </button>
+              </>
+            )}
+          </div>
+
+          {sampleBundle && sampleReview && (
+            <div className="space-y-2">
+              <PreUploadReviewCard
+                review={sampleReview}
+                bundleName={`Sample: ${sampleBundle.label}`}
+                isPreviewOnly
+              />
+              <button
+                type="button"
+                onClick={() => setSampleBundleIdx(null)}
+                className="w-full min-h-[44px] rounded-xl border border-hairline bg-surface-800 text-xs font-medium text-ink-mut hover:text-ink"
               >
-                <UploadIcon />
-              </span>
-              <div>
-                <p className="text-ink font-semibold text-lg font-display">
-                  {isDragging ? 'Drop to deploy' : 'Drag your project here'}
-                </p>
-                <p className="text-ink-mut text-xs mt-1.5">
-                  Folder or ZIP · we build and host it on Cloudflare Edge · node_modules ignored
-                </p>
-              </div>
-              <div className="flex flex-row gap-2 pt-1 w-full max-w-[260px]">
-                <button
-                  type="button"
-                  onClick={() => folderInputRef.current?.click()}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[48px] px-3 text-sm font-semibold rounded-xl bg-cherry-400 hover:bg-cherry-500 text-surface-950 transition-colors"
-                >
-                  <FolderIcon /> Select folder
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[48px] px-3 text-sm font-medium rounded-xl border border-hairline bg-surface-800 hover:bg-surface-700 text-ink transition-colors"
-                >
-                  ZIP or files
-                </button>
-              </div>
-            </>
+                Close sample preview
+              </button>
+            </div>
           )}
         </div>
       )}
 
-      {/* Selected state — summary + capacity calculator */}
-      {isSelected && (
+      {isSelected && review && !confirmed && (
+        <PreUploadReviewCard
+          review={review}
+          bundleName={folderName || 'Selected files'}
+          onConfirmDeploy={confirmUploadSelection}
+          onChooseDifferent={reset}
+        />
+      )}
+
+      {isSelected && review && confirmed && (
         <div className="space-y-2">
-          <div className="rounded-xl border border-hairline bg-surface-800/50 overflow-hidden">
+          <div className="rounded-xl border border-[#0FB5AE]/30 bg-surface-800/50 overflow-hidden">
             <div className="flex items-center gap-2 px-3 py-2.5 border-b border-hairline">
-              <span className="text-cherry-400 shrink-0">
+              <span className="text-[#0FB5AE] shrink-0">
                 <FolderIcon />
               </span>
               <div className="min-w-0 flex-1">
@@ -403,28 +416,27 @@ export default function DropZone({ onFilesAccepted }: DropZoneProps) {
                   {folderName || 'Selected files'}
                 </p>
                 <p className="text-ink-mut text-[12px] font-mono">
-                  {entries.length.toLocaleString()} file{entries.length !== 1 ? 's' : ''} ·{' '}
+                  {review.includedCount.toLocaleString()} file{review.includedCount !== 1 ? 's' : ''} ·{' '}
                   {formatBytes(totalBytes)}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={reset}
-                className="text-ink-mut hover:text-ink text-xs font-medium shrink-0 px-3 py-2 -mr-1 rounded-lg hover:bg-surface-700 transition-colors"
+                className="min-h-[44px] text-ink-mut hover:text-ink text-xs font-medium shrink-0 px-3 rounded-lg hover:bg-surface-700 transition-colors"
               >
-                Clear
+                Choose different files
               </button>
             </div>
-            {/* Path preview */}
             <div className="px-3 py-2 space-y-0.5 font-mono text-[12px] text-ink-mut max-h-28 overflow-y-auto">
-              {entries.slice(0, 10).map((e) => (
-                <div key={e.path} className="truncate">
-                  {e.path}
+              {review.includedPaths.slice(0, 10).map((p) => (
+                <div key={p} className="truncate">
+                  {p}
                 </div>
               ))}
-              {entries.length > 10 && (
+              {review.includedPaths.length > 10 && (
                 <div className="text-ink-mut/70">
-                  …and {(entries.length - 10).toLocaleString()} more files
+                  …and {(review.includedPaths.length - 10).toLocaleString()} more files
                 </div>
               )}
             </div>

@@ -1,6 +1,7 @@
 import { Link, useLocation } from 'react-router-dom';
 import LogoMark from './ui/LogoMark';
 import Button from './ui/Button';
+import DeployPreflightLab from './deploy/DeployPreflightLab';
 import { usePiAuth } from '../hooks/usePiAuth';
 import { rememberAuthRedirect } from '../lib/authRedirect';
 import { ariaCurrentProps } from '../lib/navCurrent';
@@ -28,8 +29,8 @@ const COPY: Record<string, PromptCopy> = {
     title: 'Sign in to deploy your site',
     body: 'Upload a folder or ZIP and get a live Cloudflare Edge preview in seconds.',
     unlocks: [
-      'Drag-and-drop folder or ZIP upload',
-      'Build checks, version history and rollback',
+      'Drag-and-drop folder or ZIP upload with pre-upload file review',
+      'Plain-English deploy failure explainer, version history & 1-tap rollback',
       'Pay with Pi only when you upgrade',
     ],
   },
@@ -133,6 +134,8 @@ export default function SignInPrompt() {
               </p>
             </div>
           </section>
+
+          {path === '/deploy' && <DeployPreflightLab />}
         </main>
 
         <footer className="safe-bottom py-6 text-center text-xs text-ink-mut">

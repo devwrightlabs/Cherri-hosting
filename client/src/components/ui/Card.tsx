@@ -2,7 +2,7 @@ import React from 'react';
 
 type Padding = 'none' | 'sm' | 'md' | 'lg';
 
-interface CardProps {
+interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   children: React.ReactNode;
   className?: string;
   onClick?: () => void;
@@ -30,9 +30,11 @@ export default function Card({
   onClick,
   padding = 'md',
   style,
+  ...rest
 }: CardProps) {
   return (
     <div
+      {...rest}
       onClick={onClick}
       style={style}
       className={`rounded-2xl bg-surface-900 border border-hairline shadow-card ${paddingClasses[padding]} ${

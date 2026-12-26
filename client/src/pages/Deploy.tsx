@@ -9,6 +9,7 @@ import HostingEnginePanel from '../components/deploy/HostingEnginePanel';
 
 import BuildLogPanel from '../components/deploy/BuildLogPanel';
 import DeploymentLogsPanel from '../components/deploy/DeploymentLogsPanel';
+import DeployFailureExplainerCard from '../components/deploy/DeployFailureExplainerCard';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import PageHeader from '../components/ui/PageHeader';
@@ -763,20 +764,26 @@ export default function Deploy() {
       </StageCard>
 
       {deployError && (
-        <div
-          className={`p-4 rounded-xl border text-sm ${
-            isUpgradeError(deployError.kind)
-              ? 'bg-amber-500/10 border-amber-500/30 text-amber-400'
-              : 'bg-red-500/10 border-red-500/30 text-red-400'
-          }`}
-        >
-          <p>{deployError.message}</p>
-          {isUpgradeError(deployError.kind) && (
-            <Link to="/account" className="inline-block mt-2 text-xs font-medium underline">
+        isUpgradeError(deployError.kind) ? (
+          <div className="p-4 rounded-xl border text-sm bg-amber-500/10 border-amber-500/30 text-amber-400">
+            <p>{deployError.message}</p>
+            <Link to="/account" className="inline-flex min-h-[44px] items-center mt-1 text-xs font-medium underline">
               See plans →
             </Link>
-          )}
-        </div>
+          </div>
+        ) : (
+          <DeployFailureExplainerCard
+            failure={{
+              error: deployError.message,
+              logs: deployError.message,
+            }}
+            onRetry={() => setDeployError(null)}
+            onUploadFixed={() => {
+              setDeployError(null);
+              (reset)();
+            }}
+          />
+        )
       )}
     </AppShell>
   );

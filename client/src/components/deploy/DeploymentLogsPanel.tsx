@@ -4,6 +4,7 @@ import { deploymentsApi, extractApiError } from '../../lib/api';
 import type { DeploymentLogLine, DeploymentLogsPayload, TimelineStep } from '../../types';
 import BuildTimeline from './BuildTimeline';
 import LiveLogViewer from './LiveLogViewer';
+import DeployFailureExplainerCard from './DeployFailureExplainerCard';
 
 interface DeploymentLogsPanelProps {
   deploymentId: string;
@@ -18,6 +19,7 @@ export default function DeploymentLogsPanel({
 }: DeploymentLogsPanelProps) {
   const [timeline, setTimeline] = useState<TimelineStep[]>([]);
   const [lines, setLines] = useState<DeploymentLogLine[]>([]);
+  const [deployStatus, setDeployStatus] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [downloading, setDownloading] = useState(false);
@@ -33,6 +35,7 @@ export default function DeploymentLogsPanel({
         });
         const payload = res.data as DeploymentLogsPayload;
         setTimeline(payload.timeline);
+        setDeployStatus(payload.status);
         setLines((prev) => (replace || after === 0 ? payload.lines : [...prev, ...payload.lines]));
         if (payload.nextCursor) {
           cursorRef.current = payload.nextCursor;
@@ -91,23 +94,36 @@ export default function DeploymentLogsPanel({
     }
   }
 
+  const isFailed = deployStatus === 'FAILED';
+  const rawLogsText = lines.map((line) => `[${line.level}] ${line.message}`).join('\n');
+
   return (
-    <Card>
-      <div className="mb-4 flex items-center justify-between gap-2">
-        <h2 className="font-display text-base font-semibold text-ink">{title}</h2>
-        {copied && <span className="text-xs text-live">Copied</span>}
-      </div>
-      <div className="space-y-5">
-        <BuildTimeline steps={timeline} loading={loading} error={error && timeline.length === 0 ? error : undefined} />
-        <LiveLogViewer
-          lines={lines}
-          loading={loading}
-          error={error && timeline.length > 0 ? error : undefined}
-          onCopy={() => void handleCopy()}
-          onDownload={() => void handleDownload()}
-          downloading={downloading}
+    <div className="space-y-4">
+      {isFailed && !loading && (
+        <DeployFailureExplainerCard
+          failure={{
+            error: error || 'Deployment failed',
+            logs: rawLogsText,
+          }}
         />
-      </div>
-    </Card>
+      )}
+      <Card>
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <h2 className="font-display text-base font-semibold text-ink">{title}</h2>
+          {copied && <span className="text-xs text-live">Copied</span>}
+        </div>
+        <div className="space-y-5">
+          <BuildTimeline steps={timeline} loading={loading} error={error && timeline.length === 0 ? error : undefined} />
+          <LiveLogViewer
+            lines={lines}
+            loading={loading}
+            error={error && timeline.length > 0 ? error : undefined}
+            onCopy={() => void handleCopy()}
+            onDownload={() => void handleDownload()}
+            downloading={downloading}
+          />
+        </div>
+      </Card>
+    </div>
   );
 }

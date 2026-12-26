@@ -485,6 +485,7 @@ export default function ProjectDetail() {
           rollingBackId={rollingBackId}
           allowRollback={canDeploy(project.role ?? 'ADMIN')}
           allowDeploy={canDeploy(project.role ?? 'ADMIN')}
+          liveSiteUrl={(() => { const active = deployments.find((d) => d.isCurrent || d.status === 'ACTIVE'); return active?.previewUrl ?? active?.gateway ?? null; })()}
           onRollback={handleRollback}
         />
       </div>

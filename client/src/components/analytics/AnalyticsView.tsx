@@ -6,6 +6,7 @@ import ProgressBar from '../ui/ProgressBar';
 import Skeleton from '../ui/Skeleton';
 import Sparkline from './Sparkline';
 import RangeSwitcher from './RangeSwitcher';
+import UsageCostWatchCard from './UsageCostWatchCard';
 import { formatBytes } from '../../lib/format';
 import { formatLatency, formatUptime } from '../../lib/analyticsCharts';
 import type { AnalyticsRange, AnalyticsSnapshot } from '../../types';
@@ -36,6 +37,7 @@ export default function AnalyticsView({
     return (
       <div className="space-y-4">
         <Skeleton className="h-11 w-48" />
+        <UsageCostWatchCard analytics={null} isLoading />
         <div className="grid grid-cols-2 gap-3">
           <Skeleton className="h-24" />
           <Skeleton className="h-24" />
@@ -47,20 +49,23 @@ export default function AnalyticsView({
 
   if (error) {
     return (
-      <EmptyState
-        icon={<Activity size={24} />}
-        title="Analytics did not load"
-        description={error}
-        action={
-          <button
-            type="button"
-            onClick={onRetry}
-            className="min-h-[44px] w-full rounded-xl bg-surface-800 border border-surface-600 text-sm text-ink"
-          >
-            Retry
-          </button>
-        }
-      />
+      <div className="space-y-4">
+        <UsageCostWatchCard analytics={null} error={error} onRetry={onRetry} />
+        <EmptyState
+          icon={<Activity size={24} />}
+          title="Analytics did not load"
+          description={error}
+          action={
+            <button
+              type="button"
+              onClick={onRetry}
+              className="min-h-[44px] w-full rounded-xl bg-surface-800 border border-surface-600 text-sm text-ink"
+            >
+              Retry
+            </button>
+          }
+        />
+      </div>
     );
   }
 
@@ -68,6 +73,7 @@ export default function AnalyticsView({
     return (
       <div className="space-y-4">
         <RangeSwitcher value={range} onChange={onRangeChange} />
+        <UsageCostWatchCard analytics={analytics} />
         <EmptyState
           icon={<Radio size={24} />}
           title="No traffic recorded yet"
@@ -82,6 +88,9 @@ export default function AnalyticsView({
   return (
     <div className="space-y-4">
       <RangeSwitcher value={range} onChange={onRangeChange} />
+
+      {/* CH-2 · Usage & Cost Watch Before a Surprise Bill */}
+      <UsageCostWatchCard analytics={analytics} />
 
       <div className="grid grid-cols-2 gap-3">
         <StatTile
@@ -111,22 +120,23 @@ export default function AnalyticsView({
       </div>
 
       <Card>
-        <div className="flex items-center justify-between mb-2">
-          <p className="text-sm font-semibold text-ink">Bandwidth quota</p>
-          <p className="text-xs font-mono text-ink-mut">
-            {formatBytes(analytics.bandwidthBytes)} / {formatBytes(analytics.bandwidthQuotaBytes)}
-          </p>
+        <div className="flex items-center justify-between gap-2 text-xs text-ink-mut mb-2">
+          <span>Bandwidth allowance</span>
+          <span className="font-mono text-ink">
+            {analytics.hasTraffic ? formatBytes(analytics.bandwidthBytes) : '—'} /{' '}
+            {formatBytes(analytics.bandwidthQuotaBytes)}
+          </span>
         </div>
-        <ProgressBar value={analytics.bandwidthUsedPercent} />
-        <p className="text-xs text-ink-mut mt-2">
-          {analytics.bandwidthUsedPercent.toFixed(1)}% of the plan allowance in this range
-        </p>
+        <ProgressBar
+          value={analytics.bandwidthUsedPercent}
+          tone={analytics.bandwidthUsedPercent >= 80 ? 'brand' : 'live'}
+        />
       </Card>
 
-      {analytics.hasUptime && (
+      {analytics.hasUptime && analytics.uptimeStrip.length > 0 && (
         <Card>
-          <p className="text-sm font-semibold text-ink mb-3">Uptime strip</p>
-          <div className="flex gap-0.5 h-8 rounded-lg overflow-hidden">
+          <p className="text-sm font-semibold text-ink mb-2">Uptime strip</p>
+          <div className="flex gap-1 h-7 rounded-lg overflow-hidden">
             {analytics.uptimeStrip.map((slot) => (
               <div
                 key={slot.t}
