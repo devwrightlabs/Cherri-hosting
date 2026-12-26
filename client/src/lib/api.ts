@@ -624,6 +624,8 @@ export interface PublicPricing {
   observedAt: string;
   /** True when the Pi amounts are a cached/preview/fallback estimate. */
   isEstimate?: boolean;
+  attribution?: string;
+  custody?: string;
   plans: PublicPlanPricing[];
 }
 
@@ -852,3 +854,91 @@ export function extractApiError(err: unknown, fallback: string): string {
   }
   return fallback;
 }
+
+// ── Support & Feedback Hub ─────────────────────────────────────────────────
+export type FeedbackCategory =
+  | 'Feature Request'
+  | 'Hosting & Edge'
+  | 'Pi Payments'
+  | 'Bug Report'
+  | 'Templates';
+
+export interface FeedbackItem {
+  id: string;
+  title: string;
+  category: FeedbackCategory;
+  description: string;
+  authorUsername: string;
+  votes: number;
+  upvoted: boolean;
+  status: 'open' | 'planned' | 'in_progress' | 'shipped';
+  createdAt: string;
+}
+
+export interface SupportHealth {
+  edge: { status: string; label: string; latencyMs: number };
+  pegpay: { status: string; label: string; source: string; isEstimate: boolean; attribution: string };
+  piAuth: { status: string; label: string };
+  checkedAt: string;
+}
+
+function getClientVoterId(): string {
+  try {
+    const key = 'cherri_feedback_voter_id';
+    const existing = window.localStorage.getItem(key);
+    if (existing) return existing;
+    const created = 'v_' + Math.random().toString(36).slice(2, 12);
+    window.localStorage.setItem(key, created);
+    return created;
+  } catch {
+    return 'v_session';
+  }
+}
+
+export const supportHubApi = {
+  health: () => apiClient.get<SupportHealth>('/support/health', { timeout: 6000 }),
+  listFeedback: (category?: string) =>
+    apiClient.get<{ categories: FeedbackCategory[]; items: FeedbackItem[] }>('/support/feedback', {
+      params: category && category !== 'All' ? { category, voterId: getClientVoterId() } : { voterId: getClientVoterId() },
+      headers: { 'x-voter-id': getClientVoterId() },
+    }),
+  createFeedback: (payload: { title: string; category: FeedbackCategory; description: string }) =>
+    apiClient.post<{ item: FeedbackItem }>('/support/feedback', payload, {
+      headers: { 'x-voter-id': getClientVoterId() },
+    }),
+  upvoteFeedback: (id: string) =>
+    apiClient.post<{ item: FeedbackItem }>(
+      '/support/feedback/' + encodeURIComponent(id) + '/upvote',
+      { voterId: getClientVoterId() },
+      { headers: { 'x-voter-id': getClientVoterId() } },
+    ),
+};
+
+export interface PegPayQuote {
+  plan: string;
+  label: string;
+  months: number;
+  quotedPiAmount: number;
+  piUsdRate: number;
+  source: string;
+  isEstimate: boolean;
+  observedAt: string;
+  attribution: string;
+  custody: string;
+}
+
+export const pegpayApi = {
+  quote: (plan: string, months: 1 | 12 = 1) =>
+    apiClient.get<PegPayQuote>('/pegpay/quote', { params: { plan, months } }),
+  checkout: (plan: string, months: 1 | 12 = 1) =>
+    apiClient.post<{
+      orderId: string;
+      plan: string;
+      label: string;
+      months: number;
+      quotedPiAmount: number;
+      status: string;
+      attribution: string;
+      custody: string;
+    }>('/pegpay/checkout', { plan, months }),
+};

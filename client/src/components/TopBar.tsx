@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { LifeBuoy } from 'lucide-react';
 import LogoMark from './ui/LogoMark';
 import NotificationBell from './NotificationBell';
 import { usePiEnv } from '../lib/piEnv';
@@ -44,7 +45,14 @@ export default function TopBar({ right, title }: TopBarProps) {
             </Link>
           )}
           {right}
-          {isAuthenticated && <NotificationBell />}
+          {isAuthenticated && (
+            <>
+              <Link to="/support" {...ariaCurrentProps(pathname, '/support')} aria-label="Support & Feedback Hub" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-ink-mut hover:text-[#0FB5AE] transition-colors">
+                <LifeBuoy size={19} aria-hidden="true" />
+              </Link>
+              <NotificationBell />
+            </>
+          )}
         </div>
       </div>
     </header>

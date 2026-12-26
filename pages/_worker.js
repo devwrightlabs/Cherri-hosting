@@ -60,7 +60,9 @@ const seedProjects = () => ([
 const state = {
   projects: seedProjects(),
   tickets: [{
-    id: 'tkt-welcome', subject: 'Welcome to the Cherri preview', status: 'AWAITING_USER',
+    id: 'tkt-welcome', ownerUid: 'preview-demo-user', ownerUsername: 'preview_pioneer',
+    subject: 'Welcome to the Cherri preview', status: 'AWAITING_USER',
+    triageStatus: 'open', priority: 'normal', adminNote: null,
     createdAt: daysAgo(1), updatedAt: daysAgo(1), closedAt: null,
     messages: [{ id: 'm1', fromOperator: true, body: 'This is a preview deployment with demo data. Try opening a ticket here — replies stay in this preview only.', createdAt: daysAgo(1) }],
   }],
@@ -72,6 +74,231 @@ const state = {
   deployments: new Map(),
 };
 const uid = (p) => p + '-' + Math.random().toString(36).slice(2, 10);
+
+// ── Support & Feedback Hub state ──────────────────────────────────────────
+const FEEDBACK_CATEGORIES = [
+  'Feature Request',
+  'Hosting & Edge',
+  'Pi Payments',
+  'Bug Report',
+  'Templates',
+];
+
+function sanitizeText(raw, maxLen) {
+  return String(raw == null ? '' : raw)
+    .replace(/<[^>]*>/g, '')
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function seedFeedback() {
+  return [
+    {
+      id: 'fb-custom-pi-ssl',
+      title: 'Automatic HTTPS certificates for .pi custom domains',
+      category: 'Hosting & Edge',
+      description: 'Issue edge TLS certificates automatically as soon as a Pioneer maps their .pi domain to a Cherri project.',
+      authorUsername: 'maya_builds',
+      votes: 42,
+      voters: new Set(['seed-1']),
+      status: 'planned',
+      createdAt: daysAgo(6),
+    },
+    {
+      id: 'fb-github-webhooks',
+      title: 'Auto-deploy on GitHub push to main branch',
+      category: 'Feature Request',
+      description: 'Trigger a fresh Cloudflare Edge preview and production deploy whenever a linked GitHub repository receives a commit.',
+      authorUsername: 'kai_edge',
+      votes: 37,
+      voters: new Set(['seed-2']),
+      status: 'in_progress',
+      createdAt: daysAgo(4),
+    },
+    {
+      id: 'fb-pegpay-annual',
+      title: 'One-tap annual Pi renewals powered by PegPay',
+      category: 'Pi Payments',
+      description: 'Lock in two free months with a single non-custodial Pi Wallet confirmation using live PegPay quotes.',
+      authorUsername: 'pioneer_nora',
+      votes: 29,
+      voters: new Set(['seed-3']),
+      status: 'shipped',
+      createdAt: daysAgo(3),
+    },
+    {
+      id: 'fb-vite-starter',
+      title: 'Pi Browser mobile-first Vite + Tailwind starter template',
+      category: 'Templates',
+      description: 'Include a 390x844 phone-native starter with Pi SDK 2.0 sandbox detection and PegPay checkout pre-wired.',
+      authorUsername: 'dev_sol',
+      votes: 24,
+      voters: new Set(['seed-4']),
+      status: 'planned',
+      createdAt: daysAgo(2),
+    },
+    {
+      id: 'fb-zip-nested-root',
+      title: 'Detect nested dist/ folder inside uploaded ZIP archives',
+      category: 'Bug Report',
+      description: 'When a ZIP wraps files inside a single top-level dist/ directory, unwrap it automatically so index.html resolves.',
+      authorUsername: 'riley_pi',
+      votes: 18,
+      voters: new Set(['seed-5']),
+      status: 'open',
+      createdAt: daysAgo(1),
+    },
+  ];
+}
+
+state.feedback = seedFeedback();
+state.feedbackSubmissions = 0;
+
+function serializeFeedback(item, voterKey) {
+  return {
+    id: item.id,
+    title: item.title,
+    category: item.category,
+    description: item.description,
+    authorUsername: item.authorUsername,
+    votes: item.votes,
+    upvoted: voterKey ? item.voters.has(voterKey) : false,
+    status: item.status,
+    createdAt: item.createdAt,
+  };
+}
+
+function isAdminSession(env, session) {
+  if (!session || !session.uid) return false;
+  const uidList = String((env && env.ADMIN_PI_UIDS) || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const nameList = String((env && env.ADMIN_PI_USERNAMES) || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  // Fail closed when no admin allowlist is configured.
+  if (uidList.length === 0 && nameList.length === 0) return false;
+  if (uidList.includes(session.uid)) return true;
+  if (session.username && nameList.includes(String(session.username).toLowerCase())) return true;
+  return false;
+}
+
+// ── Public PegPay SDK Live Pricing (Service Binding + HTTP Fallback) ─────
+const PEGPAY_DEFAULT_URL = 'https://pi-gateway-app.pages.dev';
+const PEGPAY_FALLBACK_RATE = 0.5;
+const PEGPAY_CACHE_TTL_MS = 15 * 60 * 1000;
+const PEGPAY_TIMEOUT_MS = 4500;
+
+const CHERRI_PLAN_CATALOG = [
+  { key: 'FREE', label: 'Starter', usdCents: 0, storageLabel: '500 MB' },
+  { key: 'BUILDER', label: 'Builder', usdCents: 3500, storageLabel: '2 GB' },
+  { key: 'PRO', label: 'Pro', usdCents: 14300, storageLabel: '10 GB' },
+  { key: 'TIER4', label: 'Business', usdCents: 35000, storageLabel: '50 GB' },
+];
+
+let pegPayRateCache = null;
+
+function parsePegPayRate(body) {
+  if (!body || typeof body !== 'object') return null;
+  const raw = body.piUsdRate ?? body.priceUsd ?? body.piUsd ?? (body.data && (body.data.piUsdRate ?? body.data.priceUsd));
+  const rate = typeof raw === 'string' ? Number(raw) : raw;
+  if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) return null;
+  return rate;
+}
+
+async function fetchPegPayRate(env) {
+  const hasBinding = Boolean(env && env.PEGPAY && typeof env.PEGPAY.fetch === 'function');
+  const httpBase = String((env && env.PEGPAY_API_URL) || PEGPAY_DEFAULT_URL).trim().replace(/\/+$/, '');
+
+  // 1. Prefer Cloudflare Service Binding to avoid Error 1042 same-zone fetch loops.
+  if (hasBinding) {
+    try {
+      const res = await env.PEGPAY.fetch('https://pegpay.internal/v1/dashboard/price', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(PEGPAY_TIMEOUT_MS),
+      });
+      if (res && res.ok) {
+        const body = await res.json();
+        const rate = parsePegPayRate(body);
+        if (rate !== null) {
+          const observedAt = (typeof body.observedAt === 'string' && body.observedAt) || now();
+          pegPayRateCache = { rate, observedAt, cachedAt: Date.now() };
+          return { rate, observedAt, source: 'pegpay-service-binding', isEstimate: false };
+        }
+      }
+    } catch {
+      // Fall through to HTTP fallback
+    }
+  }
+
+  // 2. Fallback to public PegPay HTTP endpoint.
+  if (httpBase) {
+    try {
+      const res = await fetch(httpBase + '/v1/dashboard/price', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(PEGPAY_TIMEOUT_MS),
+      });
+      if (res && res.ok) {
+        const body = await res.json();
+        const rate = parsePegPayRate(body);
+        if (rate !== null) {
+          const observedAt = (typeof body.observedAt === 'string' && body.observedAt) || now();
+          pegPayRateCache = { rate, observedAt, cachedAt: Date.now() };
+          return { rate, observedAt, source: 'pegpay-http', isEstimate: false };
+        }
+      }
+    } catch {
+      // Fall through to 15m cache / graceful fallback
+    }
+  }
+
+  // 3. Last-known-good 15m cache or graceful fallback rate.
+  if (pegPayRateCache && Date.now() - pegPayRateCache.cachedAt <= PEGPAY_CACHE_TTL_MS) {
+    return {
+      rate: pegPayRateCache.rate,
+      observedAt: pegPayRateCache.observedAt,
+      source: 'fallback-cache',
+      isEstimate: true,
+    };
+  }
+  const fallbackRate = pegPayRateCache ? pegPayRateCache.rate : PEGPAY_FALLBACK_RATE;
+  return {
+    rate: fallbackRate,
+    observedAt: now(),
+    source: 'fallback-cache',
+    isEstimate: true,
+  };
+}
+
+function roundPi(amount) {
+  return Math.round(amount * 100) / 100;
+}
+
+function buildPublicPricingPayload(rateInfo) {
+  return {
+    currency: 'PI',
+    bufferBps: 0,
+    piUsd: rateInfo.rate,
+    source: rateInfo.source,
+    attribution: 'Powered by PegPay',
+    custody: 'non-custodial',
+    observedAt: rateInfo.observedAt,
+    isEstimate: rateInfo.isEstimate,
+    plans: CHERRI_PLAN_CATALOG.map((plan) => ({
+      key: plan.key,
+      label: plan.label,
+      usdCents: plan.usdCents,
+      storageLabel: plan.storageLabel,
+      quotedPiAmount: plan.usdCents === 0 ? 0 : roundPi((plan.usdCents / 100) / rateInfo.rate),
+    })),
+  };
+}
+
 
 async function readBody(req) {
   const ct = req.headers.get('content-type') || '';
@@ -148,6 +375,7 @@ async function verifyWithPiPlatformMe(env, accessToken) {
     res = await fetch(piPlatformMeUrl(env), {
       method: 'GET',
       headers: { Authorization: 'Bearer ' + accessToken, Accept: 'application/json' },
+      signal: AbortSignal.timeout(8000),
     });
   } catch {
     return { error: 'Pi identity verification failed (Pi /v2/me unreachable)' };
@@ -269,16 +497,75 @@ async function api(req, url, env) {
       timestamp: now(),
     });
 
-  if (p === '/api/billing/pricing' || p === '/api/pricing' || p === '/api/plans')
-    // Honest "no live Pi rate" answer; the pricing page falls back to the
-    // catalog's dollar anchors and shows "Pi price updating".
-    return json({ error: 'Preview demo: live Pi/USD pricing is not connected.', integration: 'pi-price', preview: true,
-      catalog: [
-        { key: 'FREE', label: 'Starter', usdCents: 0, storageLabel: '500 MB' },
-        { key: 'BUILDER', label: 'Builder', usdCents: 3500, storageLabel: '2 GB' },
-        { key: 'PRO', label: 'Pro', usdCents: 14300, storageLabel: '10 GB' },
-        { key: 'TIER4', label: 'Business', usdCents: 35000, storageLabel: '50 GB' },
-      ] }, p === '/api/billing/pricing' ? 503 : 200);
+  if (p === '/api/billing/pricing' || p === '/api/pricing' || p === '/api/plans') {
+    const rateInfo = await fetchPegPayRate(env);
+    return json(buildPublicPricingPayload(rateInfo), 200);
+  }
+
+  if (p === '/api/pegpay/quote' && (m === 'GET' || m === 'POST')) {
+    const body = m === 'POST' ? (await readBody(req)).fields : {};
+    const rawPlan = String((m === 'GET' ? url.searchParams.get('plan') : body.plan) || 'PRO').toUpperCase();
+    const months = Number((m === 'GET' ? url.searchParams.get('months') : body.months) || 1) === 12 ? 12 : 1;
+    const plan = CHERRI_PLAN_CATALOG.find((x) => x.key === rawPlan);
+    if (!plan) return json({ error: 'Unknown plan' }, 404);
+    const rateInfo = await fetchPegPayRate(env);
+    const multiplier = months === 12 ? 10 : 1;
+    const quotedPiAmount = plan.usdCents === 0 ? 0 : roundPi(((plan.usdCents * multiplier) / 100) / rateInfo.rate);
+    return json({
+      plan: plan.key,
+      label: plan.label,
+      months,
+      quotedPiAmount,
+      piUsdRate: rateInfo.rate,
+      source: rateInfo.source,
+      isEstimate: rateInfo.isEstimate,
+      observedAt: rateInfo.observedAt,
+      attribution: 'Powered by PegPay',
+      custody: 'non-custodial',
+    });
+  }
+
+  if ((p === '/api/pegpay/checkout' || p === '/api/billing/checkout') && m === 'POST') {
+    const session = await verifyPreviewSession(env, readRequestSession(req));
+    if (!session) return json({ error: 'Pi sign-in required for checkout' }, 401);
+    const hasLiveKeys = Boolean(
+      (env && typeof env.PI_API_KEY === 'string' && env.PI_API_KEY.trim()) ||
+      (env && typeof env.PEGPAY_API_KEY === 'string' && env.PEGPAY_API_KEY.trim()),
+    );
+    if (!hasLiveKeys) {
+      return json(
+        {
+          error: 'Live Pi billing rail is not configured in this environment. Nothing was charged.',
+          code: 'BILLING_RAIL_UNAVAILABLE',
+          attribution: 'Powered by PegPay',
+          custody: 'non-custodial',
+        },
+        503,
+      );
+    }
+    const { fields } = await readBody(req);
+    const rawPlan = String(fields.plan || 'PRO').toUpperCase();
+    const months = Number(fields.months || 1) === 12 ? 12 : 1;
+    const plan = CHERRI_PLAN_CATALOG.find((x) => x.key === rawPlan && x.usdCents > 0);
+    if (!plan) return json({ error: 'Valid paid plan is required' }, 400);
+    const rateInfo = await fetchPegPayRate(env);
+    const multiplier = months === 12 ? 10 : 1;
+    const quotedPiAmount = roundPi(((plan.usdCents * multiplier) / 100) / rateInfo.rate);
+    return json({
+      orderId: uid('pp'),
+      plan: plan.key,
+      label: plan.label,
+      months,
+      quotedPiAmount,
+      piUsdRate: rateInfo.rate,
+      source: rateInfo.source,
+      isEstimate: rateInfo.isEstimate,
+      status: 'ready_for_pi_wallet',
+      payerUid: session.uid,
+      attribution: 'Powered by PegPay',
+      custody: 'non-custodial',
+    });
+  }
 
   // Auth — Pi Auth only, verified with Pi Platform GET /v2/me.
   if (p === '/api/auth/signin' && m === 'POST') {
@@ -398,7 +685,37 @@ async function api(req, url, env) {
   if (p.startsWith('/api/subscriptions/pirc2/')) return json({ error: 'Preview demo: recurring Pi subscriptions are disabled in the preview.' }, 403);
   if (p.startsWith('/api/subscriptions/payments/') || p === '/api/payments/verify')
     return json({ error: 'Preview demo: Pi payments are disabled in this preview. Nothing was charged.' }, 403);
-  if (p === '/api/billing/quote' && m === 'POST') return json({ error: 'Preview demo: checkout is disabled in this preview. Nothing was charged.' }, 403);
+  if (p === '/api/billing/quote' && m === 'POST') {
+    const session = await verifyPreviewSession(env, readRequestSession(req));
+    if (!session) return json({ error: 'Pi sign-in required for checkout quotes' }, 401);
+    const hasLiveKeys = Boolean(
+      (env && typeof env.PI_API_KEY === 'string' && env.PI_API_KEY.trim()) ||
+      (env && typeof env.PEGPAY_API_KEY === 'string' && env.PEGPAY_API_KEY.trim()),
+    );
+    if (!hasLiveKeys) {
+      return json({ error: 'Live Pi billing rail is not configured in this environment.', code: 'BILLING_RAIL_UNAVAILABLE' }, 503);
+    }
+    const { fields } = await readBody(req);
+    const rawPlan = String(fields.plan || 'PRO').toUpperCase();
+    const plan = CHERRI_PLAN_CATALOG.find((x) => x.key === rawPlan && x.usdCents > 0);
+    if (!plan) return json({ error: 'Unknown paid plan' }, 400);
+    const rateInfo = await fetchPegPayRate(env);
+    const quotedPi = roundPi((plan.usdCents / 100) / rateInfo.rate);
+    return json({
+      quote: {
+        id: uid('qt'),
+        plan: plan.key,
+        dollarCents: plan.usdCents,
+        overageCents: 0,
+        piUsdRate: String(rateInfo.rate),
+        quotedPiAmount: String(quotedPi),
+        source: rateInfo.source,
+        isEstimate: rateInfo.isEstimate,
+        env: fields.env === 'mainnet' ? 'mainnet' : 'testnet',
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      },
+    });
+  }
   if (p === '/api/billing/refund-requests' && m === 'POST') {
     const { fields } = await readBody(req);
     const t = { id: uid('tkt'), subject: 'Refund request (preview demo)', status: 'AWAITING_OPERATOR', createdAt: now(), updatedAt: now(), closedAt: null,
@@ -417,21 +734,174 @@ async function api(req, url, env) {
   if (p === '/api/notifications/read-all' && m === 'POST') { state.notifications.forEach((n) => { n.readAt = n.readAt || now(); }); return json({ updated: state.notifications.length }); }
   if (seg[1] === 'notifications' && seg[3] === 'read' && m === 'POST') { const n = state.notifications.find((x) => x.id === seg[2]); if (n) n.readAt = now(); return json({ ok: true }); }
 
-  // Support
-  if (p === '/api/support/tickets' && m === 'GET') return json({ tickets: state.tickets });
-  if (p === '/api/support/tickets' && m === 'POST') {
+  // Support & Feedback Hub
+  if (p === '/api/support/health' && m === 'GET') {
+    const rateInfo = await fetchPegPayRate(env);
+    return json({
+      edge: { status: 'operational', label: 'Cloudflare Edge', latencyMs: 18 },
+      pegpay: {
+        status: rateInfo.isEstimate ? 'degraded' : 'operational',
+        label: 'PegPay Pricing Rail',
+        source: rateInfo.source,
+        isEstimate: rateInfo.isEstimate,
+        attribution: 'Powered by PegPay',
+      },
+      piAuth: { status: 'operational', label: 'Pi Platform /v2/me' },
+      checkedAt: now(),
+    });
+  }
+
+  if (p === '/api/support/feedback' && m === 'GET') {
+    const session = await verifyPreviewSession(env, readRequestSession(req));
+    const voterKey = (session && 'pi:' + session.uid) || sanitizeText(req.headers.get('x-voter-id') || url.searchParams.get('voterId') || '', 64);
+    const category = url.searchParams.get('category');
+    let list = state.feedback.slice();
+    if (category && category !== 'All') {
+      list = list.filter((item) => item.category === category);
+    }
+    list.sort((a, b) => b.votes - a.votes || b.createdAt.localeCompare(a.createdAt));
+    return json({
+      categories: FEEDBACK_CATEGORIES,
+      items: list.map((item) => serializeFeedback(item, voterKey)),
+    });
+  }
+
+  if (p === '/api/support/feedback' && m === 'POST') {
+    if (state.feedbackSubmissions >= 25) {
+      return json({ error: 'Feedback submission limit reached for this session. Please try again shortly.' }, 429);
+    }
     const { fields } = await readBody(req);
-    if (!fields.subject || !fields.body) return json({ error: 'Subject and message are required' }, 400);
-    const t = { id: uid('tkt'), subject: String(fields.subject).slice(0, 120), status: 'AWAITING_OPERATOR', createdAt: now(), updatedAt: now(), closedAt: null,
-      messages: [{ id: uid('m'), fromOperator: false, body: String(fields.body), createdAt: now() }] };
+    const title = sanitizeText(fields.title, 120);
+    const category = sanitizeText(fields.category, 40);
+    const description = sanitizeText(fields.description, 1500);
+    if (title.length < 3) return json({ error: 'Title must be at least 3 characters.' }, 400);
+    if (!FEEDBACK_CATEGORIES.includes(category)) {
+      return json({ error: 'Category must be one of: ' + FEEDBACK_CATEGORIES.join(', ') }, 400);
+    }
+    if (description.length < 10) return json({ error: 'Description must be at least 10 characters.' }, 400);
+    const session = await verifyPreviewSession(env, readRequestSession(req));
+    const voterKey = (session && 'pi:' + session.uid) || sanitizeText(req.headers.get('x-voter-id') || '', 64) || uid('anon');
+    const item = {
+      id: uid('fb'),
+      title,
+      category,
+      description,
+      authorUsername: session ? session.username : 'Pioneer Guest',
+      votes: 1,
+      voters: new Set([voterKey]),
+      status: 'open',
+      createdAt: now(),
+    };
+    state.feedback.unshift(item);
+    state.feedbackSubmissions += 1;
+    return json({ item: serializeFeedback(item, voterKey) }, 201);
+  }
+
+  if (seg[1] === 'support' && seg[2] === 'feedback' && seg[3] && seg[4] === 'upvote' && m === 'POST') {
+    const item = state.feedback.find((x) => x.id === seg[3]);
+    if (!item) return json({ error: 'Feedback item not found' }, 404);
+    const session = await verifyPreviewSession(env, readRequestSession(req));
+    const { fields } = await readBody(req);
+    const voterKey =
+      (session && 'pi:' + session.uid) ||
+      sanitizeText(req.headers.get('x-voter-id') || fields.voterId || '', 64) ||
+      'anon-voter';
+    if (item.voters.has(voterKey)) {
+      item.voters.delete(voterKey);
+      item.votes = Math.max(0, item.votes - 1);
+    } else {
+      item.voters.add(voterKey);
+      item.votes += 1;
+    }
+    return json({ item: serializeFeedback(item, voterKey) });
+  }
+
+  // Private Pi-scoped support tickets (401 unauthenticated; strict ownerUid scoping)
+  if (p === '/api/support/tickets' && m === 'GET') {
+    const session = await verifyPreviewSession(env, readRequestSession(req));
+    if (!session) return json({ error: 'Pi sign-in required to view private support tickets' }, 401);
+    const mine = state.tickets.filter((t) => t.ownerUid === session.uid);
+    return json({ tickets: mine });
+  }
+  if (p === '/api/support/tickets' && m === 'POST') {
+    const session = await verifyPreviewSession(env, readRequestSession(req));
+    if (!session) return json({ error: 'Pi sign-in required to submit a private support ticket' }, 401);
+    const { fields } = await readBody(req);
+    const subject = sanitizeText(fields.subject, 120);
+    const body = sanitizeText(fields.body, 4000);
+    if (!subject || !body) return json({ error: 'Subject and message are required' }, 400);
+    const t = {
+      id: uid('tkt'),
+      ownerUid: session.uid,
+      ownerUsername: session.username,
+      subject,
+      status: 'AWAITING_OPERATOR',
+      triageStatus: 'open',
+      priority: 'normal',
+      adminNote: null,
+      createdAt: now(),
+      updatedAt: now(),
+      closedAt: null,
+      messages: [{ id: uid('m'), fromOperator: false, body, createdAt: now() }],
+    };
     state.tickets.unshift(t);
     return json({ ticket: t }, 201);
   }
   if (seg[1] === 'support' && seg[2] === 'tickets' && seg[3]) {
+    const session = await verifyPreviewSession(env, readRequestSession(req));
+    if (!session) return json({ error: 'Pi sign-in required' }, 401);
     const t = state.tickets.find((x) => x.id === seg[3]);
     if (!t) return json({ error: 'Ticket not found' }, 404);
-    if (seg[4] === 'reply' && m === 'POST') { const { fields } = await readBody(req); t.messages.push({ id: uid('m'), fromOperator: false, body: String(fields.body || ''), createdAt: now() }); t.updatedAt = now(); return json({ ticket: t }); }
-    if (seg[4] === 'close' && m === 'POST') { t.status = 'CLOSED'; t.closedAt = now(); return json({ ticket: t }); }
+    if (t.ownerUid !== session.uid) return json({ error: 'Forbidden: ticket belongs to another Pioneer' }, 403);
+    if (seg[4] === 'reply' && m === 'POST') {
+      const { fields } = await readBody(req);
+      const body = sanitizeText(fields.body, 4000);
+      if (!body) return json({ error: 'Message is required' }, 400);
+      t.messages.push({ id: uid('m'), fromOperator: false, body, createdAt: now() });
+      t.updatedAt = now();
+      return json({ ticket: t });
+    }
+    if (seg[4] === 'close' && m === 'POST') {
+      t.status = 'CLOSED';
+      t.triageStatus = 'resolved';
+      t.closedAt = now();
+      return json({ ticket: t });
+    }
+    return json({ ticket: t });
+  }
+
+  // Fail-closed Admin Triage (401 unauthenticated, 403 non-admin or unset allowlist)
+  if (p === '/api/support/admin/tickets' && m === 'GET') {
+    const session = await verifyPreviewSession(env, readRequestSession(req));
+    if (!session) return json({ error: 'Pi sign-in required' }, 401);
+    if (!isAdminSession(env, session)) return json({ error: 'Forbidden: admin triage access required' }, 403);
+    return json({ tickets: state.tickets });
+  }
+  if (seg[1] === 'support' && seg[2] === 'admin' && seg[3] === 'tickets' && seg[4] && m === 'PATCH') {
+    const session = await verifyPreviewSession(env, readRequestSession(req));
+    if (!session) return json({ error: 'Pi sign-in required' }, 401);
+    if (!isAdminSession(env, session)) return json({ error: 'Forbidden: admin triage access required' }, 403);
+    const t = state.tickets.find((x) => x.id === seg[4]);
+    if (!t) return json({ error: 'Ticket not found' }, 404);
+    const { fields } = await readBody(req);
+    const validStatuses = ['open', 'in_progress', 'resolved'];
+    const validPriorities = ['low', 'normal', 'high', 'urgent'];
+    if (fields.status != null) {
+      const s = String(fields.status);
+      if (!validStatuses.includes(s)) return json({ error: 'Invalid status' }, 400);
+      t.triageStatus = s;
+      t.status = s === 'resolved' ? 'CLOSED' : s === 'in_progress' ? 'AWAITING_USER' : 'AWAITING_OPERATOR';
+      if (s === 'resolved' && !t.closedAt) t.closedAt = now();
+    }
+    if (fields.priority != null) {
+      const pr = String(fields.priority);
+      if (!validPriorities.includes(pr)) return json({ error: 'Invalid priority' }, 400);
+      t.priority = pr;
+    }
+    if (fields.adminNote != null) {
+      t.adminNote = sanitizeText(fields.adminNote, 1000);
+    }
+    t.updatedAt = now();
     return json({ ticket: t });
   }
 

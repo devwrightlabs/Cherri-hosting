@@ -10,8 +10,15 @@
     }
   },
   "vars": {
-    "DEFAULT_HOSTING_ENGINE": "cloudflare"
+    "DEFAULT_HOSTING_ENGINE": "cloudflare",
+    "PEGPAY_API_URL": "https://pi-gateway-app.pages.dev"
   },
+  "services": [
+    {
+      "binding": "PEGPAY",
+      "service": "pi-gateway"
+    }
+  ],
   "d1_databases": [
     {
       "binding": "DB",

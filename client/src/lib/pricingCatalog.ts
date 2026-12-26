@@ -1,7 +1,7 @@
 /**
  * Shared marketing catalog for the homepage and /pricing.
- * Dollar anchors match the server PLAN_CATALOG. Feature availability and Soon
- * badges must stay identical on both screens.
+ * Dollar anchors match the server PLAN_CATALOG for PegPay live Pi quoting.
+ * User-facing UI always renders Pi-only pricing (zero dollar signs on screen).
  */
 
 export interface PlanFeature {
@@ -23,6 +23,8 @@ export interface PlanTier {
   cta: string;
   popular?: boolean;
 }
+
+export const FALLBACK_PI_USD_RATE = 0.5;
 
 export const PLAN_TIERS: PlanTier[] = [
   {
@@ -105,8 +107,8 @@ export const PRICING_FAQ = [
     a: 'Pi Network is a digital currency project that lets you mine Pi on your phone. Visit minepi.com to learn more.',
   },
   {
-    q: 'Why are prices shown in dollars but paid in Pi?',
-    a: "Each plan is pegged to a fixed US-dollar value for stability, and charged in Pi at the live exchange rate when you pay. As Pi's value rises, the same plan costs fewer Pi.",
+    q: 'How are Pi prices calculated?',
+    a: 'Every plan is quoted live in Pi through PegPay so your hosting value stays predictable as Pi moves. Payments are strictly non-custodial and confirmed directly in your Pi Wallet.',
   },
   {
     q: 'How does hosting work?',
@@ -127,7 +129,31 @@ export const PRICING_FAQ = [
 ];
 
 export function estimateRateLabel(source: string | null | undefined): string {
+  if (source === 'pegpay-service-binding' || source === 'pegpay-http') return 'Live PegPay rate';
+  if (source === 'fallback-cache') return 'Estimated fallback rate';
   if (source === 'preview') return 'Estimated preview rate';
   if (source === 'cached') return 'Estimated cached rate';
   return 'Estimated fallback rate';
+}
+
+export function formatPiPrice(amount: number): string {
+  if (!Number.isFinite(amount) || amount <= 0) return '0';
+  const rounded = Math.round(amount * 100) / 100;
+  return rounded.toLocaleString(undefined, {
+    minimumFractionDigits: Number.isInteger(rounded) ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+export function resolvePlanPi(
+  tier: PlanTier,
+  livePi: Record<string, number> | null | undefined,
+  multiplier = 1,
+): number {
+  if (tier.usd <= 0) return 0;
+  const quoted = tier.catalogKey ? livePi?.[tier.catalogKey] : undefined;
+  const base = typeof quoted === 'number' && Number.isFinite(quoted) && quoted > 0
+    ? quoted
+    : tier.usd / FALLBACK_PI_USD_RATE;
+  return Math.round(base * multiplier * 100) / 100;
 }

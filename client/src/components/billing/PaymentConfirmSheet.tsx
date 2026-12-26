@@ -67,9 +67,13 @@ export default function PaymentConfirmSheet({
           </div>
         </dl>
 
+        <p className="mt-3 text-center text-xs text-ink-mut">
+          Powered by PegPay · Non-custodial Pi Wallet confirmation
+        </p>
+
         <button
           type="button"
-          className="mt-4 min-h-[44px] w-full text-sm text-ink-mut underline"
+          className="mt-2 min-h-[44px] w-full text-sm text-ink-mut underline"
           onClick={onCancel}
         >
           Cancel

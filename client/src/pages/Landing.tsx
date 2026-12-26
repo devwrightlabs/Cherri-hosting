@@ -7,7 +7,7 @@ import LogoMark from '../components/ui/LogoMark';
 import Button from '../components/ui/Button';
 import Skeleton from '../components/ui/Skeleton';
 import ErrorState from '../components/ui/ErrorState';
-import { PLAN_TIERS, estimateRateLabel, type PlanTier } from '../lib/pricingCatalog';
+import { PLAN_TIERS, estimateRateLabel, formatPiPrice, resolvePlanPi, type PlanTier } from '../lib/pricingCatalog';
 import { ariaCurrentProps } from '../lib/navCurrent';
 
 const valueRows = [
@@ -79,6 +79,9 @@ export default function Landing() {
           <div className="flex items-center gap-3">
             <Link to="/pricing" {...ariaCurrentProps(pathname, '/pricing')} className="inline-flex min-h-[44px] items-center text-ink-mut hover:text-ink text-sm transition-colors">
               Pricing
+            </Link>
+            <Link to="/support" {...ariaCurrentProps(pathname, '/support')} className="inline-flex min-h-[44px] items-center text-ink-mut hover:text-ink text-sm transition-colors">
+              Support
             </Link>
             {isAuthenticated && (
               <Button to="/dashboard" size="sm">Dashboard</Button>
@@ -173,14 +176,11 @@ export default function Landing() {
             Simple pricing
           </h2>
           <p className="text-ink-mut text-sm text-center mb-2">
-            Four USD-pegged plans, paid in Pi. Cancel anytime.
+            Four Pi-native hosting plans, quoted live via PegPay. Cancel anytime.
           </p>
-          {state === 'ready' && isEstimate && (
-            <p className="text-ink-mut text-xs text-center mb-6">
-              {estimateRateLabel(source)} — live Pi feed is not connected.
-            </p>
-          )}
-          {state !== 'ready' || !isEstimate ? <div className="mb-6" /> : null}
+          <p className="text-ink-mut text-xs text-center mb-6">
+            Powered by PegPay · {state === 'ready' ? estimateRateLabel(source) : 'Loading Pi rate'}
+          </p>
 
           {state === 'loading' && (
             <div className="space-y-4">
@@ -194,7 +194,7 @@ export default function Landing() {
           {state === 'error' && (
             <ErrorState
               title="Could not load plan prices"
-              message="The pricing feed did not respond. Dollar anchors are unchanged."
+              message="The PegPay pricing feed did not respond. Your data is safe — try again."
               onRetry={reload}
             />
           )}
@@ -251,6 +251,7 @@ export default function Landing() {
       <footer className="safe-bottom border-t border-hairline px-4 py-6 text-center text-ink-mut text-xs">
         <p>© {new Date().getFullYear()} Cherri Hosting · Cloudflare Edge · Pi Network</p>
         <p className="mt-3 flex flex-wrap items-center justify-center gap-4">
+          <Link to="/support" {...ariaCurrentProps(pathname, '/support')} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Support</Link>
           <Link to="/terms" {...ariaCurrentProps(pathname, '/terms')} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Terms</Link>
           <Link to="/privacy" {...ariaCurrentProps(pathname, '/privacy')} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Privacy</Link>
           <Link to="/refunds" {...ariaCurrentProps(pathname, '/refunds')} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1 underline">Refunds</Link>
@@ -287,25 +288,22 @@ function TierContent({
         <h3 className="text-lg font-bold text-ink font-display mt-0.5">{tier.name}</h3>
         <div className="mt-1">
           {!isPaid ? (
-            <span className="text-3xl font-bold text-ink font-display">Free</span>
-          ) : piReady ? (
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-ink-mut text-lg font-semibold">≈</span>
-              <span className="text-3xl font-bold text-ink font-mono">
-                {Math.round(monthlyPi as number).toLocaleString()}
-              </span>
-              <span className="text-ink font-mono">Pi</span>
-              <span className="text-ink-mut text-sm">/ month</span>
+            <div className="flex items-baseline gap-2">
+              <span className="text-3xl font-bold text-ink font-mono">0 Pi</span>
+              <span className="text-sm text-[#0FB5AE] font-medium">Free Forever</span>
             </div>
           ) : (
-            <span className="text-2xl font-semibold text-ink-mut font-display">
-              ${tier.usd}/mo
-            </span>
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-3xl font-bold text-ink font-mono">
+                {formatPiPrice(piReady ? (monthlyPi as number) : resolvePlanPi(tier, null, 1))}
+              </span>
+              <span className="text-ink font-mono">Pi</span>
+              <span className="text-ink-mut text-sm">/ mo</span>
+            </div>
           )}
           {isPaid && (
             <p className="text-ink-mut text-xs mt-1">
-              pegged to ${tier.usd.toLocaleString()} · paid in Pi
-              {isEstimate ? ' · estimated' : ''}
+              Powered by PegPay · paid in Pi{isEstimate || !piReady ? ' · estimated' : ''}
             </p>
           )}
         </div>
