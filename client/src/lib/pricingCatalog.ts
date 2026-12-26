@@ -6,7 +6,7 @@
 
 export interface PlanFeature {
   label: string;
-  /** Not yet shipped — rendered muted with a "Soon" chip. */
+  /** Not yet shipped — listed in a compact muted "Roadmap" note under the live features. */
   soon?: boolean;
 }
 
@@ -18,8 +18,8 @@ export interface PlanTier {
   usd: number;
   headline: string;
   features: PlanFeature[];
+  /** PegPay fee message. Every plan uses the same 0% line so no card implies a Cherri payment cut. */
   feeLine: string;
-  feeGreen?: boolean;
   cta: string;
   popular?: boolean;
 }
@@ -40,7 +40,7 @@ export const PLAN_TIERS: PlanTier[] = [
       { label: 'Cloudflare Edge previews' },
       { label: 'Community support' },
     ],
-    feeLine: 'Accept Pi payments — 5% fee',
+    feeLine: 'PegPay checkout — 0% fee, paid in Pi',
     cta: 'Sign in with Pi',
   },
   {
@@ -58,7 +58,7 @@ export const PLAN_TIERS: PlanTier[] = [
       { label: 'Optional IPFS pin' },
       { label: 'Priority support' },
     ],
-    feeLine: 'Accept Pi payments — 3% fee, more in your pocket',
+    feeLine: 'PegPay checkout — 0% fee, paid in Pi',
     cta: 'Upgrade with Pi',
   },
   {
@@ -76,7 +76,7 @@ export const PLAN_TIERS: PlanTier[] = [
       { label: 'Full analytics dashboard', soon: true },
       { label: 'Priority support' },
     ],
-    feeLine: 'Accept Pi payments — 1.5% fee + paywall tools',
+    feeLine: 'PegPay checkout — 0% fee, paid in Pi',
     cta: 'Upgrade with Pi',
     popular: true,
   },
@@ -86,7 +86,7 @@ export const PLAN_TIERS: PlanTier[] = [
     eyebrow: 'Make money & scale',
     catalogKey: 'TIER4',
     usd: 350,
-    headline: 'Team, API, lowest Pi fees, and a featured spot in the marketplace.',
+    headline: 'Team tools, API access, and a featured spot in the marketplace.',
     features: [
       { label: 'Unlimited projects' },
       { label: '50 GB storage' },
@@ -95,8 +95,7 @@ export const PLAN_TIERS: PlanTier[] = [
       { label: 'API access + CLI', soon: true },
       { label: 'Featured marketplace listing', soon: true },
     ],
-    feeLine: 'Accept Pi payments — best rate, 0.5%',
-    feeGreen: true,
+    feeLine: 'PegPay checkout — 0% fee, paid in Pi',
     cta: 'Upgrade with Pi',
   },
 ];

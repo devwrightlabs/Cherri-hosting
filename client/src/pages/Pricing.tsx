@@ -491,10 +491,6 @@ function TierCardContent({
   payingTier,
   onUpgrade,
 }: TierCardContentProps) {
-  // Business renders its fee line in --live green; the rest stay ink so gold
-  // is reserved for the highlighted Pro card only.
-  const feeClass = tier.feeGreen ? 'text-live' : 'text-ink';
-
   const isAnnual = billingPeriod === 'annual';
   const isPaid = tier.usd > 0;
   const multiplier = isAnnual ? ANNUAL_MULTIPLIER : 1;
@@ -548,34 +544,38 @@ function TierCardContent({
         <p className="text-ink-mut text-sm mt-2 leading-snug">{tier.headline}</p>
       </div>
 
-      <ul className="space-y-2.5 flex-1">
-        {tier.features.map((f) => (
-          <li key={f.label} className="flex items-center gap-2 text-sm">
-            <span className={`shrink-0 ${f.soon ? 'text-ink-mut' : 'text-live'}`}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M20 6 9 17l-5-5" />
-              </svg>
-            </span>
-            <span className={f.soon ? 'text-ink-mut' : 'text-ink'}>{f.label}</span>
-            {f.soon && (
-              <span className="ml-auto shrink-0 rounded-full border border-hairline px-1.5 py-0.5 text-[12px] font-medium uppercase tracking-wide text-ink-mut">
-                Soon
+      <div className="flex-1">
+        <ul className="space-y-2.5">
+          {tier.features.filter((f) => !f.soon).map((f) => (
+            <li key={f.label} className="flex items-center gap-2 text-sm">
+              <span className="shrink-0 text-live">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M20 6 9 17l-5-5" />
+                </svg>
               </span>
-            )}
-          </li>
-        ))}
-      </ul>
+              <span className="text-ink">{f.label}</span>
+            </li>
+          ))}
+        </ul>
+        {tier.features.some((f) => f.soon) && (
+          <p className="mt-3 text-xs leading-relaxed text-ink-mut" data-plan-roadmap={tier.key}>
+            <span className="font-semibold uppercase tracking-[0.12em]">Roadmap</span>
+            {' · '}
+            {tier.features.filter((f) => f.soon).map((f) => f.label).join(' · ')}
+          </p>
+        )}
+      </div>
 
-      {/* Fee line — the upgrade driver, always shown */}
-      <div className="flex items-center gap-2 rounded-xl border border-hairline bg-surface-800/60 px-3.5 py-2.5">
-        <span className={`shrink-0 ${feeClass}`}>
+      {/* PegPay fee line — the same 0% message on every plan */}
+      <div className="flex items-center gap-2 rounded-xl border border-hairline bg-surface-800/60 px-3.5 py-2.5" data-plan-fee={tier.key}>
+        <span className="shrink-0 text-live">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
             <line x1="19" y1="5" x2="5" y2="19" />
             <circle cx="6.5" cy="6.5" r="2.5" />
             <circle cx="17.5" cy="17.5" r="2.5" />
           </svg>
         </span>
-        <span className={`text-xs ${feeClass}`}>{tier.feeLine}</span>
+        <span className="text-xs text-ink">{tier.feeLine}</span>
       </div>
 
       {isAuthenticated ? (
