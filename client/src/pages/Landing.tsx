@@ -219,8 +219,6 @@ export default function Landing() {
                         tier={tier}
                         monthlyPi={tier.catalogKey ? livePi?.[tier.catalogKey] : undefined}
                         isEstimate={isEstimate}
-                        signIn={signIn}
-                        isLoading={isLoading}
                         isAuthenticated={isAuthenticated}
                       />
                     </div>
@@ -231,8 +229,6 @@ export default function Landing() {
                       tier={tier}
                       monthlyPi={tier.catalogKey ? livePi?.[tier.catalogKey] : undefined}
                       isEstimate={isEstimate}
-                      signIn={signIn}
-                      isLoading={isLoading}
                       isAuthenticated={isAuthenticated}
                     />
                   </div>
@@ -266,15 +262,11 @@ function TierContent({
   monthlyPi,
   isEstimate,
   isAuthenticated,
-  signIn,
-  isLoading,
 }: {
   tier: PlanTier;
   monthlyPi?: number;
   isEstimate: boolean;
   isAuthenticated: boolean;
-  signIn: () => void;
-  isLoading: boolean;
 }) {
   const isPaid = tier.usd > 0;
   const piReady = typeof monthlyPi === 'number' && Number.isFinite(monthlyPi);
@@ -331,12 +323,11 @@ function TierContent({
           </Button>
       ) : (
         <Button
+          to="/pricing"
           variant={tier.popular ? 'primary' : 'secondary'}
           className="w-full justify-center"
-          onClick={signIn}
-          isLoading={isLoading}
         >
-          Sign in with Pi
+          Explore plans
         </Button>
       )}
     </div>
