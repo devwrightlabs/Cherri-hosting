@@ -300,23 +300,27 @@ function TierContent({
           )}
         </div>
       </div>
-      <ul className="space-y-2">
-        {tier.features.map((f) => (
-          <li key={f.label} className="flex items-center gap-2 text-sm">
-            <span className={`shrink-0 ${f.soon ? 'text-ink-mut' : 'text-live'}`}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M20 6 9 17l-5-5" />
-              </svg>
-            </span>
-            <span className={f.soon ? 'text-ink-mut' : 'text-ink'}>{f.label}</span>
-            {f.soon && (
-              <span className="ml-auto shrink-0 rounded-full border border-hairline px-1.5 py-0.5 text-[12px] font-medium uppercase tracking-wide text-ink-mut">
-                Soon
+      <div>
+        <ul className="space-y-2">
+          {tier.features.filter((f) => !f.soon).map((f) => (
+            <li key={f.label} className="flex items-center gap-2 text-sm">
+              <span className="shrink-0 text-live">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M20 6 9 17l-5-5" />
+                </svg>
               </span>
-            )}
-          </li>
-        ))}
-      </ul>
+              <span className="text-ink">{f.label}</span>
+            </li>
+          ))}
+        </ul>
+        {tier.features.some((f) => f.soon) && (
+          <p className="mt-3 text-xs leading-relaxed text-ink-mut" data-plan-roadmap={tier.key}>
+            <span className="font-semibold uppercase tracking-[0.12em]">Roadmap</span>
+            {' · '}
+            {tier.features.filter((f) => f.soon).map((f) => f.label).join(' · ')}
+          </p>
+        )}
+      </div>
       {isAuthenticated ? (
         <Button to="/dashboard" variant={tier.popular ? 'primary' : 'secondary'} className="w-full justify-center">
             Go to dashboard

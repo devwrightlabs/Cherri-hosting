@@ -34,14 +34,31 @@ test('homepage and pricing share the four USD-pegged plan names and anchors', ()
   assert.match(pricing, /from '\.\.\/lib\/pricingCatalog'/);
 });
 
-test('Pi domain features stay Soon on both homepage and pricing', () => {
+test('unshipped Pi domain features stay flagged and render as one compact Roadmap note', () => {
   const catalog = read('src/lib/pricingCatalog.ts');
   assert.match(catalog, /5 Pi domains/);
   assert.match(catalog, /soon:\s*true/);
-  const landing = read('src/pages/Landing.tsx');
-  assert.match(landing, /Soon/);
-  assert.equal(landing.includes("'5 Pi domains'"), false);
-  assert.equal(landing.includes("'Multi-domain mapping'"), false);
+  for (const file of ['src/pages/Landing.tsx', 'src/pages/Pricing.tsx']) {
+    const src = read(file);
+    assert.match(src, /Roadmap/);
+    assert.match(src, /data-plan-roadmap/);
+    // No per-feature "Soon" chips on pricing cards.
+    assert.equal(/\n\s*Soon\s*\n/.test(src), false, `${file} still renders a Soon chip`);
+    assert.equal(src.includes("'5 Pi domains'"), false);
+    assert.equal(src.includes("'Multi-domain mapping'"), false);
+  }
+});
+
+test('pricing card fee copy matches the PegPay 0% fee message on every plan', () => {
+  const catalog = read('src/lib/pricingCatalog.ts');
+  const feeLines = catalog.match(/feeLine: '[^']*'/g) ?? [];
+  assert.equal(feeLines.length, 4);
+  for (const line of feeLines) {
+    assert.equal(line, "feeLine: 'PegPay checkout — 0% fee, paid in Pi'");
+  }
+  assert.equal(/[1-9]\d*(\.\d+)?% fee/.test(catalog), false);
+  assert.equal(/lowest Pi fees/i.test(catalog), false);
+  assert.equal(catalog.includes('feeGreen'), false);
 });
 
 test('pricing FAQ describes Cloudflare Edge as default and IPFS as optional', () => {
