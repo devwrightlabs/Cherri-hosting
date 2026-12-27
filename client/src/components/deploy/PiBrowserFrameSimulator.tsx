@@ -7,6 +7,7 @@ import {
   frameCallouts,
   frameScale,
   getFramePreset,
+  livePreviewSandbox,
   measurePreviewDocument,
   type FrameMetrics,
   type PiBrowserFrameId,
@@ -85,7 +86,8 @@ function DeviceFrame({
               ref={iframeRef}
               title={`Pi Browser live preview at ${preset.label}`}
               src={liveUrl}
-              sandbox="allow-scripts allow-forms"
+              sandbox={livePreviewSandbox(liveUrl, typeof window !== 'undefined' ? window.location.origin : null)}
+              data-preview-origin="live"
               referrerPolicy="no-referrer"
               className="block w-full border-0 bg-white"
               style={{ height: contentHeight - (preset.safeAreaTop - 20) }}
@@ -326,8 +328,9 @@ export default function PiBrowserFrameSimulator() {
       )}
       {liveUrl && (
         <p className="text-xs leading-relaxed text-ink-mut">
-          Live preview runs the deployed page. If the frame stays blank, that site blocks embedding; use Preview my HTML
-          instead. Tap-target measurements only run on uploaded HTML.
+          Live preview runs the deployed page inside this frame. If it stays blank, the page may have failed to load, or
+          that site may send its own headers that refuse embedding. Open the URL in a new tab to check, or use Preview my
+          HTML instead. Tap-target measurements only run on uploaded HTML.
         </p>
       )}
 

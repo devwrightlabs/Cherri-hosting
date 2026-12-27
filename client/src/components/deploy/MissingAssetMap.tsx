@@ -3,11 +3,17 @@ import { AlertTriangle, CheckCircle2, FileSearch } from 'lucide-react';
 import {
   SAMPLE_BROKEN_ASSET_BUNDLE,
   buildMissingAssetMap,
+  bundlePathForEntry,
+  entriesFromDrop,
+  isOversizedTextFile,
   missingAssetFixHint,
-  normalizeBundlePath,
+  skippedLargeFilesNotice,
   type AssetBundleFile,
   type AssetMapReport,
+  type PickedBundleEntry,
 } from '../../lib/missingAssetMap';
+import { isZipFileName, readZipBundle } from '../../lib/zipBundle';
+import { normalizeBundlePath } from '../../lib/missingAssetMap';
 
 const TEXT_FILE = /\.(html?|css)$/i;
 const MAX_TEXT_BYTES = 2 * 1024 * 1024;
@@ -24,28 +30,82 @@ export default function MissingAssetMap() {
   const fileRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
 
-  async function readSelection(list: File[]) {
+  const [skippedNotice, setSkippedNotice] = useState('');
+  const [dragging, setDragging] = useState(false);
+
+  async function readSelection(list: PickedBundleEntry[]) {
     if (list.length === 0) return;
     setLoading(true);
     setError('');
     try {
       const files: AssetBundleFile[] = [];
-      for (const file of list) {
-        const path = normalizeBundlePath(
-          (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
-        );
-        if (TEXT_FILE.test(path) && file.size <= MAX_TEXT_BYTES) {
+      const skipped: string[] = [];
+      const expanded: Array<PickedBundleEntry & { zipText?: string; zipListedOnly?: boolean }> = [];
+      let zipCount = 0;
+      for (const entry of list) {
+        if (!isZipFileName(entry.file.name)) {
+          expanded.push(entry);
+          continue;
+        }
+        // A .zip keeps the folder paths that a plain "Check files" pick loses.
+        zipCount += 1;
+        const zipped = await readZipBundle(await entry.file.arrayBuffer(), MAX_TEXT_BYTES);
+        for (const z of zipped) {
+          if (isOversizedTextFile(z.path, z.size)) skipped.push(normalizeBundlePath(z.path));
+          expanded.push({
+            file: new File([z.text ?? ''], z.path.split('/').pop() || z.path),
+            path: z.path,
+            zipText: z.text,
+            zipListedOnly: typeof z.text !== 'string',
+          });
+        }
+      }
+      for (const entry of expanded) {
+        const file = entry.file;
+        const path = bundlePathForEntry(entry);
+        if (entry.zipListedOnly) {
+          files.push({ path });
+          continue;
+        }
+        if (typeof entry.zipText === 'string') {
+          files.push({ path, content: entry.zipText });
+          continue;
+        }
+        if (isOversizedTextFile(path, file.size)) {
+          skipped.push(path);
+          files.push({ path });
+        } else if (TEXT_FILE.test(path) && file.size <= MAX_TEXT_BYTES) {
           files.push({ path, content: await file.text() });
         } else {
           files.push({ path });
         }
       }
       setReport(buildMissingAssetMap(files));
-      setSourceName(list.length + ' file' + (list.length === 1 ? '' : 's') + ' checked');
+      setSkippedNotice(skippedLargeFilesNotice(skipped));
+      setSourceName(
+        zipCount > 0
+          ? files.length + ' file' + (files.length === 1 ? '' : 's') + ' checked from ' + zipCount + ' ZIP'
+          : list.length + ' file' + (list.length === 1 ? '' : 's') + ' checked',
+      );
     } catch {
-      setError('Could not read those files. Choose the folder again.');
+      setError('Could not read those files. If this is a ZIP, re-export it without a password and try again, or use Check a folder.');
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleDrop(e: React.DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    setDragging(false);
+    try {
+      const entries = await entriesFromDrop(e.dataTransfer);
+      if (entries.length === 0) {
+        setError('Nothing to check was dropped. Drop a site folder or files, or use the buttons above.');
+        return;
+      }
+      await readSelection(entries);
+    } catch {
+      setError('Could not read what was dropped. Use "Check a folder" instead.');
     }
   }
 
@@ -82,6 +142,23 @@ export default function MissingAssetMap() {
           Check files
         </button>
       </div>
+      <div
+        data-testid="missing-asset-dropzone"
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          void handleDrop(e);
+        }}
+        className={`rounded-xl border border-dashed px-3 py-3 text-xs leading-relaxed ${
+          dragging ? 'border-[#0FB5AE] bg-[#0FB5AE]/10 text-ink' : 'border-hairline bg-surface-800/40 text-ink-mut'
+        }`}
+      >
+        Or drop a site folder or files here. Dropped folders, and a site .zip chosen with Check files, keep their folder
+        paths, so links like css/style.css still match.
+      </div>
       <input
         ref={folderRef}
         type="file"
@@ -94,7 +171,7 @@ export default function MissingAssetMap() {
         onChange={(e) => {
           const list = Array.from(e.target.files ?? []);
           e.target.value = '';
-          void readSelection(list);
+          void readSelection(list.map((file) => ({ file })));
         }}
       />
       <input
@@ -106,7 +183,7 @@ export default function MissingAssetMap() {
         onChange={(e) => {
           const list = Array.from(e.target.files ?? []);
           e.target.value = '';
-          void readSelection(list);
+          void readSelection(list.map((file) => ({ file })));
         }}
       />
       <button
@@ -114,6 +191,7 @@ export default function MissingAssetMap() {
         onClick={() => {
           setReport(buildMissingAssetMap(SAMPLE_BROKEN_ASSET_BUNDLE));
           setSourceName('Sample broken bundle');
+          setSkippedNotice('');
           setError('');
         }}
         className="inline-flex min-h-[44px] items-center text-xs font-medium text-[#0FB5AE] underline underline-offset-4"
@@ -124,6 +202,11 @@ export default function MissingAssetMap() {
       {loading && (
         <p className="text-xs text-ink-mut" role="status">
           Reading your files…
+        </p>
+      )}
+      {skippedNotice && (
+        <p className="text-xs leading-relaxed text-amber-300" role="status" data-testid="missing-asset-skipped">
+          {skippedNotice}
         </p>
       )}
       {error && (
@@ -172,6 +255,7 @@ export default function MissingAssetMap() {
             onClick={() => {
               setReport(buildMissingAssetMap([]));
               setSourceName('');
+              setSkippedNotice('');
             }}
             className="inline-flex min-h-[44px] items-center text-xs font-medium text-ink-mut underline underline-offset-4"
           >

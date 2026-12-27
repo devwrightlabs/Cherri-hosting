@@ -221,3 +221,95 @@ export const SAMPLE_BROKEN_ASSET_BUNDLE: AssetBundleFile[] = [
   { path: 'css/theme.css', content: 'h1 { color: #0FB5AE; }' },
   { path: 'images/logo.svg', content: '<svg xmlns="http://www.w3.org/2000/svg"></svg>' },
 ];
+
+export const MAX_ASSET_TEXT_BYTES = 2 * 1024 * 1024;
+const TEXT_FILE_FOR_SCAN = /\.(html?|css)$/i;
+
+export interface PickedBundleEntry {
+  file: File;
+  /** Path relative to the dropped/selected folder, when known. */
+  path?: string;
+}
+
+/**
+ * Keep folder paths whenever they are known: an explicit path from a dropped
+ * folder, then the directory picker's webkitRelativePath, then the bare name.
+ */
+export function bundlePathForEntry(entry: PickedBundleEntry): string {
+  const explicit = (entry.path || '').trim();
+  const relative = ((entry.file as File & { webkitRelativePath?: string }).webkitRelativePath || '').trim();
+  return normalizeBundlePath(explicit || relative || entry.file.name);
+}
+
+export function isOversizedTextFile(path: string, size: number): boolean {
+  return TEXT_FILE_FOR_SCAN.test(path) && size > MAX_ASSET_TEXT_BYTES;
+}
+
+export function skippedLargeFilesNotice(paths: string[]): string {
+  if (paths.length === 0) return '';
+  const shown = paths.slice(0, 5).join(', ');
+  const more = paths.length > 5 ? ` and ${paths.length - 5} more` : '';
+  const noun = paths.length === 1 ? 'file' : 'files';
+  const verb = paths.length === 1 ? 'was' : 'were';
+  return `${paths.length} HTML/CSS ${noun} over 2 MB ${verb} skipped and not checked for broken links: ${shown}${more}. Split or minify ${paths.length === 1 ? 'it' : 'them'} and check again.`;
+}
+
+type FsEntry = {
+  isFile: boolean;
+  isDirectory: boolean;
+  name: string;
+  file?: (ok: (f: File) => void, err: (e: unknown) => void) => void;
+  createReader?: () => { readEntries: (ok: (e: FsEntry[]) => void, err: (e: unknown) => void) => void };
+};
+
+async function readAllDirectoryEntries(dir: FsEntry): Promise<FsEntry[]> {
+  const reader = dir.createReader?.();
+  if (!reader) return [];
+  const all: FsEntry[] = [];
+  for (;;) {
+    const batch = await new Promise<FsEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
+    if (batch.length === 0) return all;
+    all.push(...batch);
+  }
+}
+
+async function walkDirectory(dir: FsEntry, basePath: string, out: PickedBundleEntry[], depth: number): Promise<void> {
+  for (const child of await readAllDirectoryEntries(dir)) {
+    const childPath = basePath ? `${basePath}/${child.name}` : child.name;
+    if (child.isFile && child.file) {
+      const file = await new Promise<File>((resolve, reject) => child.file!(resolve, reject));
+      out.push({ file, path: childPath });
+    } else if (child.isDirectory && depth < 16) {
+      if (child.name === 'node_modules' || child.name === '.git') continue;
+      await walkDirectory(child, childPath, out, depth + 1);
+    }
+  }
+}
+
+/**
+ * Read a drop, walking dropped folders so files keep their folder paths
+ * ("Check files" otherwise only ever sees bare file names).
+ */
+export async function entriesFromDrop(dataTransfer: DataTransfer): Promise<PickedBundleEntry[]> {
+  const items = Array.from(dataTransfer.items ?? []);
+  const roots: FsEntry[] = [];
+  for (const item of items) {
+    if (item.kind !== 'file') continue;
+    const entry = (item as DataTransferItem & { webkitGetAsEntry?: () => FsEntry | null }).webkitGetAsEntry?.();
+    if (entry) roots.push(entry);
+  }
+  if (roots.length === 0) {
+    return Array.from(dataTransfer.files ?? []).map((file) => ({ file }));
+  }
+  const out: PickedBundleEntry[] = [];
+  for (const root of roots) {
+    if (root.isDirectory) {
+      // Keep the dropped folder's own name, like the folder picker's webkitRelativePath does.
+      await walkDirectory(root, root.name, out, 0);
+    } else if (root.isFile && root.file) {
+      const file = await new Promise<File>((resolve, reject) => root.file!(resolve, reject));
+      out.push({ file, path: root.name });
+    }
+  }
+  return out;
+}

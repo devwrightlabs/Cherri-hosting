@@ -213,3 +213,33 @@ export function analyzePreviewSource(html: string): SourceFitCheck[] {
 }
 
 export type SimulatorCompareMode = 'single' | 'both';
+
+/**
+ * Sandbox for the live URL preview iframe.
+ *
+ * Cross-origin previews on the trusted *.pages.dev / *.pinet.com allowlist get
+ * allow-same-origin so apps that use localStorage, sessionStorage, or cookies
+ * still render. A preview on Cherri's own origin never gets allow-same-origin
+ * together with allow-scripts, because that combination would let same-origin
+ * content escape the sandbox and reach the Cherri page.
+ */
+export const LIVE_PREVIEW_SANDBOX_STRICT = 'allow-scripts allow-forms';
+export const LIVE_PREVIEW_SANDBOX_CROSS_ORIGIN = 'allow-scripts allow-forms allow-same-origin';
+
+export function livePreviewSandbox(liveUrl: string, parentOrigin: string | null | undefined): string {
+  try {
+    const target = new URL(liveUrl);
+    if (target.protocol !== 'https:') return LIVE_PREVIEW_SANDBOX_STRICT;
+    const host = target.hostname.toLowerCase();
+    const trusted =
+      (host.endsWith('.pages.dev') && host.length > '.pages.dev'.length) ||
+      (host.endsWith('.pinet.com') && host.length > '.pinet.com'.length);
+    if (!trusted) return LIVE_PREVIEW_SANDBOX_STRICT;
+    if (!parentOrigin) return LIVE_PREVIEW_SANDBOX_STRICT;
+    const parent = new URL(parentOrigin);
+    if (parent.origin === target.origin) return LIVE_PREVIEW_SANDBOX_STRICT;
+    return LIVE_PREVIEW_SANDBOX_CROSS_ORIGIN;
+  } catch {
+    return LIVE_PREVIEW_SANDBOX_STRICT;
+  }
+}
