@@ -3,6 +3,13 @@ import { User, PiAuthResult, PiPaymentDTO } from '../types';
 import { authApi, paymentsApi } from '../lib/api';
 import { usePiSDK } from './PiSDKProvider';
 import { getEnv } from '../lib/piEnv';
+import {
+  clearExplicitSignOut,
+  hasExplicitSignOut,
+  markExplicitSignOut,
+  shouldAutoSignIn,
+  SIGN_OUT_FAILED_MESSAGE,
+} from '../lib/explicitSignOut';
 
 interface AuthContextValue {
   user: User | null;
@@ -11,7 +18,9 @@ interface AuthContextValue {
   sessionError?: boolean;
   isLoading: boolean;
   signIn: (opts?: { silent?: boolean }) => Promise<void>;
-  signOut: () => void;
+  /** Error from the last sign-out attempt (server session could not be cleared). */
+  signOutError?: string | null;
+  signOut: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
 
@@ -40,6 +49,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     () => Boolean(localStorage.getItem('pi_access_token')),
   );
   const [sessionError, setSessionError] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+  // Set synchronously on explicit sign-out so the auto sign-in effect cannot
+  // race ahead of the persisted marker.
+  const explicitSignOutRef = useRef(hasExplicitSignOut());
 
   // Prevent the auto-sign-in from firing more than once per SDK ready event.
   const autoSignInAttempted = useRef(false);
@@ -70,7 +83,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signIn = useCallback(async (opts?: { silent?: boolean }) => {
     if (!window.Pi) throw new Error('Pi SDK not ready');
-    if (!opts?.silent) setIsLoading(true);
+    if (!opts?.silent) {
+      // A manual sign-in restores normal behavior, including silent restore later.
+      explicitSignOutRef.current = false;
+      clearExplicitSignOut();
+      setSignOutError(null);
+      setIsLoading(true);
+    }
 
     let authResult: PiAuthResult | null = null;
 
@@ -112,7 +131,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // dialog (username scope). Outside Pi Browser the call fails silently and
   // the user can sign in manually via the button.
   useEffect(() => {
-    if (sdkState !== 'ready' || token || autoSignInAttempted.current) return;
+    if (
+      !shouldAutoSignIn({
+        sdkReady: sdkState === 'ready',
+        hasToken: Boolean(token),
+        alreadyAttempted: autoSignInAttempted.current,
+        explicitSignOut: explicitSignOutRef.current || hasExplicitSignOut(),
+      })
+    )
+      return;
     autoSignInAttempted.current = true;
     signIn({ silent: true }).catch(() => {
       // Failure is expected outside Pi Browser — reset so the button works.
@@ -120,11 +147,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   }, [sdkState, token, signIn]);
 
-  const signOut = useCallback(() => {
+  const signOut = useCallback(async () => {
+    setSignOutError(null);
+    // Clear the server session (HttpOnly cherri_session cookie) first. If that
+    // fails, keep the user signed in and say so, rather than showing a
+    // signed-out screen while the server session is still valid.
+    try {
+      await authApi.signOut();
+    } catch {
+      setSignOutError(SIGN_OUT_FAILED_MESSAGE);
+      return;
+    }
     localStorage.removeItem('pi_access_token');
+    explicitSignOutRef.current = true;
+    markExplicitSignOut();
     setToken(null);
     setUser(null);
-    autoSignInAttempted.current = false;
+    // Do not let the silent auto sign-in fire again after an explicit sign-out.
+    autoSignInAttempted.current = true;
   }, []);
 
   const refreshUser = useCallback(async () => {
@@ -147,6 +187,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isLoading: isLoading || (!!token && !user && !sessionError),
         signIn,
         signOut,
+        signOutError,
         refreshUser,
       }}
     >

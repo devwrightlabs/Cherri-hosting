@@ -48,7 +48,7 @@ const FAQ = PRICING_FAQ;
 export default function Pricing() {
   const { pathname, hash } = useLocation();
   const highlightedTier = matchTierHash(hash, TIERS);
-  const { user, isAuthenticated, refreshUser, signOut } = useAuth();
+  const { user, isAuthenticated, refreshUser, signOut, signOutError } = useAuth();
   const { success, error: toastError } = useToast();
   const [subData, setSubData] = useState<SubscriptionData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -245,6 +245,11 @@ export default function Pricing() {
               Sign out
             </Button>
           </div>
+          {signOutError && (
+            <p className="mt-3 text-sm text-red-400" role="alert" data-signout-error>
+              {signOutError}
+            </p>
+          )}
         </Card>
       )}
 

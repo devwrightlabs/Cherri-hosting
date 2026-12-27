@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { usePiSDK } from '../providers/PiSDKProvider';
 import { usePiAuth } from '../hooks/usePiAuth';
+import { useAuth } from '../providers/AuthProvider';
 import Button from './ui/Button';
 import Spinner from './ui/Spinner';
 
@@ -36,6 +37,7 @@ export interface PiAuthProps {
 export default function PiAuth({ onSuccess, className = '' }: PiAuthProps) {
   const { state: sdkState, retry: retrySDK } = usePiSDK();
   const { isAuthenticated, isLoading, error: authError, signIn, signOut } = usePiAuth();
+  const { signOutError } = useAuth();
 
   const [timedOut, setTimedOut] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -135,11 +137,16 @@ export default function PiAuth({ onSuccess, className = '' }: PiAuthProps) {
   // ── Already authenticated ────────────────────────────────────────────────────
   if (isAuthenticated) {
     return (
-      <div className={`flex items-center gap-3 ${className}`}>
+      <div className={`flex flex-wrap items-center gap-3 ${className}`}>
         <span className="text-surface-400 text-sm">Signed in with Pi ✓</span>
         <Button variant="ghost" size="sm" onClick={signOut}>
           Sign out
         </Button>
+        {signOutError && (
+          <p className="w-full text-sm text-red-400" role="alert" data-signout-error>
+            {signOutError}
+          </p>
+        )}
       </div>
     );
   }
