@@ -5,12 +5,15 @@ interface UsePiAuthReturn {
   isAuthenticated: boolean;
   isLoading: boolean;
   error: string | null;
+  /** Notice from the auth provider (slow Pi prompt hint, or Pi Browser fallback). */
+  notice: string | null;
+  needsPiBrowser: boolean;
   signIn: () => Promise<void>;
   signOut: () => void;
 }
 
 export function usePiAuth(): UsePiAuthReturn {
-  const { isAuthenticated, isLoading, signIn: contextSignIn, signOut } = useAuth();
+  const { isAuthenticated, isLoading, signIn: contextSignIn, signOut, signInNotice, signInNeedsPiBrowser } = useAuth();
   const [error, setError] = useState<string | null>(null);
 
   const signIn = useCallback(async () => {
@@ -23,5 +26,5 @@ export function usePiAuth(): UsePiAuthReturn {
     }
   }, [contextSignIn]);
 
-  return { isAuthenticated, isLoading, error, signIn, signOut };
+  return { isAuthenticated, isLoading, error, notice: signInNotice ?? null, needsPiBrowser: Boolean(signInNeedsPiBrowser), signIn, signOut };
 }

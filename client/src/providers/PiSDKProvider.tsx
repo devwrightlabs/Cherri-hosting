@@ -25,6 +25,20 @@ const MAX_RETRIES = 5;
 const TIMEOUT_MS = 10_000;
 const BASE_RETRY_DELAY_MS = 1_000;
 const MAX_RETRY_DELAY_MS = 30_000;
+/** Pi.init() itself can hang; never leave the boot screen spinning forever. */
+const INIT_TIMEOUT_MS = 8_000;
+/** Hard cap on the whole boot sequence (load + init + retries). */
+const BOOT_DEADLINE_MS = 20_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  }) as Promise<T>;
+}
 
 function loadPiSDKScript(): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -73,7 +87,11 @@ async function initWithRetry(attempt = 0): Promise<void> {
     await loadPiSDKScript();
     // Pi.init() may return a Promise — always await it so authentication
     // never starts before initialisation fully completes.
-    await Promise.resolve(window.Pi!.init(piInitOptions()));
+    await withTimeout(
+      Promise.resolve(window.Pi!.init(piInitOptions())),
+      INIT_TIMEOUT_MS,
+      'Pi SDK init timeout',
+    );
   } catch (err) {
     if (attempt < MAX_RETRIES) {
       const delay = Math.min(BASE_RETRY_DELAY_MS * Math.pow(2, attempt), MAX_RETRY_DELAY_MS);
@@ -94,7 +112,7 @@ export function PiSDKProvider({ children }: { children: React.ReactNode }) {
     setState('loading');
 
     try {
-      await initWithRetry();
+      await withTimeout(initWithRetry(), BOOT_DEADLINE_MS, 'Pi SDK boot timeout');
       setState('ready');
     } catch {
       setState('error');
