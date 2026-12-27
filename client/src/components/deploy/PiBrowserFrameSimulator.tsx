@@ -12,7 +12,13 @@ import {
   type FrameMetrics,
   type PiBrowserFrameId,
 } from '../../lib/piBrowserFramePresets';
-import { isAllowedLiveInspectUrl, normalizeLiveInspectInput } from '../../lib/liveReadinessInspect';
+import {
+  isAllowedLiveInspectUrl,
+  isLiveInspectResult,
+  normalizeLiveInspectInput,
+  previewFramingDecision,
+  type PreviewFramingDecision,
+} from '../../lib/liveReadinessInspect';
 
 const PI_BAR_HEIGHT = 48;
 
@@ -22,6 +28,7 @@ function DeviceFrame({
   liveUrl,
   showSafeAreas,
   available,
+  embedBlocked,
   onMetrics,
 }: {
   presetId: PiBrowserFrameId;
@@ -29,6 +36,7 @@ function DeviceFrame({
   liveUrl: string | null;
   showSafeAreas: boolean;
   available: number;
+  embedBlocked?: boolean;
   onMetrics?: (m: FrameMetrics | null) => void;
 }) {
   const preset = getFramePreset(presetId);
@@ -81,7 +89,15 @@ function DeviceFrame({
             </span>
             <span className="text-xs text-ink-mut">•••</span>
           </div>
-          {liveUrl ? (
+          {liveUrl && embedBlocked ? (
+            <div
+              data-testid="live-preview-blocked"
+              className="flex items-center justify-center bg-white px-4 text-center text-sm text-[#0F1117]"
+              style={{ height: contentHeight - (preset.safeAreaTop - 20) }}
+            >
+              This site refuses to be shown inside Cherri. Use Open in new tab.
+            </div>
+          ) : liveUrl ? (
             <iframe
               ref={iframeRef}
               title={`Pi Browser live preview at ${preset.label}`}
@@ -144,6 +160,8 @@ export default function PiBrowserFrameSimulator() {
   const [liveInput, setLiveInput] = useState('');
   const [liveUrl, setLiveUrl] = useState<string | null>(null);
   const [liveError, setLiveError] = useState('');
+  const [framing, setFraming] = useState<PreviewFramingDecision | null>(null);
+  const inspectSeq = useRef(0);
   const wrapRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -194,6 +212,8 @@ export default function PiBrowserFrameSimulator() {
       }
       setHtml(text);
       setLiveUrl(null);
+      setFraming(null);
+      inspectSeq.current += 1;
       setSourceName(index.path);
       setLoadError('');
     } catch {
@@ -201,15 +221,47 @@ export default function PiBrowserFrameSimulator() {
     }
   }
 
-  function previewLiveUrl() {
+  async function previewLiveUrl() {
     const normalized = normalizeLiveInspectInput(liveInput);
     if (!isAllowedLiveInspectUrl(normalized)) {
-      setLiveError('Only public https://*.pages.dev and https://*.pinet.com URLs can be previewed here.');
+      setLiveError('Only public https://*.pages.dev, https://*.pinet.com, https://movebox.devwrightlabs.workers.dev, and https://scopelock.devwrightlabs.workers.dev URLs can be previewed here.');
       return;
     }
     setLiveError('');
     setLiveUrl(normalized);
     setSourceName(new URL(normalized).hostname);
+    const seq = ++inspectSeq.current;
+    setFraming({ framing: 'unknown', reason: 'Checking whether this site allows Cherri to show it inside the preview…' });
+    try {
+      const res = await fetch('/api/readiness/inspect?url=' + encodeURIComponent(normalized), {
+        headers: { accept: 'application/json' },
+      });
+      const body: unknown = await res.json().catch(() => null);
+      if (seq !== inspectSeq.current) return;
+      if (!res.ok || !isLiveInspectResult(body)) {
+        setFraming({
+          framing: 'unknown',
+          reason: 'Cherri could not check whether this site allows embedding. If the preview stays blank, open it in a new tab.',
+        });
+        return;
+      }
+      setFraming(
+        previewFramingDecision({
+          targetUrl: body.url || normalized,
+          embedderOrigin: window.location.origin,
+          csp: body.headers.csp,
+          xFrameOptions: body.headers.xFrameOptions,
+          status: body.status,
+          redirected: body.redirected,
+        }),
+      );
+    } catch {
+      if (seq !== inspectSeq.current) return;
+      setFraming({
+        framing: 'unknown',
+        reason: 'Cherri could not check whether this site allows embedding. If the preview stays blank, open it in a new tab.',
+      });
+    }
   }
 
   const callouts = frameCallouts(metrics, compareBoth ? getFramePreset('390x844') : preset);
@@ -327,11 +379,24 @@ export default function PiBrowserFrameSimulator() {
         </p>
       )}
       {liveUrl && (
-        <p className="text-xs leading-relaxed text-ink-mut">
-          Live preview runs the deployed page inside this frame. If it stays blank, the page may have failed to load, or
-          that site may send its own headers that refuse embedding. Open the URL in a new tab to check, or use Preview my
-          HTML instead. Tap-target measurements only run on uploaded HTML.
-        </p>
+        <div className="space-y-2">
+          <p className="text-xs leading-relaxed text-ink-mut" data-testid="live-preview-framing">
+            {framing?.framing === 'blocked'
+              ? framing.reason
+              : framing?.framing === 'unknown'
+                ? framing.reason
+                : 'Live preview runs the deployed page inside this frame. If it stays blank, open it in a new tab, or use Preview my HTML instead. Tap-target measurements only run on uploaded HTML.'}
+          </p>
+          <a
+            href={liveUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="live-preview-open-tab"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-hairline bg-surface-800 px-4 text-xs font-semibold text-ink hover:border-[#0FB5AE]/40"
+          >
+            Open in new tab
+          </a>
+        </div>
       )}
 
       {(html || liveUrl) && (
@@ -368,6 +433,7 @@ export default function PiBrowserFrameSimulator() {
               presetId="390x844"
               srcDoc={srcDoc}
               liveUrl={liveUrl}
+              embedBlocked={framing?.framing === 'blocked'}
               showSafeAreas={showSafeAreas}
               available={slotWidth}
               onMetrics={setMetrics}
@@ -376,6 +442,7 @@ export default function PiBrowserFrameSimulator() {
               presetId="375x812"
               srcDoc={srcDoc}
               liveUrl={liveUrl}
+              embedBlocked={framing?.framing === 'blocked'}
               showSafeAreas={showSafeAreas}
               available={slotWidth}
               onMetrics={setMetricsSmall}
@@ -387,6 +454,7 @@ export default function PiBrowserFrameSimulator() {
               presetId={presetId}
               srcDoc={srcDoc}
               liveUrl={liveUrl}
+              embedBlocked={framing?.framing === 'blocked'}
               showSafeAreas={showSafeAreas}
               available={available}
               onMetrics={setMetrics}

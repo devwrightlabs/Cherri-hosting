@@ -477,9 +477,74 @@ function readRequestSession(req) {
 }
 
 // ── Read-only live URL readiness inspection (SSRF-safe) ─────────────────────
-// Only public HTTPS *.pages.dev and *.pinet.com hosts may be fetched.
-const READINESS_INSPECT_ERROR = 'Only public *.pages.dev and *.pinet.com HTTPS URLs are allowed.';
+// Only public HTTPS *.pages.dev and *.pinet.com hosts, plus the two exact
+// DevWright workers.dev hosts, may be fetched. No workers.dev wildcard.
+const READINESS_INSPECT_ERROR = 'Only public *.pages.dev, *.pinet.com, and the MoveBox and ScopeLock workers.dev HTTPS URLs are allowed.';
+const READINESS_EXACT_WORKERS_HOSTS = new Set([
+  'movebox.devwrightlabs.workers.dev',
+  'scopelock.devwrightlabs.workers.dev',
+]);
 const READINESS_TIMEOUT_MS = 4500;
+// Inspector only needs to know whether the body is empty. Do not buffer an unbounded response.
+const READINESS_MAX_BODY_BYTES = 256 * 1024;
+
+function isReadinessRedirect(status) {
+  return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
+}
+
+async function readCappedInspectBody(res, limit) {
+  const declared = Number(res.headers.get('content-length'));
+  if (!res.body) {
+    return { nonEmpty: false, truncated: Number.isFinite(declared) && declared > limit };
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  let truncated = false;
+  let incomplete = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      const remaining = limit - total;
+      if (value.byteLength > remaining) {
+        if (remaining > 0) chunks.push(value.subarray(0, remaining));
+        total = limit;
+        truncated = true;
+        try { await reader.cancel(); } catch { /* ignore */ }
+        break;
+      }
+      chunks.push(value);
+      total += value.byteLength;
+      if (total >= limit) {
+        // Stop at the cap. One extra read would be needed to know if more bytes exist,
+        // so treat a body that fills the cap as truncated and cancel the rest.
+        truncated = true;
+        try { await reader.cancel(); } catch { /* ignore */ }
+        break;
+      }
+    }
+  } catch {
+    // The stream failed partway (connection dropped, timeout). Whatever was read
+    // is partial, so the inspection must not be reported as complete.
+    incomplete = true;
+  } finally {
+    try { reader.releaseLock(); } catch { /* ignore */ }
+  }
+  if (Number.isFinite(declared) && declared > limit) truncated = true;
+  let nonEmpty = truncated;
+  if (!nonEmpty && total > 0) {
+    const joined = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      joined.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    nonEmpty = new TextDecoder().decode(joined).trim().length > 0;
+  }
+  return { nonEmpty, truncated, incomplete };
+}
 
 function isIpLiteralHost(host) {
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return true;
@@ -512,7 +577,8 @@ function validateReadinessInspectUrl(raw) {
   if (isIpLiteralHost(host)) return { ok: false };
   if (!/^[a-z0-9.-]+$/.test(host) || host.includes('..') || host.startsWith('.') || host.startsWith('-')) return { ok: false };
   const allowed = (host.endsWith('.pages.dev') && host.length > '.pages.dev'.length) ||
-    (host.endsWith('.pinet.com') && host.length > '.pinet.com'.length);
+    (host.endsWith('.pinet.com') && host.length > '.pinet.com'.length) ||
+    READINESS_EXACT_WORKERS_HOSTS.has(host);
   if (!allowed) return { ok: false };
   return { ok: true, origin: 'https://' + host };
 }
@@ -527,21 +593,18 @@ async function fetchReadinessTarget(target) {
       signal: ctrl.signal,
       headers: { 'user-agent': 'CherriHosting-ReadinessInspector/1.0', accept: '*/*' },
     });
-    let nonEmpty = false;
-    try {
-      const text = await res.text();
-      nonEmpty = text.trim().length > 0;
-    } catch {
-      nonEmpty = false;
-    }
+    const body = await readCappedInspectBody(res, READINESS_MAX_BODY_BYTES);
     return {
       ok: true,
       status: res.status,
+      redirected: isReadinessRedirect(res.status),
       csp: res.headers.get('content-security-policy'),
       xFrameOptions: res.headers.get('x-frame-options'),
       xRobotsTag: res.headers.get('x-robots-tag'),
       contentType: res.headers.get('content-type'),
-      nonEmpty,
+      nonEmpty: body.nonEmpty,
+      bodyTruncated: body.truncated,
+      bodyIncomplete: body.incomplete,
     };
   } catch {
     return { ok: false };
@@ -577,8 +640,11 @@ async function readinessInspect(req, url) {
       contentType: root.contentType,
     },
     validationKey: key.ok
-      ? { status: key.status, contentType: key.contentType, nonEmpty: key.nonEmpty }
+      ? { status: key.status, contentType: key.contentType, nonEmpty: key.nonEmpty, incomplete: Boolean(key.bodyIncomplete) }
       : { status: 0, contentType: null, nonEmpty: false },
+    redirected: Boolean(root.redirected),
+    bodyTruncated: Boolean(root.bodyTruncated),
+    incomplete: Boolean(root.bodyIncomplete) || Boolean(key.ok && key.bodyIncomplete),
   });
 }
 
@@ -1061,7 +1127,7 @@ function looksLikeStaticFile(pathname) {
 }
 
 const PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=()';
-const CHERRI_CSP = "default-src 'self'; script-src 'self' https://sdk.minepi.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://socialchain.app; frame-src 'self' https://*.pages.dev https://*.pinet.com; frame-ancestors 'self' https://*.pinet.com https://*.minepi.com https://sandbox.minepi.com; base-uri 'self'; form-action 'self'";
+const CHERRI_CSP = "default-src 'self'; script-src 'self' https://sdk.minepi.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://socialchain.app; frame-src 'self' https://*.pages.dev https://*.pinet.com https://movebox.devwrightlabs.workers.dev https://scopelock.devwrightlabs.workers.dev; frame-ancestors 'self' https://*.pinet.com https://*.minepi.com https://sandbox.minepi.com; base-uri 'self'; form-action 'self'";
 
 function withPageHeaders(res, extra) {
   const out = new Response(res.body, res);
