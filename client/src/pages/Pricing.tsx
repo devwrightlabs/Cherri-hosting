@@ -559,7 +559,12 @@ function TierCardContent({
         </ul>
         {tier.features.some((f) => f.soon) && (
           <p className="mt-3 text-xs leading-relaxed text-ink-mut" data-plan-roadmap={tier.key}>
-            <span className="font-semibold uppercase tracking-[0.12em]">Roadmap</span>
+            <Link
+              to="/support"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center font-semibold uppercase tracking-[0.12em] underline"
+            >
+              Roadmap
+            </Link>
             {' · '}
             {tier.features.filter((f) => f.soon).map((f) => f.label).join(' · ')}
           </p>
