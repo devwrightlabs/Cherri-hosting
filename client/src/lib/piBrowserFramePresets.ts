@@ -226,6 +226,18 @@ export type SimulatorCompareMode = 'single' | 'both';
 export const LIVE_PREVIEW_SANDBOX_STRICT = 'allow-scripts allow-forms';
 export const LIVE_PREVIEW_SANDBOX_CROSS_ORIGIN = 'allow-scripts allow-forms allow-same-origin';
 
+/** Exact workers.dev hosts allowed in the live preview. No workers.dev wildcard. */
+export const LIVE_PREVIEW_WORKER_HOSTS = [
+  'movebox.devwrightlabs.workers.dev',
+  'scopelock.devwrightlabs.workers.dev',
+] as const;
+
+/** Cherri production plus every Pages preview deployment of cherri-hosting-app. */
+export function isCherriDeploymentHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, '');
+  return host === 'cherri-hosting-app.pages.dev' || host.endsWith('.cherri-hosting-app.pages.dev');
+}
+
 export function livePreviewSandbox(liveUrl: string, parentOrigin: string | null | undefined): string {
   try {
     const target = new URL(liveUrl);
@@ -233,8 +245,12 @@ export function livePreviewSandbox(liveUrl: string, parentOrigin: string | null 
     const host = target.hostname.toLowerCase();
     const trusted =
       (host.endsWith('.pages.dev') && host.length > '.pages.dev'.length) ||
-      (host.endsWith('.pinet.com') && host.length > '.pinet.com'.length);
+      (host.endsWith('.pinet.com') && host.length > '.pinet.com'.length) ||
+      (LIVE_PREVIEW_WORKER_HOSTS as readonly string[]).includes(host);
     if (!trusted) return LIVE_PREVIEW_SANDBOX_STRICT;
+    // Every Cherri deployment host stays restricted, including preview
+    // deployments that are a different origin from the page doing the preview.
+    if (isCherriDeploymentHost(host)) return LIVE_PREVIEW_SANDBOX_STRICT;
     if (!parentOrigin) return LIVE_PREVIEW_SANDBOX_STRICT;
     const parent = new URL(parentOrigin);
     if (parent.origin === target.origin) return LIVE_PREVIEW_SANDBOX_STRICT;

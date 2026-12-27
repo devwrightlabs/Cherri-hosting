@@ -204,7 +204,7 @@ export default function PiBrowserFrameSimulator() {
   function previewLiveUrl() {
     const normalized = normalizeLiveInspectInput(liveInput);
     if (!isAllowedLiveInspectUrl(normalized)) {
-      setLiveError('Only public https://*.pages.dev and https://*.pinet.com URLs can be previewed here.');
+      setLiveError('Only public https://*.pages.dev, https://*.pinet.com, https://movebox.devwrightlabs.workers.dev, and https://scopelock.devwrightlabs.workers.dev URLs can be previewed here.');
       return;
     }
     setLiveError('');

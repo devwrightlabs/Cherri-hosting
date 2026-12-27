@@ -5,7 +5,7 @@
  */
 
 export const LIVE_INSPECT_ALLOWLIST_ERROR =
-  'Only public *.pages.dev and *.pinet.com HTTPS URLs are allowed.';
+  'Only public *.pages.dev, *.pinet.com, and the MoveBox and ScopeLock workers.dev HTTPS URLs are allowed.';
 
 export interface LiveInspectResult {
   url: string;
@@ -41,7 +41,9 @@ export function isAllowedLiveInspectUrl(raw: string): boolean {
   if (!/^[a-z0-9.-]+$/.test(host) || host.includes('..')) return false;
   return (
     (host.endsWith('.pages.dev') && host.length > '.pages.dev'.length) ||
-    (host.endsWith('.pinet.com') && host.length > '.pinet.com'.length)
+    (host.endsWith('.pinet.com') && host.length > '.pinet.com'.length) ||
+    host === 'movebox.devwrightlabs.workers.dev' ||
+    host === 'scopelock.devwrightlabs.workers.dev'
   );
 }
 
