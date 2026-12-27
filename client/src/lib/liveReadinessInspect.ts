@@ -85,3 +85,135 @@ export function isLiveInspectResult(value: unknown): value is LiveInspectResult 
   const v = value as Record<string, unknown>;
   return typeof v.url === 'string' && typeof v.status === 'number' && !!v.headers && typeof v.headers === 'object';
 }
+
+
+export type PreviewFraming = 'allowed' | 'blocked' | 'unknown';
+
+export interface PreviewFramingDecision {
+  framing: PreviewFraming;
+  reason: string;
+}
+
+function headerValue(value: string | null | undefined): string {
+  return (value ?? '').replace(/[\r\n]+/g, ' ').trim();
+}
+
+/** Pull every frame-ancestors source list out of one or more CSP headers. */
+export function frameAncestorsDirectives(csp: string | null | undefined): string[][] {
+  const text = headerValue(csp);
+  if (!text) return [];
+  const found: string[][] = [];
+  for (const policy of text.split(',')) {
+    for (const directive of policy.split(';')) {
+      const parts = directive.trim().split(/\s+/).filter(Boolean);
+      if (parts.length === 0) continue;
+      if (parts[0].toLowerCase() !== 'frame-ancestors') continue;
+      found.push(parts.slice(1).map((part) => part.toLowerCase()));
+    }
+  }
+  return found;
+}
+
+function hostMatches(pattern: string, hostname: string): boolean {
+  if (pattern.startsWith('*.')) {
+    const suffix = pattern.slice(1); // ".example.com"
+    return hostname.endsWith(suffix) && hostname.length > suffix.length;
+  }
+  return hostname === pattern;
+}
+
+function sourceAllowsAncestor(source: string, ancestor: URL, framed: URL): boolean {
+  if (source === "'none'") return false;
+  if (source === '*') return true;
+  if (source === "'self'") return ancestor.origin === framed.origin;
+  if (source === 'https:' || source === 'http:') return ancestor.protocol === source;
+  let scheme = '';
+  let host = source;
+  const schemeSplit = source.indexOf('://');
+  if (schemeSplit !== -1) {
+    scheme = source.slice(0, schemeSplit + 1);
+    host = source.slice(schemeSplit + 3);
+  }
+  host = host.replace(/\/$/, '');
+  if (!host || host.includes('/')) return false;
+  if (scheme && ancestor.protocol !== scheme) return false;
+  if (!scheme && ancestor.protocol !== 'https:' && ancestor.protocol !== 'http:') return false;
+  return hostMatches(host, ancestor.hostname.toLowerCase());
+}
+
+function ancestorsAllow(sources: string[], ancestor: URL, framed: URL): boolean {
+  if (sources.length === 0) return false;
+  if (sources.includes("'none'")) return false;
+  return sources.some((source) => sourceAllowsAncestor(source, ancestor, framed));
+}
+
+/**
+ * Decide whether Cherri may embed a live preview.
+ * CSP frame-ancestors wins over X-Frame-Options when it is present.
+ * This only reads headers already returned by the SSRF-safe inspector.
+ */
+export function previewFramingDecision(input: {
+  targetUrl: string;
+  embedderOrigin: string;
+  csp: string | null | undefined;
+  xFrameOptions: string | null | undefined;
+}): PreviewFramingDecision {
+  let framed: URL;
+  let ancestor: URL;
+  try {
+    framed = new URL(input.targetUrl);
+    ancestor = new URL(input.embedderOrigin);
+  } catch {
+    return { framing: 'unknown', reason: 'Could not tell whether this preview can be embedded.' };
+  }
+
+  const directives = frameAncestorsDirectives(input.csp);
+  if (directives.length > 0) {
+    const blocked = directives.some((sources) => !ancestorsAllow(sources, ancestor, framed));
+    if (blocked) {
+      return {
+        framing: 'blocked',
+        reason: 'This site refuses to be shown inside Cherri. Open it in a new tab to preview it.',
+      };
+    }
+    return { framing: 'allowed', reason: 'This site allows Cherri to embed its preview.' };
+  }
+
+  const xfo = headerValue(input.xFrameOptions).toLowerCase();
+  if (!xfo) {
+    return { framing: 'allowed', reason: 'This site does not refuse embedding.' };
+  }
+  if (xfo === 'deny') {
+    return {
+      framing: 'blocked',
+      reason: 'This site refuses to be shown inside Cherri. Open it in a new tab to preview it.',
+    };
+  }
+  if (xfo === 'sameorigin') {
+    if (ancestor.origin === framed.origin) {
+      return { framing: 'allowed', reason: 'This site allows embedding on its own origin.' };
+    }
+    return {
+      framing: 'blocked',
+      reason: 'This site only allows embedding on its own origin. Open it in a new tab to preview it.',
+    };
+  }
+  if (xfo.startsWith('allow-from ')) {
+    const allowed = xfo.slice('allow-from '.length).trim();
+    try {
+      if (new URL(allowed).origin === ancestor.origin) {
+        return { framing: 'allowed', reason: 'This site allows Cherri to embed its preview.' };
+      }
+    } catch {
+      /* fall through */
+    }
+    return {
+      framing: 'blocked',
+      reason: 'This site refuses to be shown inside Cherri. Open it in a new tab to preview it.',
+    };
+  }
+  return {
+    framing: 'blocked',
+    reason: 'This site refuses to be shown inside Cherri. Open it in a new tab to preview it.',
+  };
+}

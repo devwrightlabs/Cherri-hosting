@@ -130,7 +130,7 @@ test('readiness inspect: SSRF allowlist accepts only public pages.dev and pinet.
     assert.equal(isAllowedLiveInspectUrl(bad), false, 'client ' + bad);
   }
   assert.equal(validate(null).ok, false);
-  assert.equal(worker.READINESS_INSPECT_ERROR, 'Only public *.pages.dev and *.pinet.com HTTPS URLs are allowed.');
+  assert.equal(worker.READINESS_INSPECT_ERROR, 'Only public *.pages.dev, *.pinet.com, and the MoveBox and ScopeLock workers.dev HTTPS URLs are allowed.');
 });
 
 test('readiness inspect: endpoint returns 400 JSON for blocked URLs without fetching', async () => {
@@ -141,7 +141,7 @@ test('readiness inspect: endpoint returns 400 JSON for blocked URLs without fetc
       {},
     );
     assert.equal(res.status, 400, bad);
-    assert.deepEqual(await res.json(), { error: 'Only public *.pages.dev and *.pinet.com HTTPS URLs are allowed.' });
+    assert.deepEqual(await res.json(), { error: 'Only public *.pages.dev, *.pinet.com, and the MoveBox and ScopeLock workers.dev HTTPS URLs are allowed.' });
   }
   const post = await worker.fetch(
     new Request('https://cherri.test/api/readiness/inspect', {
