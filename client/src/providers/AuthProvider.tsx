@@ -21,6 +21,11 @@ import {
   shouldAutoSignIn,
   SIGN_OUT_FAILED_MESSAGE,
 } from '../lib/explicitSignOut';
+import {
+  bumpManualSignInGen,
+  readManualSignInGen,
+  withSessionCookieLock,
+} from '../lib/sessionCookieLock';
 
 interface AuthContextValue {
   user: User | null;
@@ -88,9 +93,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const signingOutRef = useRef(false);
-  // True once an explicit sign-out has completed successfully on this page.
-  // Used to clear a session cookie that a stale in-flight sign-in re-sets.
-  const signOutCompletedRef = useRef(false);
   // Serializes session-cookie writes: a stale-cookie cleanup and a newer
   // manual sign-in exchange never overlap, so cleanup cannot erase a newer session.
   const cookieOps = useRef<Promise<unknown>>(Promise.resolve());
@@ -139,11 +141,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // manual sign-in started meanwhile (in this tab or another).
   const scheduleStaleCookieCleanup = useCallback(() => {
     const manualAtCheck = manualSignInSeq.current;
+    const genAtCheck = readManualSignInGen();
     const cleanup = cookieOps.current.catch(() => undefined).then(async () => {
-      if (manualSignInSeq.current !== manualAtCheck) return;
-      if (!(explicitSignOutRef.current || hasExplicitSignOut())) return;
-      if (signedInRef.current) return;
-      await authApi.signOut().catch(() => undefined);
+      await withSessionCookieLock(async () => {
+        if (manualSignInSeq.current !== manualAtCheck) return;
+        if (readManualSignInGen() !== genAtCheck) return;
+        // Persisted marker is the cross-tab source of truth. A newer manual sign-in elsewhere clears it.
+        if (!hasExplicitSignOut()) return;
+        if (signedInRef.current) return;
+        await authApi.signOut().catch(() => undefined);
+      });
     });
     cookieOps.current = cleanup;
   }, []);
@@ -152,9 +159,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // too and drops any in-flight sign-in. When another tab starts a manual
   // sign-in (marker cleared), this tab stops treating itself as signed out.
   useEffect(() => {
+    const adoptRemoteSignIn = (stored: string) => {
+      if (!stored || hasExplicitSignOut() || signedInRef.current) return;
+      explicitSignOutRef.current = false;
+      signedInRef.current = true;
+      setToken(stored);
+      setIsLoading(true);
+      authApi
+        .me()
+        .then((res) => {
+          if (hasExplicitSignOut()) return;
+          setSessionError(false);
+          setUser((res.data as { user: User }).user);
+        })
+        .catch((err: unknown) => {
+          const status = (err as { response?: { status?: number } })?.response?.status;
+          if (status === 401) {
+            signedInRef.current = false;
+            localStorage.removeItem('pi_access_token');
+            setToken(null);
+            setUser(null);
+          } else {
+            setSessionError(true);
+          }
+        })
+        .finally(() => setIsLoading(false));
+    };
     const applyRemoteSignOut = () => {
       explicitSignOutRef.current = true;
-      signOutCompletedRef.current = true;
       attemptSeq.current += 1;
       coordinator.current.invalidate();
       signedInRef.current = false;
@@ -175,6 +207,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (e.key === 'pi_access_token' && e.newValue === null && hasExplicitSignOut()) {
         applyRemoteSignOut();
       }
+      if (e.key === 'pi_access_token' && e.newValue && !hasExplicitSignOut()) {
+        adoptRemoteSignIn(e.newValue);
+      }
       if (e.key === null && hasExplicitSignOut()) applyRemoteSignOut();
     };
     let channel: BroadcastChannel | null = null;
@@ -184,6 +219,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         channel.onmessage = (ev: MessageEvent) => {
           if (ev.data === 'explicit-sign-out') applyRemoteSignOut();
           if (ev.data === 'manual-sign-in') explicitSignOutRef.current = false;
+          if (ev.data === 'signed-in') {
+            const stored = localStorage.getItem('pi_access_token');
+            if (stored && !hasExplicitSignOut()) adoptRemoteSignIn(stored);
+          }
         };
       }
     } catch {
@@ -196,7 +235,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [clearNoticeTimers]);
 
-  const broadcastAuth = useCallback((message: 'explicit-sign-out' | 'manual-sign-in') => {
+  const broadcastAuth = useCallback((message: 'explicit-sign-out' | 'manual-sign-in' | 'signed-in') => {
     try {
       if (typeof BroadcastChannel === 'undefined') return;
       const ch = new BroadcastChannel('cherri_auth');
@@ -234,7 +273,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (signedOutElsewhere() && !signedInRef.current) scheduleStaleCookieCleanup();
           return false;
         }
-        res = await authApi.signIn(accessToken);
+        // Hold the cross-tab cookie lock until this exchange and its stale
+        // check finish, so another tab's cleanup cannot clear a newer cookie
+        // and this response cannot land after a newer sign-in in another tab.
+        const locked = await withSessionCookieLock(async () => {
+          if (coordinator.current.isStale(call) || signedInRef.current || signedOutElsewhere()) {
+            return { skipped: true as const, response: null };
+          }
+          const response = await authApi.signIn(accessToken);
+          const staleAfter =
+            coordinator.current.isStale(call) || signedInRef.current || signedOutElsewhere();
+          if (
+            staleAfter &&
+            (coordinator.current.isStale(call) || signedOutElsewhere()) &&
+            signedOutElsewhere() &&
+            !signedInRef.current
+          ) {
+            await authApi.signOut().catch(() => undefined);
+          }
+          return { skipped: staleAfter, response };
+        });
+        if (locked.skipped || !locked.response) {
+          exchanging.current.delete(call.id);
+          return false;
+        }
+        res = locked.response;
       } catch (err) {
         // Allow a later retry of this same call only if the exchange failed.
         exchanging.current.delete(call.id);
@@ -260,12 +323,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem('pi_access_token', sessionToken);
       setToken(sessionToken);
       setUser((res.data as { user: User }).user);
+      broadcastAuth('signed-in');
       clearNoticeTimers();
       setSignInNotice(null);
       setSignInNeedsPiBrowser(false);
       return true;
     },
-    [clearNoticeTimers],
+    [broadcastAuth, clearNoticeTimers, scheduleStaleCookieCleanup],
   );
 
   useEffect(() => {
@@ -292,8 +356,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // A manual sign-in restores normal behavior, including silent restore later.
       explicitSignOutRef.current = false;
       clearExplicitSignOut();
-      signOutCompletedRef.current = false;
       manualSignInSeq.current += 1;
+      bumpManualSignInGen();
       broadcastAuth('manual-sign-in');
       setSignOutError(null);
       setIsLoading(true);
@@ -482,7 +546,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setToken(null);
     setUser(null);
     signedInRef.current = false;
-    signOutCompletedRef.current = true;
     // Invalidate again so a sign-in started while sign-out was pending is stale too.
     attemptSeq.current += 1;
     coordinator.current.invalidate();
