@@ -268,3 +268,29 @@ test('text files over 2 MB are reported as compared by file size only', () => {
   assert.ok(small.notes.some((n) => /compared by file size only/.test(n)));
   assert.ok(!small.notes.some((n) => /text files? over 2 MB/.test(n)), small.notes.join(' | '));
 });
+
+test('closed comments still hide social tags, and an unclosed comment keeps the text after it', () => {
+  const closed = readSocialPreviewTags('<!-- <meta property="og:title" content="Hidden"> --><meta property="og:image" content="cover.png">');
+  assert.equal(closed['og:title'], undefined);
+  assert.equal(closed['og:image'], 'cover.png');
+
+  const unclosed = readSocialPreviewTags('<meta property="og:title" content="Kept"><!-- <meta property="og:image" content="Still here">');
+  assert.equal(unclosed['og:title'], 'Kept');
+  assert.equal(unclosed['og:image'], 'Still here');
+});
+
+test('a large file of unclosed comments is scanned in linear time', () => {
+  const html = '<meta property="og:title" content="Before">' + '<!--'.repeat(200_000);
+  assert.ok(html.length >= 800_000);
+  const started = Date.now();
+  const tags = readSocialPreviewTags(html);
+  const elapsed = Date.now() - started;
+  assert.equal(tags['og:title'], 'Before');
+  assert.ok(elapsed < 2000, 'comment scan took ' + elapsed + ' ms');
+});
+
+test('restore snippet escapes single quotes in a social preview value', () => {
+  const tags = readSocialPreviewTags("<meta property=\"og:title\" content=\"Ann's shop\">");
+  assert.equal(tags['og:title'], "Ann's shop");
+  assert.equal(socialPreviewSnippet(tags, ['og:title']), '<meta property="og:title" content="Ann&#39;s shop" />');
+});
