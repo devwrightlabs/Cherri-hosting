@@ -278,6 +278,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           throw err;
         }
         await new Promise((r) => setTimeout(r, 1_000 * Math.pow(2, i)));
+        // During the back-off the user may have signed out, or tapped Sign in
+        // and opened a newer prompt. Starting a fresh retry then would adopt
+        // the new sign-out epoch (signing the user back in) or abandon the
+        // user's newer prompt. Stop this loop instead.
+        if (coord.isStale(thisCall)) {
+          if (!silent && attempt === attemptSeq.current) setIsLoading(false);
+          return;
+        }
       }
     }
 
