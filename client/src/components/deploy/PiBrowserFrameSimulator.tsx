@@ -251,6 +251,8 @@ export default function PiBrowserFrameSimulator() {
           embedderOrigin: window.location.origin,
           csp: body.headers.csp,
           xFrameOptions: body.headers.xFrameOptions,
+          status: body.status,
+          redirected: body.redirected,
         }),
       );
     } catch {

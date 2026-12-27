@@ -21,6 +21,8 @@ export interface LiveInspectResult {
     contentType: string | null;
     nonEmpty: boolean;
   };
+  redirected?: boolean;
+  bodyTruncated?: boolean;
 }
 
 export function isAllowedLiveInspectUrl(raw: string): boolean {
@@ -152,12 +154,26 @@ function ancestorsAllow(sources: string[], ancestor: URL, framed: URL): boolean 
  * CSP frame-ancestors wins over X-Frame-Options when it is present.
  * This only reads headers already returned by the SSRF-safe inspector.
  */
+export function isInspectRedirectStatus(status: number | null | undefined): boolean {
+  return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
+}
+
 export function previewFramingDecision(input: {
   targetUrl: string;
   embedderOrigin: string;
   csp: string | null | undefined;
   xFrameOptions: string | null | undefined;
+  status?: number | null;
+  redirected?: boolean;
 }): PreviewFramingDecision {
+  // The inspector only checks the site root and does not follow redirects.
+  // A redirect response is not the page that would be framed, so the result is unknown.
+  if (input.redirected || isInspectRedirectStatus(input.status)) {
+    return {
+      framing: 'unknown',
+      reason: 'This site redirects from its home page, so Cherri could not tell whether the preview can be embedded. Open it in a new tab if the preview stays blank.',
+    };
+  }
   let framed: URL;
   let ancestor: URL;
   try {

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import {
   isAllowedLiveInspectUrl,
   previewFramingDecision,
+  isInspectRedirectStatus,
 } from '../lib/liveReadinessInspect';
 import { LIVE_PREVIEW_SANDBOX_CROSS_ORIGIN, livePreviewSandbox } from '../lib/piBrowserFramePresets';
 import { MAX_ZIP_TOTAL_TEXT_BYTES, readZipBundle } from '../lib/zipBundle';
@@ -167,4 +168,98 @@ test('ZIP reader caps total decompressed text across entries', async () => {
   assert.ok(total <= MAX_ZIP_TOTAL_TEXT_BYTES, 'kept text ' + total);
   assert.ok(dropped.length >= 1, 'later entries should drop text once the total cap is reached');
   assert.deepEqual(entries.map((e) => e.path).sort(), ['a.html', 'b.html', 'c.html']);
+});
+
+test('inspector caps an oversized response body and still returns framing headers', async () => {
+  const worker = (await import(workerUrl.href)).default as { fetch: (req: Request, env: unknown) => Promise<Response> };
+  const originalFetch = globalThis.fetch;
+  let pulled = 0;
+  let cancelled = false;
+  const chunk = new Uint8Array(64 * 1024).fill(97);
+  globalThis.fetch = (async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += chunk.byteLength;
+        controller.enqueue(chunk);
+        if (pulled > 8 * 1024 * 1024) controller.close();
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        'content-type': 'text/html',
+        'content-security-policy': "frame-ancestors 'none'",
+        'x-frame-options': 'DENY',
+        'content-length': String(8 * 1024 * 1024),
+      },
+    });
+  }) as typeof fetch;
+  try {
+    const res = await worker.fetch(
+      new Request('https://cherri.test/api/readiness/inspect?url=' + encodeURIComponent('https://gatherroom-app.pages.dev/')),
+      {},
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json() as {
+      status: number;
+      bodyTruncated?: boolean;
+      headers: { csp: string | null; xFrameOptions: string | null };
+    };
+    assert.equal(body.status, 200);
+    assert.equal(body.bodyTruncated, true);
+    assert.equal(body.headers.xFrameOptions, 'DENY');
+    assert.match(String(body.headers.csp), /frame-ancestors/);
+    assert.ok(pulled < 2 * 1024 * 1024, 'inspector read too much: ' + pulled);
+    assert.equal(cancelled, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('framing is unknown when the inspected site root redirects', async () => {
+  const worker = (await import(workerUrl.href)).default as { fetch: (req: Request, env: unknown) => Promise<Response> };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(null, {
+    status: 302,
+    headers: {
+      location: 'https://gatherroom-app.pages.dev/app',
+      'x-frame-options': 'DENY',
+      'content-security-policy': "frame-ancestors 'none'",
+    },
+  })) as typeof fetch;
+  try {
+    const res = await worker.fetch(
+      new Request('https://cherri.test/api/readiness/inspect?url=' + encodeURIComponent('https://gatherroom-app.pages.dev/')),
+      {},
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json() as { status: number; redirected?: boolean; headers: { csp: string | null; xFrameOptions: string | null } };
+    assert.equal(body.status, 302);
+    assert.equal(body.redirected, true);
+    const decision = previewFramingDecision({
+      targetUrl: 'https://gatherroom-app.pages.dev/',
+      embedderOrigin: cherri,
+      csp: body.headers.csp,
+      xFrameOptions: body.headers.xFrameOptions,
+      status: body.status,
+      redirected: body.redirected,
+    });
+    assert.equal(decision.framing, 'unknown');
+    assert.match(decision.reason, /redirects from its home page/);
+    assert.equal(isInspectRedirectStatus(301), true);
+    assert.equal(isInspectRedirectStatus(200), false);
+    const stillBlocked = previewFramingDecision({
+      targetUrl: 'https://gatherroom-app.pages.dev/',
+      embedderOrigin: cherri,
+      csp: null,
+      xFrameOptions: 'DENY',
+      status: 200,
+    });
+    assert.equal(stillBlocked.framing, 'blocked');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
