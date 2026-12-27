@@ -32,3 +32,20 @@ test('manual sign-in broadcast lets other tabs accept the newer session', () => 
   assert.match(auth, /broadcastAuth\('manual-sign-in'\)/);
   assert.match(auth, /ev\.data === 'manual-sign-in'\) explicitSignOutRef\.current = false/);
 });
+
+test('unused signOutCompletedRef is removed', () => {
+  assert.doesNotMatch(auth, /signOutCompletedRef/);
+});
+
+test('cookie writes use a cross-tab lock and a shared manual sign-in generation', () => {
+  assert.match(auth, /withSessionCookieLock/);
+  assert.match(auth, /bumpManualSignInGen\(\)/);
+  assert.match(auth, /readManualSignInGen\(\) !== genAtCheck/);
+  assert.match(auth, /if \(!hasExplicitSignOut\(\)\) return;/);
+});
+
+test('a signed-out tab adopts a sign-in completed in another tab', () => {
+  assert.match(auth, /adoptRemoteSignIn/);
+  assert.match(auth, /broadcastAuth\('signed-in'\)/);
+  assert.match(auth, /e\.key === 'pi_access_token' && e\.newValue && !hasExplicitSignOut\(\)/);
+});
