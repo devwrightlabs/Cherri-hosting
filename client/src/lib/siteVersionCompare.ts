@@ -126,22 +126,99 @@ const SOCIAL_TAGS: SocialTag[] = [
   { key: 'og:image', label: 'og:image' },
 ];
 
-function attr(tag: string, name: string): string | null {
-  const re = new RegExp('\\s' + name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))', 'i');
-  const m = tag.match(re);
-  if (!m) return null;
-  return (m[1] ?? m[2] ?? m[3] ?? '').trim();
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+};
+
+/** Decode HTML entities once, so a restore snippet does not encode them again. */
+function decodeHtmlEntities(value: string): string {
+  return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]+);/gi, (all, body: string) => {
+    if (body[0] === '#') {
+      const hex = body[1] === 'x' || body[1] === 'X';
+      const code = Number.parseInt(hex ? body.slice(2) : body.slice(1), hex ? 16 : 10);
+      if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff) return all;
+      try {
+        return String.fromCodePoint(code);
+      } catch {
+        return all;
+      }
+    }
+    return NAMED_ENTITIES[body.toLowerCase()] ?? all;
+  });
+}
+
+/** Split a tag into attributes. Quoted values may contain ">" or "<". */
+function parseTagAttributes(tag: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  let i = 0;
+  while (i < tag.length && !/\s/.test(tag[i])) i += 1; // skip "<meta"
+  while (i < tag.length) {
+    while (i < tag.length && /\s/.test(tag[i])) i += 1;
+    if (i >= tag.length || tag[i] === '>' || tag[i] === '/') break;
+    const nameStart = i;
+    while (i < tag.length && !/[\s=/>]/.test(tag[i])) i += 1;
+    const name = tag.slice(nameStart, i).toLowerCase();
+    while (i < tag.length && /\s/.test(tag[i])) i += 1;
+    let value = '';
+    if (tag[i] === '=') {
+      i += 1;
+      while (i < tag.length && /\s/.test(tag[i])) i += 1;
+      const quote = tag[i];
+      if (quote === '"' || quote === "'") {
+        i += 1;
+        const valueStart = i;
+        while (i < tag.length && tag[i] !== quote) i += 1;
+        value = tag.slice(valueStart, i);
+        if (tag[i] === quote) i += 1;
+      } else {
+        const valueStart = i;
+        while (i < tag.length && !/[\s>]/.test(tag[i])) i += 1;
+        value = tag.slice(valueStart, i);
+      }
+    }
+    if (name && !(name in attrs)) attrs[name] = decodeHtmlEntities(value).trim();
+  }
+  return attrs;
+}
+
+/** Meta tags, ending at ">" only when that ">" is not inside a quoted value. */
+function findMetaTags(html: string): string[] {
+  const tags: string[] = [];
+  const startRe = /<meta\b/gi;
+  let match: RegExpExecArray | null;
+  while ((match = startRe.exec(html))) {
+    let i = match.index + match[0].length;
+    let quote: string | null = null;
+    for (; i < html.length; i += 1) {
+      const ch = html[i];
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        break;
+      }
+    }
+    tags.push(html.slice(match.index, Math.min(i + 1, html.length)));
+    startRe.lastIndex = i + 1;
+  }
+  return tags;
 }
 
 /** Read social preview meta tags from an HTML document. Missing or empty tags are absent. */
 export function readSocialPreviewTags(html: string): Record<string, string> {
   const out: Record<string, string> = {};
   const head = html.replace(/<!--[\s\S]*?-->/g, '');
-  for (const m of head.matchAll(/<meta\b[^>]*>/gi)) {
-    const tag = m[0];
-    const key = (attr(tag, 'property') ?? attr(tag, 'name') ?? '').toLowerCase();
+  for (const tag of findMetaTags(head)) {
+    const attrs = parseTagAttributes(tag);
+    const key = (attrs.property ?? attrs.name ?? '').toLowerCase();
     if (!key) continue;
-    const content = attr(tag, 'content');
+    const content = attrs.content;
     if (content) out[key] = content;
   }
   return out;
@@ -358,6 +435,16 @@ export function compareSiteVersions(previousInput: VersionFile[], nextInput: Ver
   }
   const sizeOnly = [...next.values()].filter((f) => typeof f.content !== 'string' && !TEXT_COMPARE.test(f.path)).length;
   if (sizeOnly > 0) base.notes.push(plural(sizeOnly, 'image or other non-text file') + ' compared by file size only.');
+  const largeText = new Set<string>();
+  for (const files of [previous, next]) {
+    for (const [path, file] of files) {
+      if (typeof file.content === 'string' || !TEXT_COMPARE.test(path)) continue;
+      if (typeof file.size === 'number' && file.size > 2 * 1024 * 1024) largeText.add(path.toLowerCase());
+    }
+  }
+  if (largeText.size > 0) {
+    base.notes.push(plural(largeText.size, 'text file') + ' over 2 MB compared by file size only.');
+  }
 
   const totalChanges = base.added.length + base.removed.length + base.changed.length;
   const changeText = totalChanges === 0
