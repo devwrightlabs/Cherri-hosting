@@ -26,6 +26,7 @@ import {
   type SupportTicket,
 } from '../lib/api';
 import { usePiAuth } from '../hooks/usePiAuth';
+import PiBrowserSignInNotice from '../components/pi/PiBrowserSignInNotice';
 
 const CATEGORIES: Array<'All' | FeedbackCategory> = [
   'All',
@@ -58,7 +59,7 @@ function ticketBadge(status: SupportTicket['status']): { label: string; variant:
 }
 
 export function SupportHubContent() {
-  const { isAuthenticated, isLoading: authLoading, signIn } = usePiAuth();
+  const { isAuthenticated, isLoading: authLoading, signIn, error: authError, notice: authNotice, needsPiBrowser } = usePiAuth();
   const { success, error: toastError } = useToast();
 
   const [activeTab, setActiveTab] = useState<'feedback' | 'tickets'>('feedback');
@@ -551,6 +552,7 @@ export function SupportHubContent() {
               >
                 Sign in with Pi
               </Button>
+              <PiBrowserSignInNotice notice={authNotice} needsPiBrowser={needsPiBrowser} error={authError} />
               <p className="inline-flex items-center justify-center gap-1.5 text-xs text-ink-mut">
                 <ShieldCheck size={14} className="text-[#0FB5AE]" aria-hidden="true" />
                 Zero email or password required

@@ -37,6 +37,8 @@ export const authApi = {
   signIn: (accessToken: string) =>
     apiClient.post('/auth/signin', { accessToken }),
   me: () => apiClient.get('/auth/me'),
+  /** Clears the HttpOnly cherri_session cookie on the server. */
+  signOut: () => apiClient.post('/auth/signout'),
 };
 
 // Support tickets — the only way to reach the operator (Pi-only app: no email).

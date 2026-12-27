@@ -3,6 +3,14 @@ import { useEffect } from 'react';
 import { usePiAuth } from '../hooks/usePiAuth';
 import { usePublicPricing } from '../hooks/usePublicPricing';
 import { consumeAuthRedirect } from '../lib/authRedirect';
+import PiBrowserSignInNotice from '../components/pi/PiBrowserSignInNotice';
+import {
+  clearPlanIntent,
+  normalizePlanParam,
+  peekPlanIntent,
+  planResumePath,
+  rememberPlanIntent,
+} from '../lib/planIntent';
 import LogoMark from '../components/ui/LogoMark';
 import Button from '../components/ui/Button';
 import Skeleton from '../components/ui/Skeleton';
@@ -53,13 +61,29 @@ const features = [
 ];
 
 export default function Landing() {
-  const { isAuthenticated, isLoading, error, signIn } = usePiAuth();
+  const { isAuthenticated, isLoading, error, notice, needsPiBrowser, signIn } = usePiAuth();
   const { livePi, state, isEstimate, source, reload } = usePublicPricing();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
+  // Carry a paid plan chosen on /pricing ("Sign in to upgrade" -> /?plan=builder).
+  // Unknown or free values are ignored. Stored so it survives the Pi sign-in.
+  useEffect(() => {
+    const chosen = normalizePlanParam(searchParams.get('plan'));
+    if (chosen) rememberPlanIntent(chosen);
+  }, [searchParams]);
+
   useEffect(() => {
     if (!isAuthenticated) return;
+    const chosen = normalizePlanParam(searchParams.get('plan')) ?? peekPlanIntent();
+    const resume = chosen ? planResumePath(chosen) : null;
+    if (resume) {
+      // Return to /pricing with the tier highlighted; Pricing opens that tier's
+      // existing confirmation sheet (never charges by itself).
+      clearPlanIntent();
+      navigate(resume, { replace: true });
+      return;
+    }
     const next = consumeAuthRedirect(searchParams.get('redirect'));
     if (next && next !== '/') navigate(next, { replace: true });
   }, [isAuthenticated, navigate, searchParams]);
@@ -128,7 +152,9 @@ export default function Landing() {
             </Link>
           </div>
 
-          {error && <p className="mt-4 text-red-400 text-sm">{error}</p>}
+          {!isAuthenticated && (
+            <PiBrowserSignInNotice notice={notice} needsPiBrowser={needsPiBrowser} error={error} />
+          )}
 
           <p className="mt-6 text-ink-mut text-xs">
             Built for Pi Browser · Cloudflare Edge · Pi Network

@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useState, useEffect, useRef } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { matchTierHash, tierAnchorId } from '../lib/pricingTierHash';
 import AppShell from '../components/AppShell';
 import LogoMark from '../components/ui/LogoMark';
@@ -21,6 +21,7 @@ import { PLAN_TIERS, PRICING_FAQ, estimateRateLabel, formatPiPrice, resolvePlanP
 import PiPlanEstimator from '../components/pricing/PiPlanEstimator';
 import { usePublicPricing } from '../hooks/usePublicPricing';
 import { openExternal } from '../lib/openExternal';
+import { clearPlanIntent, normalizePlanParam, signInWithPlanLink } from '../lib/planIntent';
 
 interface SubscriptionData {
   subscription: Subscription | null;
@@ -47,8 +48,13 @@ const FAQ = PRICING_FAQ;
 
 export default function Pricing() {
   const { pathname, hash } = useLocation();
-  const highlightedTier = matchTierHash(hash, TIERS);
-  const { user, isAuthenticated, refreshUser, signOut } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  // ?plan=builder (resume after sign-in) highlights the same way #tier-* links do.
+  const queryPlan = normalizePlanParam(searchParams.get('plan'));
+  const highlightedTier = matchTierHash(hash, TIERS) ?? queryPlan;
+  const resumeRequested = searchParams.get('resume') === '1';
+  const resumedRef = useRef(false);
+  const { user, isAuthenticated, refreshUser, signOut, signOutError, isSigningOut } = useAuth();
   const { success, error: toastError } = useToast();
   const [subData, setSubData] = useState<SubscriptionData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -99,6 +105,27 @@ export default function Pricing() {
     }, 60);
     return () => window.clearTimeout(t);
   }, [highlightedTier, pricingState]);
+
+  // Resume a paid plan chosen before sign-in: once signed in and the plan +
+  // prices are loaded, open that tier's existing confirmation sheet exactly
+  // once. The sheet only quotes; payment starts only if the user confirms.
+  useEffect(() => {
+    if (!resumeRequested || resumedRef.current) return;
+    if (!isAuthenticated || isLoading || pricingState !== 'ready') return;
+    resumedRef.current = true;
+    clearPlanIntent();
+    const next = new URLSearchParams(searchParams);
+    next.delete('resume');
+    setSearchParams(next, { replace: true });
+    if (!queryPlan) return;
+    const tier = TIERS.find((t) => t.key === queryPlan);
+    if (!tier?.catalogKey) return;
+    const rank = TIER_RANK[tier.key] ?? 0;
+    if (rank <= (TIER_RANK[currentTier] ?? 0)) return;
+    const months = billingPeriod === 'annual' ? 12 : 1;
+    void handleUpgrade(tier.key, tier.catalogKey, tier.name, months);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resumeRequested, isAuthenticated, isLoading, pricingState, queryPlan, currentTier]);
 
   const handleUpgrade = async (
     tierKey: string,
@@ -240,11 +267,18 @@ export default function Pricing() {
               size="sm"
               variant="ghost"
               className="ml-auto"
-              onClick={signOut}
+              onClick={() => void signOut()}
+              disabled={Boolean(isSigningOut)}
+              aria-busy={Boolean(isSigningOut)}
             >
-              Sign out
+              {isSigningOut ? 'Signing out…' : 'Sign out'}
             </Button>
           </div>
+          {signOutError && (
+            <p className="mt-3 text-sm text-red-400" role="alert" data-signout-error>
+              {signOutError}
+            </p>
+          )}
         </Card>
       )}
 
@@ -637,7 +671,7 @@ function TierCardContent({
           </Button>
         ) : null
       ) : (
-        <Button to="/"
+        <Button to={isPaid ? signInWithPlanLink(tier) : '/'}
             variant={tier.popular ? 'primary' : 'secondary'}
             className="w-full justify-center"
           >

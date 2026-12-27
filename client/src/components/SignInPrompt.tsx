@@ -6,6 +6,7 @@ import PiNetReadinessInspector from './deploy/PiNetReadinessInspector';
 import PiBrowserFrameSimulator from './deploy/PiBrowserFrameSimulator';
 import MissingAssetMap from './deploy/MissingAssetMap';
 import { usePiAuth } from '../hooks/usePiAuth';
+import PiBrowserSignInNotice from './pi/PiBrowserSignInNotice';
 import { rememberAuthRedirect } from '../lib/authRedirect';
 import { ariaCurrentProps } from '../lib/navCurrent';
 
@@ -53,7 +54,7 @@ const FALLBACK: PromptCopy = {
  */
 export default function SignInPrompt() {
   const location = useLocation();
-  const { signIn, isLoading, error } = usePiAuth();
+  const { signIn, isLoading, error, notice, needsPiBrowser } = usePiAuth();
   const path = location.pathname.replace(/\/+$/, '') || '/';
   const copy = COPY[path] ?? FALLBACK;
   const returnTo = `${location.pathname}${location.search}`;
@@ -127,10 +128,8 @@ export default function SignInPrompt() {
                   Back to home
                 </Link>
               </div>
-              {error && (
-                <p className="mt-3 text-center text-sm text-red-400" role="alert">
-                  {error}
-                </p>
+              {(notice || error) && (
+                <PiBrowserSignInNotice notice={notice} needsPiBrowser={needsPiBrowser} error={error} />
               )}
               <p className="mt-4 text-center text-xs text-ink-mut">
                 After you sign in, we bring you right back to this page.
