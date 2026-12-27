@@ -4,6 +4,7 @@ import Button from './ui/Button';
 import DeployPreflightLab from './deploy/DeployPreflightLab';
 import PiNetReadinessInspector from './deploy/PiNetReadinessInspector';
 import PiBrowserFrameSimulator from './deploy/PiBrowserFrameSimulator';
+import MissingAssetMap from './deploy/MissingAssetMap';
 import { usePiAuth } from '../hooks/usePiAuth';
 import { rememberAuthRedirect } from '../lib/authRedirect';
 import { ariaCurrentProps } from '../lib/navCurrent';
@@ -143,6 +144,7 @@ export default function SignInPrompt() {
               <div className="mt-6 space-y-6">
                 <PiNetReadinessInspector />
                 <PiBrowserFrameSimulator />
+                <MissingAssetMap />
               </div>
             </>
           )}
