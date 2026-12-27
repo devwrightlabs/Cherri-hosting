@@ -485,6 +485,63 @@ const READINESS_EXACT_WORKERS_HOSTS = new Set([
   'scopelock.devwrightlabs.workers.dev',
 ]);
 const READINESS_TIMEOUT_MS = 4500;
+// Inspector only needs to know whether the body is empty. Do not buffer an unbounded response.
+const READINESS_MAX_BODY_BYTES = 256 * 1024;
+
+function isReadinessRedirect(status) {
+  return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
+}
+
+async function readCappedInspectBody(res, limit) {
+  const declared = Number(res.headers.get('content-length'));
+  if (!res.body) {
+    return { nonEmpty: false, truncated: Number.isFinite(declared) && declared > limit };
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  let truncated = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      const remaining = limit - total;
+      if (value.byteLength > remaining) {
+        if (remaining > 0) chunks.push(value.subarray(0, remaining));
+        total = limit;
+        truncated = true;
+        try { await reader.cancel(); } catch { /* ignore */ }
+        break;
+      }
+      chunks.push(value);
+      total += value.byteLength;
+      if (total >= limit) {
+        // Stop at the cap. One extra read would be needed to know if more bytes exist,
+        // so treat a body that fills the cap as truncated and cancel the rest.
+        truncated = true;
+        try { await reader.cancel(); } catch { /* ignore */ }
+        break;
+      }
+    }
+  } catch {
+    truncated = truncated || false;
+  } finally {
+    try { reader.releaseLock(); } catch { /* ignore */ }
+  }
+  if (Number.isFinite(declared) && declared > limit) truncated = true;
+  let nonEmpty = truncated;
+  if (!nonEmpty && total > 0) {
+    const joined = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      joined.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    nonEmpty = new TextDecoder().decode(joined).trim().length > 0;
+  }
+  return { nonEmpty, truncated };
+}
 
 function isIpLiteralHost(host) {
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return true;
@@ -533,21 +590,17 @@ async function fetchReadinessTarget(target) {
       signal: ctrl.signal,
       headers: { 'user-agent': 'CherriHosting-ReadinessInspector/1.0', accept: '*/*' },
     });
-    let nonEmpty = false;
-    try {
-      const text = await res.text();
-      nonEmpty = text.trim().length > 0;
-    } catch {
-      nonEmpty = false;
-    }
+    const body = await readCappedInspectBody(res, READINESS_MAX_BODY_BYTES);
     return {
       ok: true,
       status: res.status,
+      redirected: isReadinessRedirect(res.status),
       csp: res.headers.get('content-security-policy'),
       xFrameOptions: res.headers.get('x-frame-options'),
       xRobotsTag: res.headers.get('x-robots-tag'),
       contentType: res.headers.get('content-type'),
-      nonEmpty,
+      nonEmpty: body.nonEmpty,
+      bodyTruncated: body.truncated,
     };
   } catch {
     return { ok: false };
@@ -585,6 +638,8 @@ async function readinessInspect(req, url) {
     validationKey: key.ok
       ? { status: key.status, contentType: key.contentType, nonEmpty: key.nonEmpty }
       : { status: 0, contentType: null, nonEmpty: false },
+    redirected: Boolean(root.redirected),
+    bodyTruncated: Boolean(root.bodyTruncated),
   });
 }
 
