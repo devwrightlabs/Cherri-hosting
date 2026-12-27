@@ -210,10 +210,31 @@ function findMetaTags(html: string): string[] {
   return tags;
 }
 
+/** Remove closed HTML comments. Stops at the first unclosed <!-- so a large file of unclosed comments stays linear. */
+function stripHtmlComments(html: string): string {
+  let out = '';
+  let i = 0;
+  while (i < html.length) {
+    const start = html.indexOf('<!--', i);
+    if (start === -1) {
+      out += html.slice(i);
+      break;
+    }
+    const end = html.indexOf('-->', start + 4);
+    if (end === -1) {
+      out += html.slice(i);
+      break;
+    }
+    out += html.slice(i, start);
+    i = end + 3;
+  }
+  return out;
+}
+
 /** Read social preview meta tags from an HTML document. Missing or empty tags are absent. */
 export function readSocialPreviewTags(html: string): Record<string, string> {
   const out: Record<string, string> = {};
-  const head = html.replace(/<!--[\s\S]*?-->/g, '');
+  const head = stripHtmlComments(html);
   for (const tag of findMetaTags(head)) {
     const attrs = parseTagAttributes(tag);
     const key = (attrs.property ?? attrs.name ?? '').toLowerCase();
@@ -225,7 +246,7 @@ export function readSocialPreviewTags(html: string): Record<string, string> {
 }
 
 function escapeAttr(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 export function socialPreviewSnippet(previous: Record<string, string>, missing: string[]): string {
