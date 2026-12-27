@@ -20,9 +20,13 @@ export interface LiveInspectResult {
     status: number;
     contentType: string | null;
     nonEmpty: boolean;
+    /** True when /validation-key.txt stopped downloading partway. */
+    incomplete?: boolean;
   };
   redirected?: boolean;
   bodyTruncated?: boolean;
+  /** True when a response body stopped downloading partway, so the check is not complete. */
+  incomplete?: boolean;
 }
 
 export function isAllowedLiveInspectUrl(raw: string): boolean {
@@ -74,7 +78,10 @@ export function liveResultToPastedHeaders(result: LiveInspectResult): string {
   if (xfo) lines.push('x-frame-options: ' + xfo);
   if (robots) lines.push('x-robots-tag: ' + robots);
   const vk = result.validationKey;
-  if (vk && vk.status === 200 && vk.nonEmpty) {
+  // A partial download cannot prove the key file is empty or present.
+  if (vk && vk.incomplete) {
+    /* leave the key line out; the UI says the check is incomplete */
+  } else if (vk && vk.status === 200 && vk.nonEmpty) {
     lines.push('', 'GET /validation-key.txt -> 200 ' + (oneLine(vk.contentType) || 'unknown'));
   } else if (vk && vk.status) {
     lines.push('', 'GET /validation-key.txt -> ' + vk.status + ' ' + (oneLine(vk.contentType) || 'unknown'));
@@ -232,4 +239,12 @@ export function previewFramingDecision(input: {
     framing: 'blocked',
     reason: 'This site refuses to be shown inside Cherri. Open it in a new tab to preview it.',
   };
+}
+
+/** Plain-language notice when the live check could not read a full response. */
+export function liveInspectIncompleteNotice(result: LiveInspectResult): string {
+  if (!result.incomplete && !result.validationKey?.incomplete) return '';
+  const keyPartial = Boolean(result.validationKey?.incomplete);
+  const what = keyPartial ? '/validation-key.txt' : 'The site';
+  return what + ' stopped downloading partway, so this live check is incomplete. Header results below are still shown. Run Inspect live URL again to finish the check.';
 }

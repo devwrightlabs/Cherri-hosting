@@ -7,6 +7,7 @@ import {
   isAllowedLiveInspectUrl,
   isLiveInspectResult,
   liveResultToPastedHeaders,
+  liveInspectIncompleteNotice,
   normalizeLiveInspectInput,
   type LiveInspectResult,
 } from '../../lib/liveReadinessInspect';
@@ -283,12 +284,19 @@ export default function PiNetReadinessInspector() {
 
         {liveState === 'success' && liveResult && (
           <div className="rounded-xl border border-[#0FB5AE]/30 bg-[#0FB5AE]/10 p-3" role="status" aria-live="polite" data-live-inspect-state="success">
-            <p className="text-xs font-semibold text-ink">Live check complete</p>
+            <p className="text-xs font-semibold text-ink">
+              {liveInspectIncompleteNotice(liveResult) ? 'Live check incomplete' : 'Live check complete'}
+            </p>
             <p className="mt-1 break-all text-xs leading-relaxed text-ink-mut">
               <span className="font-mono">{liveResult.url}</span> answered {liveResult.status}. /validation-key.txt answered{' '}
               {liveResult.validationKey?.status || 'no response'}
               {liveResult.validationKey?.contentType ? ' (' + liveResult.validationKey.contentType + ')' : ''}. Results are in the scorecard below.
             </p>
+            {liveInspectIncompleteNotice(liveResult) && (
+              <p className="mt-1 text-xs leading-relaxed text-amber-400" data-live-inspect-incomplete="true">
+                {liveInspectIncompleteNotice(liveResult)}
+              </p>
+            )}
           </div>
         )}
       </form>
