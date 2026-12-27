@@ -279,18 +279,131 @@ test('closed comments still hide social tags, and an unclosed comment keeps the 
   assert.equal(unclosed['og:image'], 'Still here');
 });
 
-test('a large file of unclosed comments is scanned in linear time', () => {
-  const html = '<meta property="og:title" content="Before">' + '<!--'.repeat(200_000);
-  assert.ok(html.length >= 800_000);
-  const started = Date.now();
+function unclosedComments(count: number): string {
+  return '<meta property="og:title" content="Before">' + '<!--'.repeat(count);
+}
+
+function scanMs(html: string): number {
+  const started = performance.now();
   const tags = readSocialPreviewTags(html);
-  const elapsed = Date.now() - started;
+  const elapsed = performance.now() - started;
   assert.equal(tags['og:title'], 'Before');
-  assert.ok(elapsed < 2000, 'comment scan took ' + elapsed + ' ms');
+  return elapsed;
+}
+
+/** Best of a few runs, so one scheduling pause on a busy machine does not decide the result. */
+function bestScanMs(html: string, runs: number): number {
+  let best = Infinity;
+  for (let run = 0; run < runs; run += 1) best = Math.min(best, scanMs(html));
+  return best;
+}
+
+test('a large file of unclosed comments is scanned in linear time', () => {
+  const small = unclosedComments(25_000);
+  const large = unclosedComments(100_000);
+  assert.ok(large.length >= 400_000);
+  // Compare how time grows when the input grows 4x, instead of a fixed millisecond budget.
+  // A busy machine slows both runs, so the ratio stays stable. Linear growth is about 4x;
+  // the old regex grew about 16x (about 1.3 s at 25,000 comments and about 22 s at 100,000).
+  scanMs(small);
+  let ratio = Infinity;
+  let smallMs = 0;
+  let largeMs = 0;
+  for (let attempt = 0; attempt < 3 && ratio >= 8; attempt += 1) {
+    smallMs = bestScanMs(small, 5);
+    largeMs = scanMs(large);
+    // Only repeat the large scan while it is still cheap. A quadratic scan is already slow once.
+    if (largeMs < 250) largeMs = Math.min(largeMs, bestScanMs(large, 4));
+    ratio = largeMs / Math.max(smallMs, 0.05);
+    // A slow large scan with a quadratic ratio is the failure itself, so do not retry it.
+    if (largeMs >= 250) break;
+  }
+  assert.ok(
+    ratio < 8,
+    'comment scan grew ' + ratio.toFixed(1) + 'x when the input grew 4x (' + smallMs.toFixed(2) + ' ms -> ' + largeMs.toFixed(2) + ' ms)',
+  );
+  // Loose ceiling only catches a scan that is slow in absolute terms. Linear scans finish in a few ms.
+  assert.ok(largeMs < 15_000, 'comment scan took ' + largeMs.toFixed(0) + ' ms');
 });
 
 test('restore snippet escapes single quotes in a social preview value', () => {
   const tags = readSocialPreviewTags("<meta property=\"og:title\" content=\"Ann's shop\">");
   assert.equal(tags['og:title'], "Ann's shop");
   assert.equal(socialPreviewSnippet(tags, ['og:title']), '<meta property="og:title" content="Ann&#39;s shop" />');
+});
+
+const page = (body: string) => '<!doctype html><html><head><meta name="viewport" content="width=device-width"></head><body>' + body + '</body></html>';
+
+test('removing pi-app-validation.txt is reported even when validation-key.txt stays', () => {
+  const previous = [
+    { path: 'index.html', content: page('Old') },
+    { path: 'validation-key.txt', content: 'sample-key' },
+    { path: 'pi-app-validation.txt', content: 'sample-key' },
+  ];
+  const next = [
+    { path: 'index.html', content: page('New') },
+    { path: 'validation-key.txt', content: 'sample-key' },
+  ];
+  const report = compareSiteVersions(previous, next);
+  const ids = report.regressions.map((r) => r.id);
+  assert.ok(ids.includes('pi-app-validation-removed'), ids.join(','));
+  assert.ok(!ids.includes('validation-key-removed'), ids.join(','));
+  const found = report.regressions.find((r) => r.id === 'pi-app-validation-removed');
+  assert.match(found?.fix ?? '', /pi-app-validation\.txt/);
+  assert.equal(report.status, 'regression');
+});
+
+test('mismatched validation files in the new version are reported without printing the key', () => {
+  const previous = [
+    { path: 'index.html', content: page('Old') },
+    { path: 'validation-key.txt', content: 'sample-key' },
+    { path: 'pi-app-validation.txt', content: 'sample-key' },
+  ];
+  const next = [
+    { path: 'index.html', content: page('New') },
+    { path: 'validation-key.txt', content: 'sample-key' },
+    { path: 'pi-app-validation.txt', content: 'other-key' },
+  ];
+  const report = compareSiteVersions(previous, next);
+  const ids = report.regressions.map((r) => r.id);
+  assert.ok(ids.includes('validation-files-differ'), ids.join(','));
+  assert.ok(!ids.includes('pi-app-validation-changed'), ids.join(','));
+  const text = versionCompareReportText(report, { previous: 'old', next: 'new' });
+  assert.doesNotMatch(text, /sample-key|other-key/);
+});
+
+test('matching validation mirrors do not add a problem, and adding the mirror is an improvement', () => {
+  const previous = [
+    { path: 'index.html', content: page('Old') },
+    { path: 'validation-key.txt', content: 'sample-key' },
+  ];
+  const next = [
+    { path: 'index.html', content: page('New') },
+    { path: 'validation-key.txt', content: 'sample-key' },
+    { path: 'pi-app-validation.txt', content: 'sample-key' },
+  ];
+  const report = compareSiteVersions(previous, next);
+  const ids = report.regressions.map((r) => r.id);
+  assert.ok(!ids.some((id) => id.startsWith('pi-app-validation') || id === 'validation-files-differ'), ids.join(','));
+  assert.ok(report.improvements.includes('pi-app-validation.txt added.'), report.improvements.join(' | '));
+
+  const same = compareSiteVersions(next, next.map((f) => ({ ...f })));
+  assert.equal(same.status, 'identical');
+  assert.equal(same.regressions.length, 0);
+});
+
+test('a changed pi-app-validation.txt that still matches validation-key.txt is reported once', () => {
+  const previous = [
+    { path: 'index.html', content: page('Old') },
+    { path: 'validation-key.txt', content: 'sample-key' },
+    { path: 'pi-app-validation.txt', content: 'sample-key' },
+  ];
+  const next = [
+    { path: 'index.html', content: page('Old') },
+    { path: 'validation-key.txt', content: 'rotated-key' },
+    { path: 'pi-app-validation.txt', content: 'rotated-key' },
+  ];
+  const ids = compareSiteVersions(previous, next).regressions.map((r) => r.id);
+  assert.ok(ids.includes('pi-app-validation-changed'), ids.join(','));
+  assert.ok(!ids.includes('validation-files-differ'), ids.join(','));
 });
