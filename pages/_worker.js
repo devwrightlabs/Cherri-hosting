@@ -477,8 +477,13 @@ function readRequestSession(req) {
 }
 
 // ── Read-only live URL readiness inspection (SSRF-safe) ─────────────────────
-// Only public HTTPS *.pages.dev and *.pinet.com hosts may be fetched.
-const READINESS_INSPECT_ERROR = 'Only public *.pages.dev and *.pinet.com HTTPS URLs are allowed.';
+// Only public HTTPS *.pages.dev and *.pinet.com hosts, plus the two exact
+// DevWright workers.dev hosts, may be fetched. No workers.dev wildcard.
+const READINESS_INSPECT_ERROR = 'Only public *.pages.dev, *.pinet.com, and the MoveBox and ScopeLock workers.dev HTTPS URLs are allowed.';
+const READINESS_EXACT_WORKERS_HOSTS = new Set([
+  'movebox.devwrightlabs.workers.dev',
+  'scopelock.devwrightlabs.workers.dev',
+]);
 const READINESS_TIMEOUT_MS = 4500;
 
 function isIpLiteralHost(host) {
@@ -512,7 +517,8 @@ function validateReadinessInspectUrl(raw) {
   if (isIpLiteralHost(host)) return { ok: false };
   if (!/^[a-z0-9.-]+$/.test(host) || host.includes('..') || host.startsWith('.') || host.startsWith('-')) return { ok: false };
   const allowed = (host.endsWith('.pages.dev') && host.length > '.pages.dev'.length) ||
-    (host.endsWith('.pinet.com') && host.length > '.pinet.com'.length);
+    (host.endsWith('.pinet.com') && host.length > '.pinet.com'.length) ||
+    READINESS_EXACT_WORKERS_HOSTS.has(host);
   if (!allowed) return { ok: false };
   return { ok: true, origin: 'https://' + host };
 }

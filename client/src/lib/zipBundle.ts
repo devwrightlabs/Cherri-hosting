@@ -19,6 +19,8 @@ const LOC_SIG = 0x04034b50;
 const MAX_ENTRIES = 5000;
 /** Reject archives larger than this before reading or inflating them. */
 export const MAX_ZIP_ARCHIVE_BYTES = 20 * 1024 * 1024;
+/** Cap on decompressed HTML/CSS text kept from all entries in one archive. */
+export const MAX_ZIP_TOTAL_TEXT_BYTES = 8 * 1024 * 1024;
 
 export function isZipFileName(name: string): boolean {
   return /\.zip$/i.test(name);
@@ -92,6 +94,7 @@ export async function readZipBundle(
   if (count === 0xffff || offset === 0xffffffff) throw new Error('ZIP64 archives are not supported');
   const decoder = new TextDecoder('utf-8');
   const out: ZipBundleEntry[] = [];
+  let totalTextBytes = 0;
   for (let i = 0; i < Math.min(count, MAX_ENTRIES); i++) {
     if (offset + 46 > view.byteLength || view.getUint32(offset, true) !== CEN_SIG) throw new Error('Damaged ZIP directory');
     const flags = view.getUint16(offset + 8, true);
@@ -108,21 +111,32 @@ export async function readZipBundle(
     if (flags & 0x1) throw new Error('Encrypted ZIP files are not supported');
     const entry: ZipBundleEntry = { path: rawName, size };
     if (textFile.test(rawName) && size <= maxTextBytes) {
+      const remainingTotal = MAX_ZIP_TOTAL_TEXT_BYTES - totalTextBytes;
+      if (remainingTotal <= 0) {
+        // Earlier entries already used the archive-wide text budget.
+        entry.size = Math.max(size, maxTextBytes + 1);
+        out.push(entry);
+        continue;
+      }
       if (localOffset + 30 > view.byteLength || view.getUint32(localOffset, true) !== LOC_SIG) throw new Error('Damaged ZIP entry');
       const lName = view.getUint16(localOffset + 26, true);
       const lExtra = view.getUint16(localOffset + 28, true);
       const start = localOffset + 30 + lName + lExtra;
       const data = bytes.subarray(start, start + compressedSize);
+      const entryLimit = Math.min(maxTextBytes, remainingTotal);
       let content: Uint8Array | null;
-      if (method === 0) content = data.byteLength > maxTextBytes ? null : data;
-      else if (method === 8) content = await inflateRawLimited(data, maxTextBytes);
+      if (method === 0) content = data.byteLength > entryLimit ? null : data;
+      else if (method === 8) content = await inflateRawLimited(data, entryLimit);
       else throw new Error('Unsupported ZIP compression');
       if (content === null) {
-        // Actual output exceeded the limit. Keep the listing, drop the text.
-        entry.size = Math.max(size, maxTextBytes + 1);
+        // Actual output exceeded the per-file or remaining total limit. Keep the listing, drop the text.
+        entry.size = Math.max(size, entryLimit + 1);
       } else {
         entry.size = content.byteLength;
-        if (content.byteLength <= maxTextBytes) entry.text = decoder.decode(content);
+        if (content.byteLength <= entryLimit) {
+          entry.text = decoder.decode(content);
+          totalTextBytes += content.byteLength;
+        }
       }
     }
     out.push(entry);
