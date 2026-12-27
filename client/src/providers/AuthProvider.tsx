@@ -12,6 +12,7 @@ import {
   PI_BROWSER_SLOW_HINT,
   PI_BROWSER_RELEASED_MESSAGE,
 } from '../lib/piBrowserEnv';
+import { createPiAuthCoordinator, type AuthCall } from '../lib/piAuthCoordinator';
 
 interface AuthContextValue {
   user: User | null;
@@ -63,6 +64,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const attemptSeq = useRef(0);
   const signedInRef = useRef(false);
   const noticeTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  // Calls whose server exchange is in flight. A reused Pi prompt resolves for
+  // every waiter (silent + retry), so only the first waiter may exchange it.
+  const exchanging = useRef<Set<number>>(new Set());
+  // Tracks in-flight Pi.authenticate() calls so an inside-Pi-Browser retry can
+  // reuse a still-pending call instead of opening a second prompt, while
+  // results from abandoned calls or calls started before sign-out stay stale.
+  const coordinator = useRef(
+    createPiAuthCoordinator({ maxReuseAgeMs: PI_BROWSER_SIGNIN_RELEASE_MS }),
+  );
 
   // Prevent the auto-sign-in from firing more than once per SDK ready event.
   const autoSignInAttempted = useRef(false);
@@ -102,13 +112,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // may complete, and only once, so a late SDK response cannot duplicate or
   // replace a session that a newer attempt already created.
   const completeSignIn = useCallback(
-    async (authResult: PiAuthResult, attempt: number): Promise<boolean> => {
-      if (attempt !== attemptSeq.current) return false;
+    async (authResult: PiAuthResult, call: AuthCall): Promise<boolean> => {
+      if (coordinator.current.isStale(call)) return false;
       if (signedInRef.current) return false;
+      if (exchanging.current.has(call.id)) return false;
+      exchanging.current.add(call.id);
       const { accessToken } = authResult;
       if (!accessToken) throw new Error('Pi authentication failed');
-      const res = await authApi.signIn(accessToken);
-      if (attempt !== attemptSeq.current || signedInRef.current) return false;
+      let res: Awaited<ReturnType<typeof authApi.signIn>>;
+      try {
+        res = await authApi.signIn(accessToken);
+      } catch (err) {
+        // Allow a later retry of this same call only if the exchange failed.
+        exchanging.current.delete(call.id);
+        throw err;
+      }
+      // Re-check after the server round trip: a sign-out or newer call may
+      // have happened while the exchange was in flight.
+      if (coordinator.current.isStale(call) || signedInRef.current) return false;
       const sessionToken = (res.data as { sessionToken: string; user: User }).sessionToken;
       signedInRef.current = true;
       localStorage.setItem('pi_access_token', sessionToken);
@@ -128,9 +149,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signIn = useCallback(async (opts?: { silent?: boolean }) => {
     if (!window.Pi) throw new Error('Pi SDK not ready');
-    const attempt = ++attemptSeq.current;
     const silent = Boolean(opts?.silent);
     const insidePi = isLikelyPiBrowser();
+    const pi = window.Pi;
+    const coord = coordinator.current;
+
+    // Inside Pi Browser, reuse a still-pending authenticate() call (for
+    // example the silent page-load prompt, or a prompt the user has not
+    // answered yet) so a retry never opens a second overlapping prompt.
+    let call = coord.start(
+      () => pi.authenticate(['username'], handleIncompletePayment),
+      insidePi,
+    );
+    const attempt = ++attemptSeq.current;
+
     if (!silent) {
       setIsLoading(true);
       setSignInNotice(null);
@@ -139,29 +171,55 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     clearNoticeTimers();
 
     let authResult: PiAuthResult | null = null;
-    let timedOutOutside = false;
 
     // Retry up to 3 times with exponential back-off in case the Pi Browser
-    // dialog is momentarily unavailable.
-    for (let i = 0; i < 3; i++) {
-      // Login requests username only. Payments scope is requested later by
-      // the payment flow. Pi.init() is fully awaited before this point.
-      const authPromise = Promise.resolve(
-        window.Pi.authenticate(['username'], handleIncompletePayment),
-      );
-      // Swallow a late rejection so an abandoned attempt never surfaces as an
-      // unhandled promise rejection.
-      authPromise.catch(() => undefined);
+    // dialog is momentarily unavailable. A reused pending call is awaited once.
+    const maxTries = call.reused ? 1 : 3;
+    for (let i = 0; i < maxTries; i++) {
+      if (i > 0) {
+        // Previous try rejected (settled), so this always starts a fresh call.
+        call = coord.start(
+          () => pi.authenticate(['username'], handleIncompletePayment),
+          false,
+        );
+      }
+      const thisCall = call;
+      const thisPromise = thisCall.promise;
+      let timedOutOutside = false;
+      let timedOutSilent = false;
 
       try {
-        if (!insidePi && !silent) {
+        if (silent) {
+          // Silent page-load sign-in: never hang forever. Outside Pi Browser
+          // give up after ~6.5s; inside Pi Browser allow the full approval
+          // window (60s). Timing out only stops waiting — inside Pi Browser the
+          // pending call stays reusable, and a late approval still signs in if
+          // nothing newer superseded it and nobody signed out.
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            authResult = await Promise.race([
+              thisPromise,
+              new Promise<never>((_, reject) => {
+                timer = setTimeout(
+                  () => {
+                    timedOutSilent = true;
+                    reject(new Error('Silent Pi sign-in timed out'));
+                  },
+                  insidePi ? PI_BROWSER_SIGNIN_RELEASE_MS : OUTSIDE_PI_BROWSER_SIGNIN_TIMEOUT_MS,
+                );
+              }),
+            ]);
+          } finally {
+            if (timer !== undefined) clearTimeout(timer);
+          }
+        } else if (!insidePi) {
           // Outside Pi Browser: the SDK can hang forever. Give it ~6.5s, then
           // recover the UI. A late success is still honoured if no newer
           // attempt started and nobody is signed in yet.
           let timer: ReturnType<typeof setTimeout> | undefined;
           try {
             authResult = await Promise.race([
-              authPromise,
+              thisPromise,
               new Promise<never>((_, reject) => {
                 timer = setTimeout(() => {
                   timedOutOutside = true;
@@ -172,7 +230,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           } finally {
             if (timer !== undefined) clearTimeout(timer);
           }
-        } else if (!silent) {
+        } else {
           // Inside Pi Browser / sandbox: never abort the prompt on a short
           // timer. After 8s show a non-destructive hint; after 60s release the
           // button so the user can retry, while the original request keeps
@@ -190,22 +248,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               }
             }, PI_BROWSER_SIGNIN_RELEASE_MS),
           );
-          authResult = await authPromise;
-        } else {
-          authResult = await authPromise;
+          authResult = await thisPromise;
         }
         break;
       } catch (err) {
-        if (timedOutOutside) {
-          authPromise
-            .then((late) => completeSignIn(late, attempt))
+        if (timedOutSilent || timedOutOutside) {
+          thisPromise
+            .then((late) => completeSignIn(late, thisCall))
             .catch(() => undefined);
+        }
+        if (timedOutSilent) throw err;
+        if (timedOutOutside) {
           setIsLoading(false);
           setSignInNotice(OPEN_IN_PI_BROWSER_MESSAGE);
           setSignInNeedsPiBrowser(true);
           throw err;
         }
-        if (i === 2) {
+        if (i === maxTries - 1) {
           clearNoticeTimers();
           if (!silent) {
             setIsLoading(false);
@@ -228,7 +287,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     try {
-      await completeSignIn(authResult, attempt);
+      await completeSignIn(authResult, call);
     } finally {
       clearNoticeTimers();
       if (!silent && attempt === attemptSeq.current) setIsLoading(false);
@@ -254,6 +313,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     signedInRef.current = false;
     attemptSeq.current += 1;
+    coordinator.current.invalidate();
     setSignInNotice(null);
     setSignInNeedsPiBrowser(false);
     autoSignInAttempted.current = false;

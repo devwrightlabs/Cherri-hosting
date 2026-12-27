@@ -85,9 +85,9 @@ test('Pi Browser link is the app https homepage and keeps a valid plan', () => {
 test('auth provider times out only outside Pi Browser and guards late responses', () => {
   const auth = src('providers/AuthProvider.tsx');
   assert.match(auth, /OUTSIDE_PI_BROWSER_SIGNIN_TIMEOUT_MS/);
-  assert.match(auth, /if \(!insidePi && !silent\)/);
+  assert.match(auth, /} else if \(!insidePi\) {/);
   assert.match(auth, /OPEN_IN_PI_BROWSER_MESSAGE/);
-  assert.match(auth, /attempt !== attemptSeq\.current/);
+  assert.match(auth, /coordinator\.current\.isStale\(call\)/);
   assert.match(auth, /signedInRef\.current/);
   // Inside Pi Browser the prompt is never aborted by the short timeout.
   assert.match(auth, /PI_BROWSER_SIGNIN_HINT_MS/);
