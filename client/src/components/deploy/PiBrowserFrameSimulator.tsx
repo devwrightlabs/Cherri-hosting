@@ -3,31 +3,148 @@ import { AlertTriangle, CheckCircle2, Smartphone } from 'lucide-react';
 import {
   PI_BROWSER_FRAME_PRESETS,
   SAMPLE_PI_APP_TEMPLATE,
+  analyzePreviewSource,
   frameCallouts,
   frameScale,
   getFramePreset,
+  livePreviewSandbox,
+  measurePreviewDocument,
   type FrameMetrics,
   type PiBrowserFrameId,
 } from '../../lib/piBrowserFramePresets';
-import { measurePreviewDocument } from '../../lib/piBrowserFramePresets';
+import { isAllowedLiveInspectUrl, normalizeLiveInspectInput } from '../../lib/liveReadinessInspect';
 
 const PI_BAR_HEIGHT = 48;
 
+function DeviceFrame({
+  presetId,
+  srcDoc,
+  liveUrl,
+  showSafeAreas,
+  available,
+  onMetrics,
+}: {
+  presetId: PiBrowserFrameId;
+  srcDoc: string;
+  liveUrl: string | null;
+  showSafeAreas: boolean;
+  available: number;
+  onMetrics?: (m: FrameMetrics | null) => void;
+}) {
+  const preset = getFramePreset(presetId);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const scale = frameScale(preset.width, available);
+  const contentHeight = preset.height - PI_BAR_HEIGHT;
+
+  const measure = () => {
+    if (liveUrl) {
+      onMetrics?.(null);
+      return;
+    }
+    const doc = iframeRef.current?.contentDocument;
+    if (!doc || !doc.documentElement) return;
+    onMetrics?.(measurePreviewDocument(doc));
+  };
+
+  useEffect(() => {
+    onMetrics?.(null);
+    const t = window.setTimeout(measure, 300);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [srcDoc, presetId, liveUrl]);
+
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <p className="text-xs font-semibold text-ink-mut">
+        {preset.label} · {preset.device}
+      </p>
+      <div style={{ width: preset.width * scale, height: preset.height * scale }} className="relative max-w-full">
+        <div
+          className="absolute left-0 top-0 overflow-hidden rounded-[36px] border-[6px] border-surface-700 bg-[#0F1117] shadow-card"
+          style={{
+            width: preset.width,
+            height: preset.height,
+            transform: `scale(${scale})`,
+            transformOrigin: 'top left',
+          }}
+          data-testid="pi-browser-frame"
+          data-frame={preset.id}
+        >
+          <div
+            className="relative flex items-end justify-between gap-2 bg-[#161A23] px-4 pb-2"
+            style={{ height: PI_BAR_HEIGHT + preset.safeAreaTop - 20 }}
+            aria-hidden="true"
+          >
+            <span className="text-xs font-semibold text-[#0FB5AE]">Pi Browser</span>
+            <span className="truncate rounded-full bg-[#0F1117] px-3 py-1 text-xs text-ink-mut">
+              {liveUrl ? new URL(liveUrl).hostname : 'your-app.pi'}
+            </span>
+            <span className="text-xs text-ink-mut">•••</span>
+          </div>
+          {liveUrl ? (
+            <iframe
+              ref={iframeRef}
+              title={`Pi Browser live preview at ${preset.label}`}
+              src={liveUrl}
+              sandbox={livePreviewSandbox(liveUrl, typeof window !== 'undefined' ? window.location.origin : null)}
+              data-preview-origin="live"
+              referrerPolicy="no-referrer"
+              className="block w-full border-0 bg-white"
+              style={{ height: contentHeight - (preset.safeAreaTop - 20) }}
+            />
+          ) : (
+            <iframe
+              ref={iframeRef}
+              title={`Pi Browser preview at ${preset.label}`}
+              srcDoc={srcDoc}
+              sandbox="allow-same-origin"
+              onLoad={measure}
+              className="block w-full border-0 bg-white"
+              style={{ height: contentHeight - (preset.safeAreaTop - 20) }}
+            />
+          )}
+          {showSafeAreas && (
+            <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+              <div
+                className="absolute inset-x-0 top-0 border-b border-dashed border-[#0FB5AE]/70 bg-[#0FB5AE]/10"
+                style={{ height: preset.safeAreaTop }}
+              >
+                <span className="absolute bottom-0.5 right-2 text-xs text-[#0FB5AE]">safe area top</span>
+              </div>
+              <div
+                className="absolute inset-x-0 bottom-0 border-t border-dashed border-[#0FB5AE]/70 bg-[#0FB5AE]/10"
+                style={{ height: preset.safeAreaBottom }}
+              >
+                <span className="absolute left-1/2 top-1 -translate-x-1/2 text-xs text-[#0FB5AE]">home indicator</span>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Built-In 390×844 / 375×812 Pi Browser Mobile Frame Simulator for /deploy.
- * Previews a chosen HTML file / bundle index.html, or Cherri's sample template,
- * inside a simulated Pi Browser chrome with iOS safe-area guides.
+ * Previews a chosen HTML file / bundle index.html, Cherri's sample template,
+ * or a live *.pages.dev / *.pinet.com URL inside simulated Pi Browser chrome.
+ * Compare mode shows both phone sizes at once.
  */
 export default function PiBrowserFrameSimulator() {
   const [presetId, setPresetId] = useState<PiBrowserFrameId>('390x844');
+  const [compareBoth, setCompareBoth] = useState(false);
   const [html, setHtml] = useState<string | null>(null);
   const [sourceName, setSourceName] = useState('Cherri sample template');
   const [showSafeAreas, setShowSafeAreas] = useState(true);
   const [metrics, setMetrics] = useState<FrameMetrics | null>(null);
+  const [metricsSmall, setMetricsSmall] = useState<FrameMetrics | null>(null);
   const [available, setAvailable] = useState(0);
   const [loadError, setLoadError] = useState('');
+  const [liveInput, setLiveInput] = useState('');
+  const [liveUrl, setLiveUrl] = useState<string | null>(null);
+  const [liveError, setLiveError] = useState('');
   const wrapRef = useRef<HTMLDivElement>(null);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const preset = getFramePreset(presetId);
@@ -42,22 +159,8 @@ export default function PiBrowserFrameSimulator() {
     return () => ro.disconnect();
   }, []);
 
-  // Scripts are disabled in the preview (Cherri's CSP blocks inline scripts in
-  // srcdoc anyway), so the parent measures the same-origin preview DOM directly.
   const srcDoc = useMemo(() => html ?? SAMPLE_PI_APP_TEMPLATE, [html]);
-
-  const measure = () => {
-    const doc = iframeRef.current?.contentDocument;
-    if (!doc || !doc.documentElement) return;
-    setMetrics(measurePreviewDocument(doc));
-  };
-
-  useEffect(() => {
-    setMetrics(null);
-    const t = window.setTimeout(measure, 250);
-    return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [srcDoc, presetId]);
+  const sourceChecks = useMemo(() => (liveUrl ? [] : analyzePreviewSource(srcDoc)), [srcDoc, liveUrl]);
 
   async function handleFiles(e: React.ChangeEvent<HTMLInputElement>) {
     const list = Array.from(e.target.files ?? []);
@@ -79,7 +182,6 @@ export default function PiBrowserFrameSimulator() {
     }
     try {
       let text = await index.file.text();
-      // Inline same-bundle CSS so the sandboxed preview looks like the deployed site.
       const dir = index.path.includes('/') ? index.path.slice(0, index.path.lastIndexOf('/') + 1) : '';
       const cssLinks = Array.from(text.matchAll(/<link[^>]+href=["']([^"']+\.css)["'][^>]*>/gi));
       for (const m of cssLinks) {
@@ -91,6 +193,7 @@ export default function PiBrowserFrameSimulator() {
         }
       }
       setHtml(text);
+      setLiveUrl(null);
       setSourceName(index.path);
       setLoadError('');
     } catch {
@@ -98,9 +201,20 @@ export default function PiBrowserFrameSimulator() {
     }
   }
 
-  const scale = frameScale(preset.width, available);
-  const callouts = frameCallouts(metrics, preset);
-  const contentHeight = preset.height - PI_BAR_HEIGHT;
+  function previewLiveUrl() {
+    const normalized = normalizeLiveInspectInput(liveInput);
+    if (!isAllowedLiveInspectUrl(normalized)) {
+      setLiveError('Only public https://*.pages.dev and https://*.pinet.com URLs can be previewed here.');
+      return;
+    }
+    setLiveError('');
+    setLiveUrl(normalized);
+    setSourceName(new URL(normalized).hostname);
+  }
+
+  const callouts = frameCallouts(metrics, compareBoth ? getFramePreset('390x844') : preset);
+  const calloutsSmall = compareBoth ? frameCallouts(metricsSmall, getFramePreset('375x812')) : [];
+  const slotWidth = compareBoth && available > 0 ? Math.max(140, (available - 12) / 2) : available;
 
   return (
     <section
@@ -113,20 +227,24 @@ export default function PiBrowserFrameSimulator() {
           Pi Browser Mobile Frame Simulator
         </h2>
         <p className="text-xs leading-relaxed text-ink-mut">
-          See your app inside Pi Browser on a phone, with safe-area guides, before you deploy.
+          Your app can look fine on a laptop and still overflow, hide buttons under the notch, or shrink text on a
+          phone. Preview it inside Pi Browser at 390×844 and 375×812 before you deploy.
         </p>
       </div>
 
       <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Pi Browser device frame">
         {PI_BROWSER_FRAME_PRESETS.map((p) => {
-          const selected = p.id === presetId;
+          const selected = !compareBoth && p.id === presetId;
           return (
             <button
               key={p.id}
               type="button"
               role="radio"
               aria-checked={selected}
-              onClick={() => setPresetId(p.id)}
+              onClick={() => {
+                setCompareBoth(false);
+                setPresetId(p.id);
+              }}
               className={`flex min-h-[52px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 transition-colors ${
                 selected
                   ? 'border-[#0FB5AE] bg-[#0FB5AE]/15 text-[#0FB5AE]'
@@ -143,20 +261,30 @@ export default function PiBrowserFrameSimulator() {
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
+          onClick={() => setCompareBoth((v) => !v)}
+          aria-pressed={compareBoth}
+          className={`inline-flex min-h-[44px] items-center justify-center rounded-xl border px-3 text-xs font-semibold transition-colors ${
+            compareBoth ? 'border-[#0FB5AE] bg-[#0FB5AE]/15 text-[#0FB5AE]' : 'border-hairline bg-surface-800 text-ink'
+          }`}
+        >
+          {compareBoth ? 'Show one phone' : 'Compare both phones'}
+        </button>
+        <button
+          type="button"
           onClick={() => fileRef.current?.click()}
           className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-hairline bg-surface-800 px-3 text-xs font-semibold text-ink hover:border-[#0FB5AE]/40 transition-colors"
         >
           Preview my HTML
         </button>
-        <button
-          type="button"
-          onClick={() => setShowSafeAreas((v) => !v)}
-          aria-pressed={showSafeAreas}
-          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-hairline bg-surface-800 px-3 text-xs font-semibold text-ink hover:border-[#0FB5AE]/40 transition-colors"
-        >
-          {showSafeAreas ? 'Hide safe-area guides' : 'Show safe-area guides'}
-        </button>
       </div>
+      <button
+        type="button"
+        onClick={() => setShowSafeAreas((v) => !v)}
+        aria-pressed={showSafeAreas}
+        className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-hairline bg-surface-800 px-3 text-xs font-semibold text-ink hover:border-[#0FB5AE]/40 transition-colors"
+      >
+        {showSafeAreas ? 'Hide safe-area guides' : 'Show safe-area guides'}
+      </button>
       <input
         ref={fileRef}
         type="file"
@@ -166,11 +294,53 @@ export default function PiBrowserFrameSimulator() {
         className="hidden"
         aria-label="Choose an HTML file or bundle to preview in the Pi Browser frame"
       />
-      {html && (
+
+      <form
+        className="flex flex-col gap-2 sm:flex-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          previewLiveUrl();
+        }}
+      >
+        <label htmlFor="pi-frame-live-url" className="sr-only">
+          Live app URL to preview
+        </label>
+        <input
+          id="pi-frame-live-url"
+          type="text"
+          inputMode="url"
+          value={liveInput}
+          onChange={(e) => setLiveInput(e.target.value)}
+          placeholder="your-app.pages.dev"
+          className="min-h-[44px] flex-1 rounded-xl border border-hairline bg-surface-800 px-3 text-sm text-ink"
+        />
+        <button
+          type="submit"
+          className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#0FB5AE] px-4 text-xs font-semibold text-[#0F1117]"
+        >
+          Preview live URL
+        </button>
+      </form>
+      {liveError && (
+        <p className="text-xs text-red-300" role="alert">
+          {liveError}
+        </p>
+      )}
+      {liveUrl && (
+        <p className="text-xs leading-relaxed text-ink-mut">
+          Live preview runs the deployed page inside this frame. If it stays blank, the page may have failed to load, or
+          that site may send its own headers that refuse embedding. Open the URL in a new tab to check, or use Preview my
+          HTML instead. Tap-target measurements only run on uploaded HTML.
+        </p>
+      )}
+
+      {(html || liveUrl) && (
         <button
           type="button"
           onClick={() => {
             setHtml(null);
+            setLiveUrl(null);
+            setLiveInput('');
             setSourceName('Cherri sample template');
           }}
           className="inline-flex min-h-[44px] items-center text-xs font-medium text-[#0FB5AE] underline underline-offset-4"
@@ -187,79 +357,89 @@ export default function PiBrowserFrameSimulator() {
       <p className="flex items-center gap-1.5 text-xs text-ink-mut">
         <Smartphone size={14} className="text-[#0FB5AE]" aria-hidden="true" />
         <span className="truncate">
-          {preset.device} · {preset.label} · {sourceName}
+          {compareBoth ? '390×844 + 375×812' : `${preset.device} · ${preset.label}`} · {sourceName}
         </span>
       </p>
 
-      <div ref={wrapRef} className="w-full overflow-hidden flex justify-center">
-        <div style={{ width: preset.width * scale, height: preset.height * scale }} className="relative">
-          <div
-            className="absolute left-0 top-0 overflow-hidden rounded-[36px] border-[6px] border-surface-700 bg-[#0F1117] shadow-card"
-            style={{
-              width: preset.width,
-              height: preset.height,
-              transform: `scale(${scale})`,
-              transformOrigin: 'top left',
-            }}
-            data-testid="pi-browser-frame"
-            data-frame={preset.id}
-          >
-            {/* Simulated Pi Browser top bar */}
-            <div
-              className="relative flex items-end justify-between gap-2 bg-[#161A23] px-4 pb-2"
-              style={{ height: PI_BAR_HEIGHT + preset.safeAreaTop - 20 }}
-              aria-hidden="true"
-            >
-              <span className="text-xs font-semibold text-[#0FB5AE]">Pi Browser</span>
-              <span className="truncate rounded-full bg-[#0F1117] px-3 py-1 text-xs text-ink-mut">your-app.pi</span>
-              <span className="text-xs text-ink-mut">•••</span>
-            </div>
-            <iframe
-              ref={iframeRef}
-              title={`Pi Browser preview at ${preset.label}`}
+      <div ref={wrapRef} className="w-full overflow-hidden">
+        {compareBoth ? (
+          <div className="grid grid-cols-2 gap-3">
+            <DeviceFrame
+              presetId="390x844"
               srcDoc={srcDoc}
-              sandbox="allow-same-origin"
-              onLoad={measure}
-              className="block w-full border-0 bg-white"
-              style={{ height: contentHeight - (preset.safeAreaTop - 20) }}
+              liveUrl={liveUrl}
+              showSafeAreas={showSafeAreas}
+              available={slotWidth}
+              onMetrics={setMetrics}
             />
-            {showSafeAreas && (
-              <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-                <div
-                  className="absolute inset-x-0 top-0 border-b border-dashed border-[#0FB5AE]/70 bg-[#0FB5AE]/10"
-                  style={{ height: preset.safeAreaTop }}
-                >
-                  <span className="absolute bottom-0.5 right-2 text-xs text-[#0FB5AE]">safe area top</span>
-                </div>
-                <div
-                  className="absolute inset-x-0 bottom-0 border-t border-dashed border-[#0FB5AE]/70 bg-[#0FB5AE]/10"
-                  style={{ height: preset.safeAreaBottom }}
-                >
-                  <span className="absolute left-1/2 top-1 -translate-x-1/2 text-xs text-[#0FB5AE]">home indicator</span>
-                </div>
-              </div>
-            )}
+            <DeviceFrame
+              presetId="375x812"
+              srcDoc={srcDoc}
+              liveUrl={liveUrl}
+              showSafeAreas={showSafeAreas}
+              available={slotWidth}
+              onMetrics={setMetricsSmall}
+            />
           </div>
-        </div>
+        ) : (
+          <div className="flex justify-center">
+            <DeviceFrame
+              presetId={presetId}
+              srcDoc={srcDoc}
+              liveUrl={liveUrl}
+              showSafeAreas={showSafeAreas}
+              available={available}
+              onMetrics={setMetrics}
+            />
+          </div>
+        )}
       </div>
 
       <div className="space-y-2" aria-live="polite">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-mut">Readiness callouts</h3>
-        {callouts.length === 0 ? (
+        {liveUrl ? (
+          <p className="text-xs text-ink-mut">Live pages are shown visually. Upload the HTML to measure overflow and tap targets.</p>
+        ) : callouts.length === 0 ? (
           <p className="text-xs text-ink-mut">Measuring the preview…</p>
         ) : (
           <ul className="space-y-1.5">
-            {callouts.map((c) => (
-              <li key={c.id} className="flex items-start gap-2 rounded-xl border border-hairline bg-surface-800/60 px-3 py-2 text-xs">
+            {(compareBoth
+              ? [
+                  ...callouts.map((c) => ({ ...c, key: '390-' + c.id, prefix: '390×844: ' })),
+                  ...calloutsSmall.map((c) => ({ ...c, key: '375-' + c.id, prefix: '375×812: ' })),
+                ]
+              : callouts.map((c) => ({ ...c, key: c.id, prefix: '' }))
+            ).map((c) => (
+              <li key={c.key} className="flex items-start gap-2 rounded-xl border border-hairline bg-surface-800/60 px-3 py-2 text-xs">
                 {c.status === 'pass' ? (
                   <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-[#0FB5AE]" aria-hidden="true" />
                 ) : (
                   <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-400" aria-hidden="true" />
                 )}
-                <span className="min-w-0 flex-1 leading-relaxed text-ink break-words">{c.message}</span>
+                <span className="min-w-0 flex-1 leading-relaxed text-ink break-words">
+                  {c.prefix}
+                  {c.message}
+                </span>
               </li>
             ))}
           </ul>
+        )}
+        {sourceChecks.length > 0 && (
+          <>
+            <h3 className="pt-1 text-xs font-semibold uppercase tracking-wider text-ink-mut">Pi Browser fit checks</h3>
+            <ul className="space-y-1.5">
+              {sourceChecks.map((c) => (
+                <li key={c.id} className="flex items-start gap-2 rounded-xl border border-hairline bg-surface-800/60 px-3 py-2 text-xs">
+                  {c.status === 'pass' ? (
+                    <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-[#0FB5AE]" aria-hidden="true" />
+                  ) : (
+                    <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-400" aria-hidden="true" />
+                  )}
+                  <span className="min-w-0 flex-1 leading-relaxed text-ink break-words">{c.message}</span>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </div>
     </section>

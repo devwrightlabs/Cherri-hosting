@@ -157,3 +157,89 @@ export function measurePreviewDocument(doc: Document): FrameMetrics {
     tinyTextCount,
   };
 }
+
+// ── Simulator upgrade: source-level Pi Browser fit checks ────────────────────
+
+export interface SourceFitCheck {
+  id: 'viewport' | 'viewport-fit' | 'safe-area-css' | 'leaves-pi-browser';
+  status: 'pass' | 'warn';
+  message: string;
+}
+
+/**
+ * Static checks on the previewed HTML that DOM measurement cannot see:
+ * viewport meta, viewport-fit=cover, safe-area inset usage, and links or
+ * scripts that push the visitor out of Pi Browser.
+ */
+export function analyzePreviewSource(html: string): SourceFitCheck[] {
+  const out: SourceFitCheck[] = [];
+  const viewport = html.match(/<meta[^>]+name=["']viewport["'][^>]*>/i)?.[0] ?? '';
+  const hasWidth = /width\s*=\s*device-width/i.test(viewport);
+  out.push({
+    id: 'viewport',
+    status: hasWidth ? 'pass' : 'warn',
+    message: hasWidth
+      ? 'Viewport meta tag sets width=device-width.'
+      : 'Missing <meta name="viewport" content="width=device-width">. Phones will render a zoomed-out desktop layout.',
+  });
+  const fitCover = /viewport-fit\s*=\s*cover/i.test(viewport);
+  out.push({
+    id: 'viewport-fit',
+    status: fitCover ? 'pass' : 'warn',
+    message: fitCover
+      ? 'viewport-fit=cover lets your layout use the full screen behind the notch.'
+      : 'Add viewport-fit=cover so safe-area insets work on notched phones.',
+  });
+  const safeArea = /env\(\s*safe-area-inset-(top|bottom|left|right)/i.test(html);
+  out.push({
+    id: 'safe-area-css',
+    status: safeArea ? 'pass' : 'warn',
+    message: safeArea
+      ? 'Uses env(safe-area-inset-*) so buttons stay clear of the notch and home bar.'
+      : 'No env(safe-area-inset-*) padding found. Top or bottom controls may sit under the notch or home bar.',
+  });
+  const blankLinks = (html.match(/<a\b[^>]*target\s*=\s*["']?_blank/gi) ?? []).length;
+  const opens = (html.match(/window\.open\s*\(/g) ?? []).length;
+  const leaves = blankLinks + opens;
+  out.push({
+    id: 'leaves-pi-browser',
+    status: leaves > 0 ? 'warn' : 'pass',
+    message:
+      leaves > 0
+        ? leaves + ' link' + (leaves === 1 ? '' : 's') + ' or window.open call' + (leaves === 1 ? '' : 's') + ' may send visitors out of Pi Browser. Keep key flows in the same tab.'
+        : 'No target="_blank" links or window.open calls that leave Pi Browser.',
+  });
+  return out;
+}
+
+export type SimulatorCompareMode = 'single' | 'both';
+
+/**
+ * Sandbox for the live URL preview iframe.
+ *
+ * Cross-origin previews on the trusted *.pages.dev / *.pinet.com allowlist get
+ * allow-same-origin so apps that use localStorage, sessionStorage, or cookies
+ * still render. A preview on Cherri's own origin never gets allow-same-origin
+ * together with allow-scripts, because that combination would let same-origin
+ * content escape the sandbox and reach the Cherri page.
+ */
+export const LIVE_PREVIEW_SANDBOX_STRICT = 'allow-scripts allow-forms';
+export const LIVE_PREVIEW_SANDBOX_CROSS_ORIGIN = 'allow-scripts allow-forms allow-same-origin';
+
+export function livePreviewSandbox(liveUrl: string, parentOrigin: string | null | undefined): string {
+  try {
+    const target = new URL(liveUrl);
+    if (target.protocol !== 'https:') return LIVE_PREVIEW_SANDBOX_STRICT;
+    const host = target.hostname.toLowerCase();
+    const trusted =
+      (host.endsWith('.pages.dev') && host.length > '.pages.dev'.length) ||
+      (host.endsWith('.pinet.com') && host.length > '.pinet.com'.length);
+    if (!trusted) return LIVE_PREVIEW_SANDBOX_STRICT;
+    if (!parentOrigin) return LIVE_PREVIEW_SANDBOX_STRICT;
+    const parent = new URL(parentOrigin);
+    if (parent.origin === target.origin) return LIVE_PREVIEW_SANDBOX_STRICT;
+    return LIVE_PREVIEW_SANDBOX_CROSS_ORIGIN;
+  } catch {
+    return LIVE_PREVIEW_SANDBOX_STRICT;
+  }
+}
