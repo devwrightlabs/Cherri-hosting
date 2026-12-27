@@ -12,7 +12,7 @@ import {
   type AssetMapReport,
   type PickedBundleEntry,
 } from '../../lib/missingAssetMap';
-import { isZipFileName, readZipBundle } from '../../lib/zipBundle';
+import { isZipFileName, readZipBundle, zipArchiveTooLarge } from '../../lib/zipBundle';
 import { normalizeBundlePath } from '../../lib/missingAssetMap';
 
 const TEXT_FILE = /\.(html?|css)$/i;
@@ -49,6 +49,9 @@ export default function MissingAssetMap() {
         }
         // A .zip keeps the folder paths that a plain "Check files" pick loses.
         zipCount += 1;
+        if (zipArchiveTooLarge(entry.file.size)) {
+          throw new Error('ZIP archive is larger than 20 MB');
+        }
         const zipped = await readZipBundle(await entry.file.arrayBuffer(), MAX_TEXT_BYTES);
         for (const z of zipped) {
           if (isOversizedTextFile(z.path, z.size)) skipped.push(normalizeBundlePath(z.path));
@@ -87,8 +90,13 @@ export default function MissingAssetMap() {
           ? files.length + ' file' + (files.length === 1 ? '' : 's') + ' checked from ' + zipCount + ' ZIP'
           : list.length + ' file' + (list.length === 1 ? '' : 's') + ' checked',
       );
-    } catch {
-      setError('Could not read those files. If this is a ZIP, re-export it without a password and try again, or use Check a folder.');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      setError(
+        message === 'ZIP archive is larger than 20 MB'
+          ? 'That ZIP is larger than 20 MB, so it was not opened. Check a smaller archive or use Check a folder.'
+          : 'Could not read those files. If this is a ZIP, re-export it without a password and try again, or use Check a folder.',
+      );
     } finally {
       setLoading(false);
     }

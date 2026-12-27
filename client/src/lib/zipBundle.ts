@@ -17,15 +17,50 @@ const EOCD_SIG = 0x06054b50;
 const CEN_SIG = 0x02014b50;
 const LOC_SIG = 0x04034b50;
 const MAX_ENTRIES = 5000;
+/** Reject archives larger than this before reading or inflating them. */
+export const MAX_ZIP_ARCHIVE_BYTES = 20 * 1024 * 1024;
 
 export function isZipFileName(name: string): boolean {
   return /\.zip$/i.test(name);
 }
 
-async function inflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
+export function zipArchiveTooLarge(byteLength: number): boolean {
+  return byteLength > MAX_ZIP_ARCHIVE_BYTES;
+}
+
+/**
+ * Inflate a deflate-raw entry, stopping as soon as the output passes maxBytes.
+ * Returns null when the real output is over the limit, so a lying size field
+ * cannot force the whole entry into memory.
+ */
+async function inflateRawLimited(bytes: Uint8Array, maxBytes: number): Promise<Uint8Array | null> {
   const ds = new DecompressionStream('deflate-raw');
-  const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(ds);
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  const reader = new Blob([bytes as BlobPart]).stream().pipeThrough(ds).getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch (err) {
+    try { await reader.cancel(); } catch { /* already closed */ }
+    throw err;
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
 function findEocd(view: DataView): number {
@@ -45,6 +80,9 @@ export async function readZipBundle(
   maxTextBytes: number,
   textFile: RegExp = /\.(html?|css)$/i,
 ): Promise<ZipBundleEntry[]> {
+  if (zipArchiveTooLarge(buffer.byteLength)) {
+    throw new Error('ZIP archive is larger than 20 MB');
+  }
   const view = new DataView(buffer);
   const bytes = new Uint8Array(buffer);
   const eocd = findEocd(view);
@@ -75,12 +113,17 @@ export async function readZipBundle(
       const lExtra = view.getUint16(localOffset + 28, true);
       const start = localOffset + 30 + lName + lExtra;
       const data = bytes.subarray(start, start + compressedSize);
-      let content: Uint8Array;
-      if (method === 0) content = data;
-      else if (method === 8) content = await inflateRaw(data);
+      let content: Uint8Array | null;
+      if (method === 0) content = data.byteLength > maxTextBytes ? null : data;
+      else if (method === 8) content = await inflateRawLimited(data, maxTextBytes);
       else throw new Error('Unsupported ZIP compression');
-      entry.size = content.byteLength;
-      if (content.byteLength <= maxTextBytes) entry.text = decoder.decode(content);
+      if (content === null) {
+        // Actual output exceeded the limit. Keep the listing, drop the text.
+        entry.size = Math.max(size, maxTextBytes + 1);
+      } else {
+        entry.size = content.byteLength;
+        if (content.byteLength <= maxTextBytes) entry.text = decoder.decode(content);
+      }
     }
     out.push(entry);
   }

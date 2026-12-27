@@ -5,7 +5,7 @@ export const CHERRI_CSP = [
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data:",
   "connect-src 'self' https://socialchain.app",
-  "frame-src 'self' https://*.pages.dev https://*.pinet.com",
+  "frame-src 'self' https://*.pages.dev https://*.pinet.com https://movebox.devwrightlabs.workers.dev https://scopelock.devwrightlabs.workers.dev",
   "frame-ancestors 'self' https://*.pinet.com https://*.minepi.com https://sandbox.minepi.com",
   "base-uri 'self'",
   "form-action 'self'",

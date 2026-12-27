@@ -31,7 +31,7 @@ test('CSP copies allow framing only self, *.pages.dev and *.pinet.com, frame-anc
     assert.ok(hits.length >= 1, f + ' missing narrow frame-src');
     assert.match(text, /frame-ancestors 'self' https:\/\/\*\.pinet\.com https:\/\/\*\.minepi\.com https:\/\/sandbox\.minepi\.com/, f);
     for (const m of (text.match(/frame-src[^;"\n]*/g) ?? [])) {
-      assert.equal(m.trim(), "frame-src 'self' https://*.pages.dev https://*.pinet.com", f + ' frame-src must stay narrow');
+      assert.equal(m.trim(), "frame-src 'self' https://*.pages.dev https://*.pinet.com https://movebox.devwrightlabs.workers.dev https://scopelock.devwrightlabs.workers.dev", f + ' frame-src must stay narrow');
     }
   }
   const nginx = readFileSync(new URL('client/nginx.conf', root), 'utf8');
@@ -103,4 +103,56 @@ test('Check files: a site ZIP keeps folder paths so nested links resolve', async
   const stored = readFileSync(join(dir, 'stored.zip'));
   const storedEntries = await readZipBundle(stored.buffer.slice(stored.byteOffset, stored.byteOffset + stored.byteLength), 2 * 1024 * 1024);
   assert.equal(storedEntries[0].text, '<p>stored</p>');
+});
+
+test('Cherri preview deployments keep the restricted sandbox', () => {
+  const parent = 'https://cherri-hosting-app.pages.dev';
+  assert.equal(livePreviewSandbox('https://6f5132c8.cherri-hosting-app.pages.dev/', parent), LIVE_PREVIEW_SANDBOX_STRICT);
+  assert.equal(livePreviewSandbox('https://main.cherri-hosting-app.pages.dev/deploy', parent), LIVE_PREVIEW_SANDBOX_STRICT);
+  assert.equal(
+    livePreviewSandbox('https://cherri-hosting-app.pages.dev/', 'https://6f5132c8.cherri-hosting-app.pages.dev'),
+    LIVE_PREVIEW_SANDBOX_STRICT,
+  );
+  assert.equal(livePreviewSandbox('https://gatherroom-app.pages.dev/', parent), LIVE_PREVIEW_SANDBOX_CROSS_ORIGIN);
+});
+
+test('exact MoveBox and ScopeLock workers.dev hosts are previewable without a workers.dev wildcard', async () => {
+  const { isAllowedLiveInspectUrl } = await import('../lib/liveReadinessInspect');
+  const parent = 'https://cherri-hosting-app.pages.dev';
+  assert.equal(isAllowedLiveInspectUrl('https://movebox.devwrightlabs.workers.dev/'), true);
+  assert.equal(isAllowedLiveInspectUrl('https://scopelock.devwrightlabs.workers.dev/'), true);
+  assert.equal(isAllowedLiveInspectUrl('https://other.devwrightlabs.workers.dev/'), false);
+  assert.equal(isAllowedLiveInspectUrl('https://evil.workers.dev/'), false);
+  assert.equal(livePreviewSandbox('https://movebox.devwrightlabs.workers.dev/', parent), LIVE_PREVIEW_SANDBOX_CROSS_ORIGIN);
+  assert.equal(livePreviewSandbox('https://scopelock.devwrightlabs.workers.dev/', parent), LIVE_PREVIEW_SANDBOX_CROSS_ORIGIN);
+  assert.equal(livePreviewSandbox('https://other.devwrightlabs.workers.dev/', parent), LIVE_PREVIEW_SANDBOX_STRICT);
+});
+
+test('ZIP archive cap rejects oversized archives and stops decompression at the output limit', async () => {
+  const { MAX_ZIP_ARCHIVE_BYTES, zipArchiveTooLarge } = await import('../lib/zipBundle');
+  assert.equal(zipArchiveTooLarge(MAX_ZIP_ARCHIVE_BYTES), false);
+  assert.equal(zipArchiveTooLarge(MAX_ZIP_ARCHIVE_BYTES + 1), true);
+  await assert.rejects(
+    () => readZipBundle(new ArrayBuffer(MAX_ZIP_ARCHIVE_BYTES + 1), 2 * 1024 * 1024),
+    /larger than 20 MB/,
+  );
+
+  const dir = mkdtempSync(join(tmpdir(), 'cherri-zip-bomb-'));
+  execFileSync('python3', ['-c', [
+    'import zipfile, struct',
+    'payload = b"<p>" + (b"a" * (64 * 1024)) + b"</p>"',
+    'z = zipfile.ZipFile("bomb.zip", "w", zipfile.ZIP_DEFLATED)',
+    'z.writestr("index.html", payload)',
+    'z.close()',
+    'data = bytearray(open("bomb.zip","rb").read())',
+    'i = data.find(b"PK\\x01\\x02")',
+    'struct.pack_into("<I", data, i + 24, 12)',
+    'open("bomb.zip","wb").write(data)',
+  ].join("\n")], { cwd: dir });
+  const buf = readFileSync(join(dir, 'bomb.zip'));
+  const entries = await readZipBundle(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), 1024);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].path, 'index.html');
+  assert.equal(entries[0].text, undefined);
+  assert.ok(entries[0].size > 1024);
 });
