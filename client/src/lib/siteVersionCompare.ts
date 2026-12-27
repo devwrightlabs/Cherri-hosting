@@ -365,6 +365,47 @@ export function compareSiteVersions(previousInput: VersionFile[], nextInput: Ver
     });
   }
 
+  // Cherri serves /pi-app-validation.txt with the same bytes as /validation-key.txt.
+  // A rebuild can drop or change that mirror while validation-key.txt itself stays put.
+  const prevMirror = findFile(previous, 'pi-app-validation.txt');
+  const nextMirror = findFile(next, 'pi-app-validation.txt');
+  if (prevMirror && !nextMirror) {
+    regressions.push({
+      id: 'pi-app-validation-removed',
+      severity: 'warning',
+      title: 'pi-app-validation.txt was removed',
+      detail: 'The previous version included pi-app-validation.txt, but the new version does not. Cherri serves this file as a copy of validation-key.txt, so a check that reads /pi-app-validation.txt would stop finding the key.',
+      fix: nextKey
+        ? 'Copy validation-key.txt from the new version and save the copy as pi-app-validation.txt in the root of the new version.'
+        : 'Copy pi-app-validation.txt from the previous version into the root of the new version.',
+    });
+  } else if (
+    prevMirror &&
+    nextMirror &&
+    !sameContent(prevMirror, nextMirror) &&
+    // When the new mirror also disagrees with validation-key.txt, the mismatch warning below already covers it.
+    !(nextKey && typeof nextKey.content === 'string' && typeof nextMirror.content === 'string' && !sameContent(nextKey, nextMirror))
+  ) {
+    regressions.push({
+      id: 'pi-app-validation-changed',
+      severity: 'warning',
+      title: 'pi-app-validation.txt changed',
+      detail: 'The contents of pi-app-validation.txt differ between the two versions. If this was not intentional, a check that reads /pi-app-validation.txt can fail.',
+      fix: 'Check that pi-app-validation.txt still holds the key from your Pi Developer Portal listing.',
+    });
+  }
+  if (nextKey && nextMirror && typeof nextKey.content === 'string' && typeof nextMirror.content === 'string' && !sameContent(nextKey, nextMirror)) {
+    regressions.push({
+      id: 'validation-files-differ',
+      severity: 'warning',
+      title: 'validation-key.txt and pi-app-validation.txt do not match',
+      detail: 'The new version has both files, but their contents are different. Cherri publishes them as the same key, so one of the two addresses can serve the wrong value.',
+      fix: 'Make pi-app-validation.txt an exact copy of validation-key.txt, using the key from your Pi Developer Portal listing.',
+    });
+  } else if (!prevMirror && nextMirror) {
+    base.improvements.push('pi-app-validation.txt added.');
+  }
+
   const removedPages = base.removed.filter((c) => /\.html?$/i.test(c.path));
   if (removedPages.length > 0) {
     regressions.push({
