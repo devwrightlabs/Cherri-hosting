@@ -14,6 +14,7 @@ import {
 } from '../lib/piBrowserEnv';
 import { createPiAuthCoordinator, type AuthCall } from '../lib/piAuthCoordinator';
 import {
+  EXPLICIT_SIGN_OUT_KEY,
   clearExplicitSignOut,
   hasExplicitSignOut,
   markExplicitSignOut,
@@ -133,12 +134,92 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => () => clearNoticeTimers(), [clearNoticeTimers]);
 
+  // Clear a session cookie that a stale sign-in response may have set after an
+  // explicit sign-out. Serialized with new session exchanges; skipped if a newer
+  // manual sign-in started meanwhile (in this tab or another).
+  const scheduleStaleCookieCleanup = useCallback(() => {
+    const manualAtCheck = manualSignInSeq.current;
+    const cleanup = cookieOps.current.catch(() => undefined).then(async () => {
+      if (manualSignInSeq.current !== manualAtCheck) return;
+      if (!(explicitSignOutRef.current || hasExplicitSignOut())) return;
+      if (signedInRef.current) return;
+      await authApi.signOut().catch(() => undefined);
+    });
+    cookieOps.current = cleanup;
+  }, []);
+
+  // Cross-tab sync: when another tab signs out explicitly, this tab signs out
+  // too and drops any in-flight sign-in. When another tab starts a manual
+  // sign-in (marker cleared), this tab stops treating itself as signed out.
+  useEffect(() => {
+    const applyRemoteSignOut = () => {
+      explicitSignOutRef.current = true;
+      signOutCompletedRef.current = true;
+      attemptSeq.current += 1;
+      coordinator.current.invalidate();
+      signedInRef.current = false;
+      autoSignInAttempted.current = true;
+      localStorage.removeItem('pi_access_token');
+      setToken(null);
+      setUser(null);
+      setSignInNotice(null);
+      setSignInNeedsPiBrowser(false);
+      clearNoticeTimers();
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === EXPLICIT_SIGN_OUT_KEY) {
+        if (e.newValue === '1') applyRemoteSignOut();
+        else explicitSignOutRef.current = false;
+        return;
+      }
+      if (e.key === 'pi_access_token' && e.newValue === null && hasExplicitSignOut()) {
+        applyRemoteSignOut();
+      }
+      if (e.key === null && hasExplicitSignOut()) applyRemoteSignOut();
+    };
+    let channel: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        channel = new BroadcastChannel('cherri_auth');
+        channel.onmessage = (ev: MessageEvent) => {
+          if (ev.data === 'explicit-sign-out') applyRemoteSignOut();
+          if (ev.data === 'manual-sign-in') explicitSignOutRef.current = false;
+        };
+      }
+    } catch {
+      channel = null;
+    }
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      channel?.close();
+    };
+  }, [clearNoticeTimers]);
+
+  const broadcastAuth = useCallback((message: 'explicit-sign-out' | 'manual-sign-in') => {
+    try {
+      if (typeof BroadcastChannel === 'undefined') return;
+      const ch = new BroadcastChannel('cherri_auth');
+      ch.postMessage(message);
+      ch.close();
+    } catch {
+      /* storage events still propagate the persisted marker */
+    }
+  }, []);
+
   // Exchange a Pi access token for a Cherri session. Only the newest attempt
   // may complete, and only once, so a late SDK response cannot duplicate or
   // replace a session that a newer attempt already created.
   const completeSignIn = useCallback(
     async (authResult: PiAuthResult, call: AuthCall): Promise<boolean> => {
-      if (coordinator.current.isStale(call)) return false;
+      // A sign-out in ANY tab persists the explicit sign-out marker. Check it
+      // before accepting any sign-in result, including results from calls that
+      // started before that sign-out in this tab.
+      const signedOutElsewhere = () => explicitSignOutRef.current || hasExplicitSignOut();
+      if (coordinator.current.isStale(call) || signedOutElsewhere()) {
+        if (signedOutElsewhere() && !signedInRef.current) scheduleStaleCookieCleanup();
+        return false;
+      }
       if (signedInRef.current) return false;
       if (exchanging.current.has(call.id)) return false;
       exchanging.current.add(call.id);
@@ -148,8 +229,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         // Wait for any pending stale-cookie cleanup before creating a session.
         await cookieOps.current.catch(() => undefined);
-        if (coordinator.current.isStale(call) || signedInRef.current) {
+        if (coordinator.current.isStale(call) || signedInRef.current || signedOutElsewhere()) {
           exchanging.current.delete(call.id);
+          if (signedOutElsewhere() && !signedInRef.current) scheduleStaleCookieCleanup();
           return false;
         }
         res = await authApi.signIn(accessToken);
@@ -160,25 +242,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       // Re-check after the server round trip: a sign-out or newer call may
       // have happened while the exchange was in flight.
-      if (coordinator.current.isStale(call) || signedInRef.current) {
-        // The stale exchange may still have set the cherri_session cookie. If
-        // an explicit sign-out completed and no newer manual sign-in has
-        // started since (which clears the marker), clear the cookie again.
+      if (coordinator.current.isStale(call) || signedInRef.current || signedOutElsewhere()) {
+        // The stale exchange may still have set the cherri_session cookie. If an
+        // explicit sign-out (in this tab or another) is in effect and no newer
+        // manual sign-in has started since, clear the cookie again.
         if (
-          coordinator.current.isStale(call) &&
-          signOutCompletedRef.current &&
-          (explicitSignOutRef.current || hasExplicitSignOut()) &&
+          (coordinator.current.isStale(call) || signedOutElsewhere()) &&
+          signedOutElsewhere() &&
           !signedInRef.current
         ) {
-          const manualAtCheck = manualSignInSeq.current;
-          const cleanup = cookieOps.current.catch(() => undefined).then(async () => {
-            // A manual sign-in that started meanwhile owns the session now.
-            if (manualSignInSeq.current !== manualAtCheck) return;
-            if (!(explicitSignOutRef.current || hasExplicitSignOut())) return;
-            await authApi.signOut().catch(() => undefined);
-          });
-          cookieOps.current = cleanup;
-          await cleanup;
+          scheduleStaleCookieCleanup();
         }
         return false;
       }
@@ -221,6 +294,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearExplicitSignOut();
       signOutCompletedRef.current = false;
       manualSignInSeq.current += 1;
+      broadcastAuth('manual-sign-in');
       setSignOutError(null);
       setIsLoading(true);
       setSignInNotice(null);
@@ -358,7 +432,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearNoticeTimers();
       if (!silent && attempt === attemptSeq.current) setIsLoading(false);
     }
-  }, [clearNoticeTimers, completeSignIn]);
+  }, [broadcastAuth, clearNoticeTimers, completeSignIn]);
 
   // Auto-trigger authentication the moment the SDK is ready and no session
   // exists. Inside Pi Browser this immediately raises the native permission
@@ -416,7 +490,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setSignInNeedsPiBrowser(false);
     // Do not let the silent auto sign-in fire again after an explicit sign-out.
     autoSignInAttempted.current = true;
-  }, []);
+    broadcastAuth('explicit-sign-out');
+  }, [broadcastAuth]);
 
   const refreshUser = useCallback(async () => {
     if (!token) return;

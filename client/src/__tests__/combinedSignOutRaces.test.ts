@@ -57,7 +57,7 @@ test('Pricing keeps plan-resume state and signOutError, and disables Sign out wh
 });
 
 test('stale sign-in after completed sign-out triggers cookie cleanup unless a newer manual sign-in started', () => {
-  assert.match(auth, /signOutCompletedRef\.current &&/);
+  assert.match(auth, /signedOutElsewhere\(\)/);
   assert.match(auth, /manualSignInSeq\.current !== manualAtCheck/);
   assert.match(auth, /await cookieOps\.current\.catch/);
 });
