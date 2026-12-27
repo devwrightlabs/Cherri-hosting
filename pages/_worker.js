@@ -501,6 +501,7 @@ async function readCappedInspectBody(res, limit) {
   const chunks = [];
   let total = 0;
   let truncated = false;
+  let incomplete = false;
   try {
     while (true) {
       const { done, value } = await reader.read();
@@ -525,7 +526,9 @@ async function readCappedInspectBody(res, limit) {
       }
     }
   } catch {
-    truncated = truncated || false;
+    // The stream failed partway (connection dropped, timeout). Whatever was read
+    // is partial, so the inspection must not be reported as complete.
+    incomplete = true;
   } finally {
     try { reader.releaseLock(); } catch { /* ignore */ }
   }
@@ -540,7 +543,7 @@ async function readCappedInspectBody(res, limit) {
     }
     nonEmpty = new TextDecoder().decode(joined).trim().length > 0;
   }
-  return { nonEmpty, truncated };
+  return { nonEmpty, truncated, incomplete };
 }
 
 function isIpLiteralHost(host) {
@@ -601,6 +604,7 @@ async function fetchReadinessTarget(target) {
       contentType: res.headers.get('content-type'),
       nonEmpty: body.nonEmpty,
       bodyTruncated: body.truncated,
+      bodyIncomplete: body.incomplete,
     };
   } catch {
     return { ok: false };
@@ -636,10 +640,11 @@ async function readinessInspect(req, url) {
       contentType: root.contentType,
     },
     validationKey: key.ok
-      ? { status: key.status, contentType: key.contentType, nonEmpty: key.nonEmpty }
+      ? { status: key.status, contentType: key.contentType, nonEmpty: key.nonEmpty, incomplete: Boolean(key.bodyIncomplete) }
       : { status: 0, contentType: null, nonEmpty: false },
     redirected: Boolean(root.redirected),
     bodyTruncated: Boolean(root.bodyTruncated),
+    incomplete: Boolean(root.bodyIncomplete) || Boolean(key.ok && key.bodyIncomplete),
   });
 }
 
