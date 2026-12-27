@@ -1,3 +1,4 @@
+import PiShareBanner from '../components/PiShareBanner';
 import { SupportHubContent } from './SupportHub';
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
@@ -29,6 +30,9 @@ export function SupportList() {
   return (
     <AppShell title="Support">
       <SupportHubContent />
+      <div className="mt-6">
+        <PiShareBanner />
+      </div>
     </AppShell>
   );
 }

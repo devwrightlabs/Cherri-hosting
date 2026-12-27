@@ -476,6 +476,112 @@ function readRequestSession(req) {
   return '';
 }
 
+// ── Read-only live URL readiness inspection (SSRF-safe) ─────────────────────
+// Only public HTTPS *.pages.dev and *.pinet.com hosts may be fetched.
+const READINESS_INSPECT_ERROR = 'Only public *.pages.dev and *.pinet.com HTTPS URLs are allowed.';
+const READINESS_TIMEOUT_MS = 4500;
+
+function isIpLiteralHost(host) {
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return true;
+  if (/^(0x[0-9a-f]+|\d+)$/i.test(host)) return true;
+  if (host.startsWith('[') || host.includes(':')) return true;
+  return false;
+}
+
+/**
+ * Validate a user-supplied URL for live inspection.
+ * Returns { ok: true, origin } or { ok: false }.
+ */
+function validateReadinessInspectUrl(raw) {
+  if (typeof raw !== 'string') return { ok: false };
+  const input = raw.trim();
+  if (!input || input.length > 2048) return { ok: false };
+  if (/[\\\s]/.test(input)) return { ok: false };
+  let parsed;
+  try {
+    parsed = new URL(input);
+  } catch {
+    return { ok: false };
+  }
+  if (parsed.protocol !== 'https:') return { ok: false };
+  if (parsed.username || parsed.password || input.includes('@')) return { ok: false };
+  if (parsed.port && parsed.port !== '443') return { ok: false };
+  let host = parsed.hostname.toLowerCase();
+  if (host.endsWith('.')) host = host.slice(0, -1);
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return { ok: false };
+  if (isIpLiteralHost(host)) return { ok: false };
+  if (!/^[a-z0-9.-]+$/.test(host) || host.includes('..') || host.startsWith('.') || host.startsWith('-')) return { ok: false };
+  const allowed = (host.endsWith('.pages.dev') && host.length > '.pages.dev'.length) ||
+    (host.endsWith('.pinet.com') && host.length > '.pinet.com'.length);
+  if (!allowed) return { ok: false };
+  return { ok: true, origin: 'https://' + host };
+}
+
+async function fetchReadinessTarget(target) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), READINESS_TIMEOUT_MS);
+  try {
+    const res = await fetch(target, {
+      method: 'GET',
+      redirect: 'manual',
+      signal: ctrl.signal,
+      headers: { 'user-agent': 'CherriHosting-ReadinessInspector/1.0', accept: '*/*' },
+    });
+    let nonEmpty = false;
+    try {
+      const text = await res.text();
+      nonEmpty = text.trim().length > 0;
+    } catch {
+      nonEmpty = false;
+    }
+    return {
+      ok: true,
+      status: res.status,
+      csp: res.headers.get('content-security-policy'),
+      xFrameOptions: res.headers.get('x-frame-options'),
+      xRobotsTag: res.headers.get('x-robots-tag'),
+      contentType: res.headers.get('content-type'),
+      nonEmpty,
+    };
+  } catch {
+    return { ok: false };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readinessInspect(req, url) {
+  const m = req.method.toUpperCase();
+  if (m !== 'GET' && m !== 'POST') return json({ error: 'Method not allowed.' }, 405);
+  let raw = url.searchParams.get('url');
+  if (m === 'POST' && !raw) {
+    const { fields } = await readBody(req);
+    raw = typeof fields.url === 'string' ? fields.url : null;
+  }
+  const verdict = validateReadinessInspectUrl(raw);
+  if (!verdict.ok) return json({ error: READINESS_INSPECT_ERROR }, 400);
+  const [root, key] = await Promise.all([
+    fetchReadinessTarget(verdict.origin + '/'),
+    fetchReadinessTarget(verdict.origin + '/validation-key.txt'),
+  ]);
+  if (!root.ok) {
+    return json({ error: 'Could not reach that URL within 4.5 seconds. Nothing was changed — try again.' }, 502);
+  }
+  return json({
+    url: verdict.origin + '/',
+    status: root.status,
+    headers: {
+      csp: root.csp,
+      xFrameOptions: root.xFrameOptions,
+      xRobotsTag: root.xRobotsTag,
+      contentType: root.contentType,
+    },
+    validationKey: key.ok
+      ? { status: key.status, contentType: key.contentType, nonEmpty: key.nonEmpty }
+      : { status: 0, contentType: null, nonEmpty: false },
+  });
+}
+
 async function api(req, url, env) {
   const p = url.pathname.replace(/\/+$/, '') || '/';
   const m = req.method.toUpperCase();
@@ -487,6 +593,8 @@ async function api(req, url, env) {
   // Wave 1 feature flags: preview has no flag store, so fail closed (all flags off).
   if (p === '/api/features' && (m === 'GET' || m === 'HEAD'))
     return json({ flags: {}, degraded: true, updatedAt: new Date().toISOString() });
+
+  if (p === '/api/readiness/inspect') return readinessInspect(req, url);
 
   if (p === '/api/status')
     return json({

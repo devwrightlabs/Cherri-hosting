@@ -21,7 +21,8 @@ test('landing plan cards use "Explore plans" instead of repeating "Sign in with 
   assert.match(tier, />\s*Explore plans\s*</);
   assert.doesNotMatch(tier, /Sign in with Pi/);
   assert.match(tier, />\s*Go to dashboard\s*</);
-  assert.match(tier, /to="\/pricing"/);
+  // Plan cards deep-link to the matching tier on /pricing (Feature C).
+  assert.match(tier, /to=\{tierDeepLink\(tier\.key\)\}/);
 });
 
 test('unfocused skip link keeps a >=44x44 box while staying visually clipped', () => {

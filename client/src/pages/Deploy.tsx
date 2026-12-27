@@ -4,6 +4,7 @@ import AppShell from '../components/AppShell';
 import DropZone from '../components/deploy/DropZone';
 import PiNetReadinessInspector from '../components/deploy/PiNetReadinessInspector';
 import PiBrowserFrameSimulator from '../components/deploy/PiBrowserFrameSimulator';
+import PiShareBanner from '../components/PiShareBanner';
 import DeployReveal from '../components/deploy/DeployReveal';
 import StagePanel from '../components/deploy/StagePanel';
 import DeployDomainPanel from '../components/deploy/DeployDomainPanel';
@@ -768,6 +769,8 @@ export default function Deploy() {
       {/* Pi Browser & PiNet readiness tools (client-side only) */}
       <PiNetReadinessInspector />
       <PiBrowserFrameSimulator />
+
+      <PiShareBanner />
 
       {deployError && (
         isUpgradeError(deployError.kind) ? (
