@@ -645,6 +645,7 @@ async function readinessInspect(req, url) {
     redirected: Boolean(root.redirected),
     bodyTruncated: Boolean(root.bodyTruncated),
     incomplete: Boolean(root.bodyIncomplete) || Boolean(key.ok && key.bodyIncomplete),
+    siteIncomplete: Boolean(root.bodyIncomplete),
   });
 }
 

@@ -27,6 +27,8 @@ export interface LiveInspectResult {
   bodyTruncated?: boolean;
   /** True when a response body stopped downloading partway, so the check is not complete. */
   incomplete?: boolean;
+  /** True when the site response itself stopped downloading partway. */
+  siteIncomplete?: boolean;
 }
 
 export function isAllowedLiveInspectUrl(raw: string): boolean {
@@ -243,8 +245,11 @@ export function previewFramingDecision(input: {
 
 /** Plain-language notice when the live check could not read a full response. */
 export function liveInspectIncompleteNotice(result: LiveInspectResult): string {
-  if (!result.incomplete && !result.validationKey?.incomplete) return '';
+  if (!result.incomplete && !result.validationKey?.incomplete && !result.siteIncomplete) return '';
   const keyPartial = Boolean(result.validationKey?.incomplete);
-  const what = keyPartial ? '/validation-key.txt' : 'The site';
+  const sitePartial = Boolean(result.siteIncomplete) || (Boolean(result.incomplete) && !keyPartial);
+  let what = 'The site';
+  if (sitePartial && keyPartial) what = 'The site and /validation-key.txt';
+  else if (keyPartial) what = '/validation-key.txt';
   return what + ' stopped downloading partway, so this live check is incomplete. Header results below are still shown. Run Inspect live URL again to finish the check.';
 }

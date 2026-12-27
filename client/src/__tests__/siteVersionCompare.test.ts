@@ -7,6 +7,7 @@ import {
   SAMPLE_PREVIOUS_VERSION,
   compareSiteVersions,
   readSocialPreviewTags,
+  socialPreviewSnippet,
   unwrapVersionRoot,
   versionCompareReportText,
 } from '../lib/siteVersionCompare';
@@ -175,4 +176,95 @@ test('a fully read inspection is not marked incomplete', async () => {
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('quoted meta values keep < and >, and entities are decoded once for the restore snippet', () => {
+  const lt = readSocialPreviewTags('<meta property="og:title" content="A < B">');
+  assert.equal(lt['og:title'], 'A < B');
+  assert.equal(socialPreviewSnippet(lt, ['og:title']), '<meta property="og:title" content="A &lt; B" />');
+
+  const gt = readSocialPreviewTags('<meta property="og:title" content="A > B"><meta property="og:image" content="cover.png">');
+  assert.equal(gt['og:title'], 'A > B');
+  assert.equal(gt['og:image'], 'cover.png');
+  assert.equal(socialPreviewSnippet(gt, ['og:title']), '<meta property="og:title" content="A &gt; B" />');
+
+  const encoded = readSocialPreviewTags('<meta property="og:title" content="A &lt; B &amp; C">');
+  assert.equal(encoded['og:title'], 'A < B & C');
+  assert.equal(socialPreviewSnippet(encoded, ['og:title']), '<meta property="og:title" content="A &lt; B &amp; C" />');
+
+  const twice = readSocialPreviewTags('<meta property="og:description" content="Tom &amp;lt; Jerry">');
+  assert.equal(twice['og:description'], 'Tom &lt; Jerry');
+  assert.equal(socialPreviewSnippet(twice, ['og:description']), '<meta property="og:description" content="Tom &amp;lt; Jerry" />');
+
+  const single = readSocialPreviewTags("<meta property='og:title' content='Say \"hi\" > there'>");
+  assert.equal(single['og:title'], 'Say "hi" > there');
+});
+
+test('restore snippet for a removed social tag keeps a quoted value that contains <', () => {
+  const prev = [{ path: 'index.html', content: '<html><head><meta name="viewport" content="width=device-width"><meta property="og:title" content="Bread < Butter"></head><body>Hi</body></html>' }];
+  const next = [{ path: 'index.html', content: '<html><head><meta name="viewport" content="width=device-width"></head><body>Hi</body></html>' }];
+  const report = compareSiteVersions(prev, next);
+  const social = report.regressions.find((r) => r.id === 'social-preview-removed');
+  assert.ok(social, report.regressions.map((r) => r.id).join(','));
+  assert.equal(social?.snippet, '<meta property="og:title" content="Bread &lt; Butter" />');
+});
+
+test('incomplete notice names both the site and validation-key.txt when both stop partway', async () => {
+  const worker = (await import(workerUrl.href)).default as { fetch: (req: Request, env: unknown) => Promise<Response> };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => failingBodyResponse({ 'content-type': 'text/html' })) as typeof fetch;
+  try {
+    const res = await worker.fetch(new Request('https://cherri.test/api/readiness/inspect?url=' + encodeURIComponent('https://gatherroom-app.pages.dev/')), {});
+    const body = await res.json() as { incomplete?: boolean; siteIncomplete?: boolean; validationKey: { incomplete?: boolean; status: number; contentType: string | null; nonEmpty: boolean } };
+    assert.equal(body.incomplete, true);
+    assert.equal(body.siteIncomplete, true);
+    assert.equal(body.validationKey.incomplete, true);
+    const notice = liveInspectIncompleteNotice({
+      url: '',
+      status: 200,
+      headers: { csp: null, xFrameOptions: null, xRobotsTag: null, contentType: null },
+      validationKey: body.validationKey,
+      incomplete: body.incomplete,
+      siteIncomplete: body.siteIncomplete,
+    });
+    assert.match(notice, /The site and \/validation-key\.txt stopped downloading partway/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  const siteOnly = liveInspectIncompleteNotice({
+    url: '', status: 200,
+    headers: { csp: null, xFrameOptions: null, xRobotsTag: null, contentType: null },
+    validationKey: { status: 200, contentType: null, nonEmpty: true, incomplete: false },
+    incomplete: true,
+    siteIncomplete: true,
+  });
+  assert.match(siteOnly, /^The site stopped downloading partway/);
+  assert.doesNotMatch(siteOnly, /validation-key/);
+
+  const keyOnly = liveInspectIncompleteNotice({
+    url: '', status: 200,
+    headers: { csp: null, xFrameOptions: null, xRobotsTag: null, contentType: null },
+    validationKey: { status: 200, contentType: null, nonEmpty: true, incomplete: true },
+    incomplete: true,
+    siteIncomplete: false,
+  });
+  assert.match(keyOnly, /^\/validation-key\.txt stopped downloading partway/);
+  assert.doesNotMatch(keyOnly, /The site and/);
+});
+
+test('text files over 2 MB are reported as compared by file size only', () => {
+  const big = 2 * 1024 * 1024 + 1;
+  const report = compareSiteVersions(
+    [{ path: 'index.html', content: '<p>Hi</p>', size: 9 }, { path: 'app.js', size: big }],
+    [{ path: 'index.html', content: '<p>Hi</p>', size: 9 }, { path: 'app.js', size: big }],
+  );
+  assert.ok(report.notes.some((n) => /text file over 2 MB compared by file size only/.test(n)), report.notes.join(' | '));
+
+  const small = compareSiteVersions(
+    [{ path: 'index.html', content: '<p>Hi</p>' }, { path: 'logo.png', size: 10 }],
+    [{ path: 'index.html', content: '<p>Hi</p>' }, { path: 'logo.png', size: 12 }],
+  );
+  assert.ok(small.notes.some((n) => /compared by file size only/.test(n)));
+  assert.ok(!small.notes.some((n) => /text files? over 2 MB/.test(n)), small.notes.join(' | '));
 });
