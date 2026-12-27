@@ -54,7 +54,7 @@ export default function Pricing() {
   const highlightedTier = matchTierHash(hash, TIERS) ?? queryPlan;
   const resumeRequested = searchParams.get('resume') === '1';
   const resumedRef = useRef(false);
-  const { user, isAuthenticated, refreshUser, signOut } = useAuth();
+  const { user, isAuthenticated, refreshUser, signOut, signOutError, isSigningOut } = useAuth();
   const { success, error: toastError } = useToast();
   const [subData, setSubData] = useState<SubscriptionData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -267,11 +267,18 @@ export default function Pricing() {
               size="sm"
               variant="ghost"
               className="ml-auto"
-              onClick={signOut}
+              onClick={() => void signOut()}
+              disabled={Boolean(isSigningOut)}
+              aria-busy={Boolean(isSigningOut)}
             >
-              Sign out
+              {isSigningOut ? 'Signing out…' : 'Sign out'}
             </Button>
           </div>
+          {signOutError && (
+            <p className="mt-3 text-sm text-red-400" role="alert" data-signout-error>
+              {signOutError}
+            </p>
+          )}
         </Card>
       )}
 

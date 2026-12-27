@@ -13,6 +13,13 @@ import {
   PI_BROWSER_RELEASED_MESSAGE,
 } from '../lib/piBrowserEnv';
 import { createPiAuthCoordinator, type AuthCall } from '../lib/piAuthCoordinator';
+import {
+  clearExplicitSignOut,
+  hasExplicitSignOut,
+  markExplicitSignOut,
+  shouldAutoSignIn,
+  SIGN_OUT_FAILED_MESSAGE,
+} from '../lib/explicitSignOut';
 
 interface AuthContextValue {
   user: User | null;
@@ -25,7 +32,11 @@ interface AuthContextValue {
   /** True when signInNotice asks the visitor to open the app in Pi Browser. */
   signInNeedsPiBrowser: boolean;
   signIn: (opts?: { silent?: boolean }) => Promise<void>;
-  signOut: () => void;
+  /** Error from the last sign-out attempt (server session could not be cleared). */
+  signOutError?: string | null;
+  /** True while the server sign-out request is pending. */
+  isSigningOut?: boolean;
+  signOut: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
 
@@ -73,6 +84,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const coordinator = useRef(
     createPiAuthCoordinator({ maxReuseAgeMs: PI_BROWSER_SIGNIN_RELEASE_MS }),
   );
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const signingOutRef = useRef(false);
+  // True once an explicit sign-out has completed successfully on this page.
+  // Used to clear a session cookie that a stale in-flight sign-in re-sets.
+  const signOutCompletedRef = useRef(false);
+  // Serializes session-cookie writes: a stale-cookie cleanup and a newer
+  // manual sign-in exchange never overlap, so cleanup cannot erase a newer session.
+  const cookieOps = useRef<Promise<unknown>>(Promise.resolve());
+  // Manual sign-in counter, to detect a newer manual sign-in during cleanup.
+  const manualSignInSeq = useRef(0);
+  // Set synchronously on explicit sign-out so the auto sign-in effect cannot
+  // race ahead of the persisted marker.
+  const explicitSignOutRef = useRef(hasExplicitSignOut());
 
   // Prevent the auto-sign-in from firing more than once per SDK ready event.
   const autoSignInAttempted = useRef(false);
@@ -121,6 +146,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!accessToken) throw new Error('Pi authentication failed');
       let res: Awaited<ReturnType<typeof authApi.signIn>>;
       try {
+        // Wait for any pending stale-cookie cleanup before creating a session.
+        await cookieOps.current.catch(() => undefined);
+        if (coordinator.current.isStale(call) || signedInRef.current) {
+          exchanging.current.delete(call.id);
+          return false;
+        }
         res = await authApi.signIn(accessToken);
       } catch (err) {
         // Allow a later retry of this same call only if the exchange failed.
@@ -129,7 +160,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       // Re-check after the server round trip: a sign-out or newer call may
       // have happened while the exchange was in flight.
-      if (coordinator.current.isStale(call) || signedInRef.current) return false;
+      if (coordinator.current.isStale(call) || signedInRef.current) {
+        // The stale exchange may still have set the cherri_session cookie. If
+        // an explicit sign-out completed and no newer manual sign-in has
+        // started since (which clears the marker), clear the cookie again.
+        if (
+          coordinator.current.isStale(call) &&
+          signOutCompletedRef.current &&
+          (explicitSignOutRef.current || hasExplicitSignOut()) &&
+          !signedInRef.current
+        ) {
+          const manualAtCheck = manualSignInSeq.current;
+          const cleanup = cookieOps.current.catch(() => undefined).then(async () => {
+            // A manual sign-in that started meanwhile owns the session now.
+            if (manualSignInSeq.current !== manualAtCheck) return;
+            if (!(explicitSignOutRef.current || hasExplicitSignOut())) return;
+            await authApi.signOut().catch(() => undefined);
+          });
+          cookieOps.current = cleanup;
+          await cleanup;
+        }
+        return false;
+      }
       const sessionToken = (res.data as { sessionToken: string; user: User }).sessionToken;
       signedInRef.current = true;
       localStorage.setItem('pi_access_token', sessionToken);
@@ -164,6 +216,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const attempt = ++attemptSeq.current;
 
     if (!silent) {
+      // A manual sign-in restores normal behavior, including silent restore later.
+      explicitSignOutRef.current = false;
+      clearExplicitSignOut();
+      signOutCompletedRef.current = false;
+      manualSignInSeq.current += 1;
+      setSignOutError(null);
       setIsLoading(true);
       setSignInNotice(null);
       setSignInNeedsPiBrowser(false);
@@ -307,7 +365,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // dialog (username scope). Outside Pi Browser the call fails silently and
   // the user can sign in manually via the button.
   useEffect(() => {
-    if (sdkState !== 'ready' || token || autoSignInAttempted.current) return;
+    if (
+      !shouldAutoSignIn({
+        sdkReady: sdkState === 'ready',
+        hasToken: Boolean(token),
+        alreadyAttempted: autoSignInAttempted.current,
+        explicitSignOut: explicitSignOutRef.current || hasExplicitSignOut(),
+      })
+    )
+      return;
     autoSignInAttempted.current = true;
     signIn({ silent: true }).catch(() => {
       // Failure is expected outside Pi Browser — reset so the button works.
@@ -315,16 +381,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   }, [sdkState, token, signIn]);
 
-  const signOut = useCallback(() => {
+  const signOut = useCallback(async () => {
+    if (signingOutRef.current) return;
+    signingOutRef.current = true;
+    setIsSigningOut(true);
+    setSignOutError(null);
+    // Invalidate in-flight sign-ins BEFORE awaiting the server, so a sign-in
+    // that resolves while sign-out is pending cannot sign the user back in.
+    attemptSeq.current += 1;
+    coordinator.current.invalidate();
+    // Clear the server session (HttpOnly cherri_session cookie). If that
+    // fails, keep the user signed in and say so, rather than showing a
+    // signed-out screen while the server session is still valid.
+    try {
+      await authApi.signOut();
+    } catch {
+      setSignOutError(SIGN_OUT_FAILED_MESSAGE);
+      return;
+    } finally {
+      signingOutRef.current = false;
+      setIsSigningOut(false);
+    }
     localStorage.removeItem('pi_access_token');
+    explicitSignOutRef.current = true;
+    markExplicitSignOut();
     setToken(null);
     setUser(null);
     signedInRef.current = false;
+    signOutCompletedRef.current = true;
+    // Invalidate again so a sign-in started while sign-out was pending is stale too.
     attemptSeq.current += 1;
     coordinator.current.invalidate();
     setSignInNotice(null);
     setSignInNeedsPiBrowser(false);
-    autoSignInAttempted.current = false;
+    // Do not let the silent auto sign-in fire again after an explicit sign-out.
+    autoSignInAttempted.current = true;
   }, []);
 
   const refreshUser = useCallback(async () => {
@@ -349,6 +440,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signInNeedsPiBrowser,
         signIn,
         signOut,
+        signOutError,
+        isSigningOut,
         refreshUser,
       }}
     >
