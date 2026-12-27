@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { matchTierHash, tierAnchorId } from '../lib/pricingTierHash';
 import AppShell from '../components/AppShell';
 import LogoMark from '../components/ui/LogoMark';
 import { ariaCurrentProps } from '../lib/navCurrent';
@@ -45,7 +46,8 @@ const TIERS = PLAN_TIERS;
 const FAQ = PRICING_FAQ;
 
 export default function Pricing() {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
+  const highlightedTier = matchTierHash(hash, TIERS);
   const { user, isAuthenticated, refreshUser, signOut } = useAuth();
   const { success, error: toastError } = useToast();
   const [subData, setSubData] = useState<SubscriptionData | null>(null);
@@ -85,6 +87,18 @@ export default function Pricing() {
   }, [isAuthenticated, toastError]);
 
   const currentTier = subData?.user?.tier ?? user?.tier ?? 'FREE';
+
+  // Deep link from the landing plan cards: scroll the matched tier into view.
+  useEffect(() => {
+    if (!highlightedTier || pricingState !== 'ready') return;
+    const el = document.getElementById(tierAnchorId(highlightedTier));
+    if (!el) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const t = window.setTimeout(() => {
+      el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [highlightedTier, pricingState]);
 
   const handleUpgrade = async (
     tierKey: string,
@@ -307,7 +321,7 @@ export default function Pricing() {
         livePi={livePi}
         isEstimate={isEstimate}
         onSelectTier={(tier) => {
-          const el = document.getElementById('plan-' + tier.key);
+          const el = document.getElementById(tierAnchorId(tier.key));
           if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }}
       />
@@ -325,6 +339,19 @@ export default function Pricing() {
           const isPaidAndActive = isCurrentTier && tier.key !== 'FREE';
           const canUpgrade =
             (TIER_RANK[tier.key] ?? 0) > (TIER_RANK[currentTier] ?? 0);
+          const isHighlighted = highlightedTier === tier.key;
+          const highlightClass = isHighlighted
+            ? ' ring-2 ring-[#0FB5AE] ring-offset-2 ring-offset-[#0F1117] shadow-[0_0_24px_-6px_rgba(15,181,174,0.55)]'
+            : '';
+          const selectedPill = isHighlighted ? (
+            <span
+              data-tier-selected={tierAnchorId(tier.key)}
+              className="absolute -top-2.5 left-4 z-10 inline-flex items-center gap-1 rounded-full border border-[#0FB5AE]/50 bg-[#0F1117] px-2.5 py-0.5 text-[12px] font-semibold text-[#0FB5AE]"
+            >
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#0FB5AE]" />
+              Selected from overview
+            </span>
+          ) : null;
 
           const inner = (
             <TierCardContent
@@ -348,9 +375,12 @@ export default function Pricing() {
             return (
               <div
                 key={tier.key}
-                id={'plan-' + tier.key}
-                className="relative bg-gold-gradient p-px rounded-2xl shadow-gold"
+                id={tierAnchorId(tier.key)}
+                data-tier-anchor={tierAnchorId(tier.key)}
+                aria-current={isHighlighted ? 'true' : undefined}
+                className={`relative scroll-mt-24 rounded-2xl bg-gold-gradient p-px shadow-gold transition-shadow${highlightClass}`}
               >
+                {selectedPill}
                 <span className="absolute -top-2 right-4 z-10 inline-flex items-center gap-1 rounded-full bg-gold px-2.5 py-0.5 text-[12px] font-bold uppercase tracking-wide text-surface-950">
                   <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                     <path d="M12 2l2.9 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14l-5-4.87 7.1-1.01z" />
@@ -363,7 +393,14 @@ export default function Pricing() {
           }
 
           return (
-            <div key={tier.key} id={'plan-' + tier.key}>
+            <div
+              key={tier.key}
+              id={tierAnchorId(tier.key)}
+              data-tier-anchor={tierAnchorId(tier.key)}
+              aria-current={isHighlighted ? 'true' : undefined}
+              className={`relative scroll-mt-24 rounded-2xl transition-shadow${highlightClass}`}
+            >
+            {selectedPill}
             <Card
               className={`flex flex-col gap-4 ${isCurrentTier ? 'border-live/40' : ''}`}
             >

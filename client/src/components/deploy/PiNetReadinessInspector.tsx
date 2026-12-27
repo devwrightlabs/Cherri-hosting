@@ -1,5 +1,15 @@
 import { useMemo, useRef, useState } from 'react';
+import { Globe, RotateCcw } from 'lucide-react';
 import { AlertTriangle, CheckCircle2, Copy, ShieldCheck, XCircle } from 'lucide-react';
+import Skeleton from '../ui/Skeleton';
+import {
+  LIVE_INSPECT_ALLOWLIST_ERROR,
+  isAllowedLiveInspectUrl,
+  isLiveInspectResult,
+  liveResultToPastedHeaders,
+  normalizeLiveInspectInput,
+  type LiveInspectResult,
+} from '../../lib/liveReadinessInspect';
 import {
   inspectPiNetReadiness,
   SANDBOX_PI_INIT_SNIPPET,
@@ -89,10 +99,60 @@ export default function PiNetReadinessInspector() {
   const fileRef = useRef<HTMLInputElement>(null);
   const { success, error } = useToast();
 
+  const [liveUrl, setLiveUrl] = useState('');
+  const [liveState, setLiveState] = useState<'idle' | 'loading' | 'error' | 'success'>('idle');
+  const [liveError, setLiveError] = useState('');
+  const [liveResult, setLiveResult] = useState<LiveInspectResult | null>(null);
+  const liveRequestId = useRef(0);
+
   const report = useMemo(
     () => inspectPiNetReadiness({ pastedText: pasted, files }),
     [pasted, files],
   );
+
+  async function inspectLiveUrl() {
+    const target = normalizeLiveInspectInput(liveUrl);
+    if (!target) {
+      setLiveState('error');
+      setLiveError('Enter a public https:// URL on *.pages.dev or *.pinet.com first.');
+      return;
+    }
+    if (!isAllowedLiveInspectUrl(target)) {
+      setLiveState('error');
+      setLiveError(LIVE_INSPECT_ALLOWLIST_ERROR);
+      return;
+    }
+    const id = ++liveRequestId.current;
+    setLiveState('loading');
+    setLiveError('');
+    try {
+      const res = await fetch('/api/readiness/inspect', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ url: target }),
+      });
+      const data: unknown = await res.json().catch(() => null);
+      if (id !== liveRequestId.current) return;
+      if (!res.ok || !isLiveInspectResult(data)) {
+        const msg = data && typeof data === 'object' && typeof (data as { error?: unknown }).error === 'string'
+          ? (data as { error: string }).error
+          : 'The live check did not finish.';
+        setLiveState('error');
+        setLiveError(msg);
+        return;
+      }
+      setLiveResult(data);
+      setPasted(liveResultToPastedHeaders(data));
+      setFiles([]);
+      setBundleName('Live URL: ' + data.url);
+      setRan(true);
+      setLiveState('success');
+    } catch {
+      if (id !== liveRequestId.current) return;
+      setLiveState('error');
+      setLiveError('The live check could not reach Cherri.');
+    }
+  }
 
   async function handleBundle(e: React.ChangeEvent<HTMLInputElement>) {
     const list = Array.from(e.target.files ?? []);
@@ -153,6 +213,85 @@ export default function PiNetReadinessInspector() {
           framing, CSP, validation key, sandbox sign-in and robots headers, then gives you copyable fixes.
         </p>
       </div>
+
+      <form
+        className="space-y-2 rounded-2xl border border-hairline bg-[#0F1117] p-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void inspectLiveUrl();
+        }}
+        aria-labelledby="pinet-live-label"
+      >
+        <label id="pinet-live-label" htmlFor="pinet-live-url" className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+          <Globe size={14} className="text-[#0FB5AE]" aria-hidden="true" />
+          Inspect live URL
+        </label>
+        <p className="text-xs leading-relaxed text-ink-mut">
+          Read-only check of a deployed site. Only public <span className="font-mono">https://</span>{' '}
+          <span className="font-mono">*.pages.dev</span> and <span className="font-mono">*.pinet.com</span> URLs are allowed.
+        </p>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input
+            id="pinet-live-url"
+            type="url"
+            inputMode="url"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            value={liveUrl}
+            onChange={(e) => setLiveUrl(e.target.value)}
+            placeholder="https://your-app.pages.dev"
+            className="min-h-[48px] w-full min-w-0 flex-1 rounded-xl border border-surface-600 bg-surface-900 px-3 font-mono text-xs text-ink placeholder:text-ink-mut/60 focus:outline-none focus:border-[#0FB5AE]/60 focus:ring-2 focus:ring-[#0FB5AE]/40"
+          />
+          <button
+            type="submit"
+            disabled={liveState === 'loading'}
+            className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0FB5AE] px-4 text-sm font-semibold text-[#0F1117] transition-colors hover:bg-[#0FB5AE]/90 disabled:opacity-70"
+          >
+            <Globe size={16} aria-hidden="true" />
+            Inspect live URL
+          </button>
+        </div>
+
+        {liveState === 'loading' && (
+          <div className="space-y-2 pt-1" role="status" aria-live="polite" aria-label="Inspecting live URL" data-live-inspect-state="loading">
+            <Skeleton className="h-12 w-full rounded-xl" />
+            <Skeleton className="h-10 w-full rounded-xl" />
+            <Skeleton className="h-10 w-5/6 rounded-xl" />
+          </div>
+        )}
+
+        {liveState === 'error' && (
+          <div className="flex items-start gap-2.5 rounded-xl border border-red-500/30 bg-red-500/10 p-3" role="alert" data-live-inspect-state="error">
+            <XCircle size={18} className="mt-0.5 shrink-0 text-red-400" aria-hidden="true" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <p className="text-xs font-semibold text-ink">Could not inspect that URL</p>
+              <p className="text-xs leading-relaxed text-ink-mut">
+                {liveError} Your pasted headers and bundle are safe and unchanged.
+              </p>
+              <button
+                type="button"
+                onClick={() => void inspectLiveUrl()}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#0FB5AE]/40 bg-[#0FB5AE]/10 px-3 text-xs font-semibold text-[#0FB5AE] hover:bg-[#0FB5AE]/20 transition-colors"
+              >
+                <RotateCcw size={14} aria-hidden="true" />
+                Retry
+              </button>
+            </div>
+          </div>
+        )}
+
+        {liveState === 'success' && liveResult && (
+          <div className="rounded-xl border border-[#0FB5AE]/30 bg-[#0FB5AE]/10 p-3" role="status" aria-live="polite" data-live-inspect-state="success">
+            <p className="text-xs font-semibold text-ink">Live check complete</p>
+            <p className="mt-1 break-all text-xs leading-relaxed text-ink-mut">
+              <span className="font-mono">{liveResult.url}</span> answered {liveResult.status}. /validation-key.txt answered{' '}
+              {liveResult.validationKey?.status || 'no response'}
+              {liveResult.validationKey?.contentType ? ' (' + liveResult.validationKey.contentType + ')' : ''}. Results are in the scorecard below.
+            </p>
+          </div>
+        )}
+      </form>
 
       <div className="space-y-2">
         <label htmlFor="pinet-headers-input" className="block text-xs font-semibold text-ink">

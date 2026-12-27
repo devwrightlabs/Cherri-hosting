@@ -1,6 +1,7 @@
 import { Link, useLocation } from 'react-router-dom';
 import LogoMark from '../components/ui/LogoMark';
 import { ariaCurrentProps } from '../lib/navCurrent';
+import PiShareBanner from '../components/PiShareBanner';
 import { SupportHubContent } from './SupportHub';
 
 export default function PublicSupport() {
@@ -29,6 +30,9 @@ export default function PublicSupport() {
 
       <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[430px] px-4 pt-6 pb-10">
         <SupportHubContent />
+        <div className="mt-6">
+          <PiShareBanner />
+        </div>
       </main>
 
       <footer className="safe-bottom border-t border-hairline px-4 py-6 text-center text-ink-mut text-xs">

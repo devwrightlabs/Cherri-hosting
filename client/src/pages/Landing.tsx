@@ -9,6 +9,7 @@ import Skeleton from '../components/ui/Skeleton';
 import ErrorState from '../components/ui/ErrorState';
 import { PLAN_TIERS, estimateRateLabel, formatPiPrice, resolvePlanPi, type PlanTier } from '../lib/pricingCatalog';
 import { ariaCurrentProps } from '../lib/navCurrent';
+import { tierDeepLink } from '../lib/pricingTierHash';
 
 const valueRows = [
   {
@@ -332,7 +333,7 @@ function TierContent({
           </Button>
       ) : (
         <Button
-          to="/pricing"
+          to={tierDeepLink(tier.key)}
           variant={tier.popular ? 'primary' : 'secondary'}
           className="w-full justify-center"
         >
